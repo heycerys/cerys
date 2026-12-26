@@ -498,6 +498,23 @@ def ansi_html(text: str) -> str:
     return "".join(out)
 
 
+def _is_over(pid: str) -> bool:
+    """Has this program ended, whether or not the terminal has noticed?"""
+    try:
+        return Path(f"/proc/{int(pid)}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[0] in ("Z", "X")
+    except ValueError:
+        return False
+    except OSError:
+        return True
+
+
+def _signal_name(number: str) -> str:
+    try:
+        return signal.Signals(int(number)).name
+    except ValueError:
+        return f"signal {number}"
+
+
 def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int = 30, keys: str = "", wait: float = 0.0, env: dict | None = None, wrap: Callable[[str], str] | None = None, ready: str = "", longest: float = MAX_S) -> dict:
     """Runs `command` in a terminal nobody sees, presses `keys` (comma-separated: "Down, Enter, hello"), and draws what is on its screen.
     The program is stopped afterwards. The answer has the picture ("png") and the screen as plain text ("text").
@@ -545,9 +562,10 @@ def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int 
             still(0.15)
         if wait > 0:
             time.sleep(min(float(wait), max(0.0, end - time.monotonic())))
-        for _ in range(20):                                           # its window can be gone a moment before its exit code is known
-            dead, code, whole = (tmux("display-message", "-p", "-t", "0", "#{pane_dead}|#{pane_dead_status}|#{alternate_on}").strip() + "||").split("|")[:3]
-            if dead != "1" or code:
+        patience = min(end, time.monotonic() + 5)                     # on a busy computer tmux learns of the end, and then of the exit code, a while later
+        while True:
+            dead, code, killed, whole, pid = (tmux("display-message", "-p", "-t", "0", "#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}|#{alternate_on}|#{pane_pid}").strip() + "||||").split("|")[:5]
+            if code or killed or time.monotonic() > patience or (dead != "1" and not _is_over(pid)):
                 break
             time.sleep(0.05)
         reach = [] if whole == "1" else ["-S", "-90"]               # an ordinary program: also what has scrolled by
@@ -565,7 +583,7 @@ def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int 
            f"font:14px/18px 'JetBrains Mono','JetBrainsMono Nerd Font','Fira Code','DejaVu Sans Mono','Noto Sans Mono',monospace;font-variant-ligatures:none;white-space:pre}}</style><pre>{ansi_html(screen)}</pre>")
     shot = _shoot(f"http://{HOST}/__look", own={"/__look": ("text/html; charset=utf-8", doc.encode())}, element="pre",
                   size=(int(cols * 8.6) + 60, lines * 18 + 60, 1, False))
-    return {"png": shot["png"], "text": plain, "ended": dead == "1", "code": code if dead == "1" else "", "cols": cols, "rows": lines, "width": shot["width"], "height": shot["height"]}
+    return {"png": shot["png"], "text": plain, "ended": dead == "1", "code": code if dead == "1" else "", "signal": killed if dead == "1" else "", "cols": cols, "rows": lines, "width": shot["width"], "height": shot["height"]}
 
 
 def words(shot: dict, name: str) -> str:
@@ -573,7 +591,11 @@ def words(shot: dict, name: str) -> str:
     name = name if len(name) <= 90 else name[:89] + "…"
     if "text" in shot:
         said = f"Looked at {name} in a terminal ({shot['cols']}x{shot['rows']})."
-        return said + (f" It has ended (exit code {shot['code'] or '0'})." if shot["ended"] else " It was still running and has been stopped.")
+        if not shot["ended"]:
+            return said + " It was still running and has been stopped."
+        if shot["signal"]:
+            return said + f" It crashed or was killed ({_signal_name(shot['signal'])})."
+        return said + (f" It has ended (exit code {shot['code']})." if shot["code"] else " It has ended; its exit code isn't known.")
     said = [f"Looked at {name}: {shot['width']}x{shot['height']}" + (f", titled {shot['title']!r}" if shot["title"] else "") + "."]
     if shot["tall"] > shot["height"] + 40 and not shot["part"]:
         said.append(f"The page goes on below ({shot['tall']}px in all): full=true or element='...' shows more.")

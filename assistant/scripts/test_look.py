@@ -95,6 +95,7 @@ with concurrent.futures.ThreadPoolExecutor(6) as pool:
             "files": pool.submit(page, site / "files.html", wait=0.5), "svg": pool.submit(page, site / "art.svg", dark=True), "box": pool.submit(page, site / "box.html"),
             "server": pool.submit(page, f"localhost:{server.server_port}/index.html", size="700x500", full=True),
             "colours": pool.submit(look.terminal, r"printf 'plain \033[1;31mred\033[0m \033[38;2;1;2;3mrgb\033[0m <b>&'; exit 3"),
+            "crash": pool.submit(look.terminal, "printf red; kill -SEGV $$"),
             "keys": pool.submit(look.terminal, "sh -c 'read a; echo got $a; sleep 60'", keys="hello, Enter")}
     got = {k: j.result() for k, j in jobs.items()}
 
@@ -112,7 +113,10 @@ check("127.0.0.2" in got["leak"]["outside"], "what was wanted from outside is na
 check("Not loaded" in look.words(got["leak"], "leak.html"), "and she reads that it isn't a fault")
 seen = " ".join(got["files"]["refused"])
 check("/link.txt" in seen and "/secret.key" in seen, "a link out of the project and a key are refused", got["files"])
-check("ended" in got["colours"] and got["colours"]["code"] == "3" and got["colours"]["text"].startswith("plain red rgb <b>&"), "a terminal program: its text and exit code", got["colours"]["text"][:80])
+check("ended" in got["colours"] and got["colours"]["code"] == "3" and got["colours"]["text"].startswith("plain red rgb <b>&"), "a terminal program: its text and exit code",
+      {k: v for k, v in got["colours"].items() if k != "png"})
+check("exit code 3" in look.words(got["colours"], "x") and "SIGSEGV" in look.words(got["crash"], "x") and "exit code" not in look.words(got["crash"], "x"), "a crash isn't told as a success", look.words(got["crash"], "x"))
+check("isn't known" in look.words({**got["colours"], "code": ""}, "x"), "and an exit code nobody knows isn't told as 0")
 check("got hello" in got["keys"]["text"] and not got["keys"]["ended"], "keys are pressed, and a program that goes on is stopped", got["keys"]["text"][:80])
 html = look.ansi_html("\x1b[1;31mred\x1b[0m\x1b[38;5;196mx\x1b[48;2;1;2;3my\x1b[7mz\x1b[0m <i>\x1b]0;title\x07\x1b[2J")
 check("&lt;i&gt;" in html and "title" not in html and "\x1b" not in html and "#ff0000" in html and "#010203" in html, "colours become HTML, everything else stays text", html)
