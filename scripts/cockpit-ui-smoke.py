@@ -320,7 +320,7 @@ def main() -> int:
         check(any('"remind": "10 minutes"' in p.read_text(encoding="utf-8")
                   for p in (planner_root / "calendar").glob("*.json")), "its reminder is saved with it")
         # Never clicked here: the switch installs a real timer.
-        check(not shutil.which("systemctl") or driver.js("return !!document.querySelector('.rail .reminders input')"),
+        check(not (shutil.which("systemctl") and shutil.which("notify-send")) or driver.js("return !!document.querySelector('.rail .reminders input')"),
               "the rail has the reminder switch")
         items = driver.menu(".cal-event")
         check("Edit…" in items and "Delete…" in items, f"event right-click: {items}")

@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest import mock
 
 BASE = Path(tempfile.mkdtemp(prefix=".cerys-sandbox-test-", dir=Path.home()))      # not in /tmp: there commands may write
 SPARE = Path(tempfile.mkdtemp(prefix="cerys-sbx-", dir="/tmp"))                    # and one where they may
@@ -128,10 +129,13 @@ def names():
 
 
 def secrets():
+    here, real = set(sandbox._find(HOME)), shutil.which
+    with mock.patch.object(shutil, "which", lambda name, *a, **k: None if name == "rg" else real(name, *a, **k)):
+        check("without ripgrep the same secrets are found", set(sandbox._find(HOME)) == here and str(HOME / "my-secrets/a.txt") in here, set(sandbox._find(HOME)) ^ here)
     for what, path in (("an ssh key", "~/.ssh/id_ed25519"), ("the key of her engine", "~/.config/cerys/engine.env"), ("a file named password", "~/Documents/bank-password.txt"), ("a folder named secrets", "~/my-secrets/a.txt"),
                        ("another project's .env", "~/code/other/.env"), ("a private key", "~/code/other/server.pem"), ("the project's own .env", ".env")):
         full = str(HOME / path[2:]) if path[0] == "~" else str(PROJECT / path)
-        code, out, box = run(f"cat {full}; cp {full} got; cat got; ln {full} got2; cat got2; chmod 644 {full}; cat {full}")
+        code, out, box = run(f"rm -f got got2; cat {full}; cp {full} got; cat got; ln {full} got2; cat got2; chmod 644 {full}; cat {full}")
         check(f"{what} can't be read", "KEY-WORDS" not in out, out)
         check(f"... and she is told that it is one: {path}", "is a key or a secret" in box.explain(out), box.explain(out) + out)
     code, out, _ = run("tr '\\0' ' ' < /proc/1/cmdline; ls -l /proc/self/fd")

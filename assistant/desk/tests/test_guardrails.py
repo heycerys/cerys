@@ -164,6 +164,10 @@ class SyntaxGateTest(GuardBase):
         self.assertIn("Written", tools.write_file("good.sh", "#!/bin/sh\necho hi\n"))
 
     def _fake_tsc(self):
+        real = shutil.which                       # the project's own compiler, also where one is installed for everybody
+        patch = mock.patch.object(tools.shutil, "which", lambda name, *a, **k: None if name == "tsc" else real(name, *a, **k))
+        patch.start()
+        self.addCleanup(patch.stop)
         bindir = self.root / "node_modules" / ".bin"
         bindir.mkdir(parents=True)
         tsc = bindir / "tsc"

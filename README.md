@@ -74,6 +74,8 @@ The short version. **[The full list, module by module](docs/FEATURES.md)**, says
 | [The app](docs/FEATURES.md#the-app) | Home, Brain, Think Tank, Model, Planner, Agents, Editor, Repl and Settings in one window |
 | [Editor](docs/FEATURES.md#terminal-editor) | A terminal editor with Vim's keys, where her changes wait for your yes |
 | [Coding jobs](docs/FEATURES.md#coding-jobs) | Work that goes on without you, in a copy of the project, by Cerys, Claude Code or OpenCode |
+| [Her models](docs/FEATURES.md#her-models) | Your own server, three slots to switch between, and a test that shows whether a model really uses her tools |
+| [Kernel](docs/FEATURES.md#kernel) | Single-use approvals, a sandbox for plugins, and a message bus with checked contracts |
 | [Privacy and security](docs/FEATURES.md#privacy-and-security) | Network log, encryption, sandboxes, approvals, an audit trail that shows tampering |
 
 ## Try the demo

@@ -11,6 +11,8 @@ import os
 import subprocess
 from pathlib import Path
 
+# Her commands are written for bash, and so are most scripts. Where /bin/sh is dash (Debian, Ubuntu) it refuses some, and can lose a Ctrl+C while it starts a program.
+SHELL = "/bin/bash" if os.path.exists("/bin/bash") else "/bin/sh"
 INSIDE_FIRST = "[Sandbox] This ran inside, where most things work. If that is what stopped it, send exactly the same call once more with outside=true: then they are asked."
 policy = None                      # callable: the session's Safety (cerys.py); without it the project is tools.PROJECT_DIR
 _switch: bool | None = None        # /sandbox on|off, until they leave

@@ -378,10 +378,10 @@ class ShellManager:
                 if box is not None:
                     told, tell = os.pipe()
                     try:
-                        return box.start(["/bin/sh", "-c", command], cwd or os.getcwd(), status=tell, **kw)
+                        return box.start([confined.SHELL, "-c", command], cwd or os.getcwd(), status=tell, **kw)
                     finally:
                         os.close(tell)
-                return subprocess.Popen(command, shell=True, cwd=cwd or None, env=confined.outside_env(), **kw)
+                return subprocess.Popen([confined.SHELL, "-c", command], cwd=cwd or None, env=confined.outside_env(), **kw)
             try:
                 if tty:
                     master_fd, slave_fd = pty.openpty()

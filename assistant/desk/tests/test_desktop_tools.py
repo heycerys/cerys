@@ -380,7 +380,8 @@ class DesktopInputTest(DesktopBase):
         desktop = self.enable()
         clients = [client("0x1", "cerys-cockpit", "Cerys", focused=True, hid=0)]
         with mock.patch.object(desktop, "_hyprland_ok", return_value=True), \
-             mock.patch.object(desktop, "_hypr_clients", return_value=clients):
+             mock.patch.object(desktop, "_hypr_clients", return_value=clients), \
+             mock.patch.object(desktop, "_wtype", return_value="/usr/bin/wtype"):
             out = tools.desktop_type_text("hi")
         self.assertIn("The app is in front", out)
 
