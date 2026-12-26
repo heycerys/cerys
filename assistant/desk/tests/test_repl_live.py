@@ -18,6 +18,8 @@ import llm  # noqa: E402
 from safety import Safety  # noqa: E402
 
 look = llm._load_script("look")
+CORES = len(os.sched_getaffinity(0))
+SLOWER = 1 if CORES > 7 else 3          # a small computer gets more time to answer
 LONG = "Here is `code` and **bold** text, and a longer sentence that goes on for a while so that it has to wrap at the edge of the window, the way her answers usually do."
 
 
@@ -34,7 +36,7 @@ def run(steps, keys, wait=0.0, cfg=None, args="", files=None):
                "XDG_STATE_HOME": f"{t}/state", "XDG_RUNTIME_DIR": f"{t}/run", "REPL_SCRIPT": json.dumps(steps), "REPL_LOG": f"{t}/log"}
         for name in ("COLUMNS", "LINES", "CERYS_EDIT_AGENT_FD"):
             env.pop(name, None)
-        shot = look.terminal(f"{shlex.quote(sys.executable)} {shlex.quote(str(DESK / 'tests' / 'repl_with_script.py'))} {args}", cwd=t / "proj", keys=keys, wait=wait, env=env)
+        shot = look.terminal(f"{shlex.quote(sys.executable)} {shlex.quote(str(DESK / 'tests' / 'repl_with_script.py'))} {args}", cwd=t / "proj", keys=keys, wait=wait * SLOWER, env=env, ready="❯", longest=90)
         log = Path(env["REPL_LOG"])
         sent = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         return shot["text"], sent, {p.name: p.read_text() for p in (t / "proj").iterdir() if p.is_file()}
@@ -61,7 +63,7 @@ class LiveRepl(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with concurrent.futures.ThreadPoolExecutor(10) as pool:              # each has a terminal and folders of its own
+        with concurrent.futures.ThreadPoolExecutor(max(1, min(10, CORES // 2))) as pool:      # each has a terminal and folders of its own; a small computer does a few at a time
             cls.got = {name: pool.submit(case) for name, case in cls.CASES.items()}
 
     def test_colours_are_colours(self):
