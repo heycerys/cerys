@@ -498,10 +498,11 @@ def ansi_html(text: str) -> str:
     return "".join(out)
 
 
-def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int = 30, keys: str = "", wait: float = 0.0, env: dict | None = None, wrap: Callable[[str], str] | None = None) -> dict:
+def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int = 30, keys: str = "", wait: float = 0.0, env: dict | None = None, wrap: Callable[[str], str] | None = None, ready: str = "", longest: float = MAX_S) -> dict:
     """Runs `command` in a terminal nobody sees, presses `keys` (comma-separated: "Down, Enter, hello"), and draws what is on its screen.
     The program is stopped afterwards. The answer has the picture ("png") and the screen as plain text ("text").
-    wrap(private folder): the line to start instead, for a command that belongs in the sandbox (sandbox.py)."""
+    wrap(private folder): the line to start instead, for a command that belongs in the sandbox (sandbox.py).
+    ready: what the screen shows once the program listens; nothing is typed before that. longest: seconds for all of it."""
     if not str(command or "").strip():
         raise LookError("which program?")
     exe = shutil.which("tmux")
@@ -509,7 +510,7 @@ def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int 
         raise LookError("looking at a terminal program needs tmux on this computer")
     cols, rows = max(20, min(int(cols or 100), 240)), max(5, min(int(rows or 30), 80))
     folder = _folder("cerys-term-")
-    end = time.monotonic() + MAX_S - 8
+    end = time.monotonic() + longest - 8
     base = [exe, "-S", f"{folder}/s", "-f", f"{folder}/conf"]
     clean = {k: v for k, v in (env if env is not None else os.environ).items() if k not in ("TMUX", "TMUX_PANE", "NO_COLOR")} | {"TERM": "xterm-256color", "COLORTERM": "truecolor"}
 
@@ -535,6 +536,8 @@ def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int 
                                         "set -g exit-empty on\nset -g allow-passthrough off\nset -s set-clipboard off\n", encoding="utf-8")
         tmux("new-session", "-d", "-x", str(cols), "-y", str(rows), "-c", str(Path(cwd).resolve()), wrap(folder) if wrap else command)
         still(0.8)
+        while ready and time.monotonic() < end and ready not in tmux("capture-pane", "-p", "-t", "0"):
+            time.sleep(0.1)
         for key in [k.strip() for k in str(keys or "").split(",") if k.strip()][:30]:
             low = key.lower()
             name = _KEYS.get(low) or (f"C-{low[5:]}" if re.fullmatch(r"ctrl\+[a-z]", low) else f"M-{low[4:]}" if re.fullmatch(r"alt\+[a-z]", low) else "")
