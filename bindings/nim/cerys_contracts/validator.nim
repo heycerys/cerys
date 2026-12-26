@@ -9,7 +9,9 @@
 ## maximum, pattern, allOf, anyOf, oneOf, if/then/else, $ref, $defs.
 ## `format` is documentation only; unknown keywords are ignored.
 
-import std/[algorithm, json, os, re, strutils, tables]
+import std/[algorithm, json, os, strutils, tables]
+
+import ./patterns
 
 type
   ContractError* = object of CatchableError
@@ -20,6 +22,7 @@ const maxErrors = 50
 var
   schemaDirOverride: string
   schemaCache = initTable[string, JsonNode]()
+  patternCache = initTable[string, Pattern]()
 
 proc findContractsDir(): string =
   ## Look for contracts/v0 walking up from the working directory.
@@ -213,12 +216,12 @@ proc check(v: var Validator, node: JsonNode, schema: JsonNode, path: string, roo
       v.fail(path, "longer than maxLength " & $schema["maxLength"].getInt)
     if schema.hasKey("pattern"):
       let patternText = schema["pattern"].getStr
-      var found = false
-      try:
-        found = node.getStr.find(re(patternText)) >= 0
-      except RegexError as e:
-        raise newException(ContractError, "bad schema pattern " & patternText & ": " & e.msg)
-      if not found:
+      if not patternCache.hasKey(patternText):
+        try:
+          patternCache[patternText] = compilePattern(patternText)
+        except PatternError as e:
+          raise newException(ContractError, "bad schema pattern " & patternText & ": " & e.msg)
+      if not node.getStr.matches(patternCache[patternText]):
         v.fail(path, "does not match pattern " & patternText)
   of JInt, JFloat:
     if schema.hasKey("minimum") and node.getFloat < schema["minimum"].getFloat:

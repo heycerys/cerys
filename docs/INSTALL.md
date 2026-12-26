@@ -140,10 +140,23 @@ cerys-app cockpit
 ```
 
 `cerys-app doctor` says what is still missing. For approvals, the sandbox for plugins and the audit trail, build the kernel. It needs [Nim 2.2.14](https://nim-lang.org/install_unix.html),
-and `libsodium-dev`, `libsqlite3-dev` and `libpcre3` on Ubuntu. **It doesn't start on Ubuntu 26.04 yet**, which has no `libpcre3` any more:
+and `libsodium-dev` and `libsqlite3-dev` on Ubuntu:
 
 ```bash
 cd ~/cerys/cerys-kernel && nim c -d:release -o:bin/cerysd src/cerysd.nim
+```
+
+Ubuntu, 24.04 and 26.04, also stops the kernel's own sandbox. What a plugin wants to run is refused then; it never runs unprotected. This allows it to the kernel alone:
+
+```bash
+sudo tee /etc/apparmor.d/cerysd <<'RULE'
+abi <abi/4.0>,
+include <tunables/global>
+profile cerysd @{HOME}/cerys/cerys-kernel/bin/cerysd flags=(unconfined) {
+  userns,
+}
+RULE
+sudo apparmor_parser -r /etc/apparmor.d/cerysd
 ```
 
 To encrypt your calendar, notes and more on the disk: `cerys-app state init`. **There is no way back in without that password.**

@@ -121,7 +121,7 @@ jobs:
       - name: What they need from the system
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libsodium-dev libsqlite3-dev libpcre3-dev
+          sudo apt-get install -y --no-install-recommends libsodium-dev libsqlite3-dev
           python -m pip install jsonschema
       - *namespaces
       - name: The editor's packages

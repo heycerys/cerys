@@ -5,9 +5,9 @@
 ## Ed25519 signature over canonical JSON without `signature`, binds the receipt
 ## to one task/action/resource, and consumes it exactly once.
 
-import std/[json, re, strutils]
+import std/[json, strutils]
 
-import cerys_contracts
+import cerys_contracts, patterns
 
 import ./audit, ./db, ./policy, ./sealed, ./sodium, ./timefmt, ./ulid
 
@@ -68,11 +68,11 @@ CREATE TABLE IF NOT EXISTS approval_receipt (
 CREATE INDEX IF NOT EXISTS idx_approval_receipt_request ON approval_receipt(request_id);
 """
 
-var actorPattern = re"^((?!(?:human|agent|plugin|broadcast)$)[a-z][a-z0-9-]{1,31}|plugin:[a-z0-9][a-z0-9-]*|agent:[a-z0-9][a-z0-9-]*|human:.+)$"
+const actorPattern = compilePattern(r"^((?!(?:human|agent|plugin|broadcast)$)[a-z][a-z0-9-]{1,31}|plugin:[a-z0-9][a-z0-9-]*|agent:[a-z0-9][a-z0-9-]*|human:.+)$")
 
 proc validActor*(value: string): bool =
   ## Mirrors the `Actor` definition in primitives.schema.json: a plain app name, or one with its kind in front.
-  value.match(actorPattern)
+  value.matches(actorPattern)
 
 proc boundInput*(node: JsonNode, cwd, stdinHash: string): JsonNode =
   ## A folder or an input that was declared is part of the act. One that wasn't

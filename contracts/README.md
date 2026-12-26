@@ -14,7 +14,8 @@ contracts/
 │   └── fixtures/<schema>/       *.valid*.json and *.invalid*.json
 ├── runtime/
 │   ├── python/validator.py      dependency-free validator (copied into bindings)
-│   └── nim/validator.nim        the same subset, same semantics
+│   ├── nim/validator.nim        the same subset, same semantics
+│   └── nim/patterns.nim         its matcher for `pattern`, without a library
 ├── tests/test_contracts.py      fixtures + round-trip tests
 └── generate.py                  schemas -> bindings
 ```
@@ -24,7 +25,7 @@ Generated output:
 - `bindings/python/cerys_contracts/` — `generated.py` (dataclasses,
   `parse`/`dump`), `validator.py`, `__init__.py`.
 - `bindings/nim/cerys_contracts/` — `cerys_contracts.nim` (`parseX`/`toJson`),
-  `validator.nim`, plus `tests/t_contracts.nim`.
+  `validator.nim`, `patterns.nim`, plus `tests/t_contracts.nim`.
 
 ## Commands
 
@@ -44,9 +45,10 @@ identically in both runtimes:
 `minimum`, `maximum`, `pattern`, `allOf`, `anyOf`, `oneOf`, `if`/`then`/`else`,
 `$ref` (local and sibling-file), `$defs`.
 
-`format` is documentation only. Unknown keywords are ignored. Patterns use
-search semantics (unanchored); all v0 patterns are anchored with `^...$`
-explicitly. `$ref` never crosses to a remote document.
+`format` is documentation only. Unknown keywords are ignored. A pattern
+covers the whole value, from `^` to `$`, and `$` is the very end: a line break
+after the value isn't let through. Patterns work on bytes, and only know what is
+listed in `runtime/nim/patterns.nim`; anything else is an error (ADR-0047). `$ref` never crosses to a remote document.
 
 Fixtures are the compatibility test between the runtimes:
 
