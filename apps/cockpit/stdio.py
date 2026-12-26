@@ -1,4 +1,4 @@
-"""Newline-delimited JSON transport for the packaged cockpit (ADR-0020).
+"""Newline-delimited JSON transport for the packaged cockpit.
 
 The Tauri shell spawns this module and talks over stdin/stdout. There is no
 HTTP listener in desktop mode. The command surface is exactly
@@ -85,7 +85,7 @@ def claim_protocol_stdout():
     lines, which the desktop shell then drops as unparseable.  The protocol
     keeps a private duplicate of the pipe.  Everything else is a second copy
     of the conversation and goes to /dev/null: stderr is ``cockpit.log`` in a
-    debug build, and private content must not reach a log (ADR-0028).  Real
+    debug build, and private content must not reach a log.  Real
     diagnostics are written to stderr and still arrive there.
     """
     sys.stdout.flush()

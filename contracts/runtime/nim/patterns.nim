@@ -1,4 +1,4 @@
-## Cerys contract validator runtime (Nim): the patterns, matched without a library (ADR-0047).
+## Cerys contract validator runtime (Nim): the patterns, matched without a library.
 ##
 ## A pattern covers the whole value: it starts with ^ and ends with $, and $ is
 ## the very end, so a line break after the value isn't let through. It works on

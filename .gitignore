@@ -1,41 +1,41 @@
+# Secrets and private data: never in git
+.env
+.env.*
+*.key
+*.pem
+*.db
+*.db-*
+*.sqlite
+*.sock
+*.sock.json
+*.log
+
+# Python
 __pycache__/
 *.py[cod]
 .venv/
-build/
-dist/
-*.egg-info/
-nimcache/
-*.gguf
-*.log
-logs/
-runs/
-.pytest_cache/
-.coverage
-.venv/
-.env
-*.key
-*.sock
-data/*.db
-bindings/nim/**/t_contracts
-*.nimcache/
-cerys-kernel/bin/
-
-# Local app environments and run state
-venv
 venv/
-apps/*/venv
-apps/*/venv/
-apps/*/.venv/
-*.db
-*.db-wal
-*.db-shm
-*.sqlite
-*.sock.json
-.DS_Store
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
 
-# Cockpit frontend / desktop shell (ADR-0020)
-apps/cockpit/node_modules/
+# Nim
+nimcache/
+cerys-kernel/bin/
+bindings/nim/**/t_contracts
+
+# The app
 apps/cockpit/ui/node_modules/
 apps/cockpit/ui/dist/
 apps/cockpit/src-tauri/target/
 apps/cockpit/src-tauri/gen/
+
+# Models
+*.gguf
+
+# This computer's own
+.DS_Store
+.idea/
+.vscode/
+.claude/

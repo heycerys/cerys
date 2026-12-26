@@ -1,4 +1,4 @@
-"""Cerys's frontend-independent session tests (Phase 6.5).
+"""Cerys's frontend-independent session tests.
 
 Hermetic: a scripted LLM, temporary config/state, no network, no daemon.
 """

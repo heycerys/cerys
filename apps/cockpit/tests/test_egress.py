@@ -1,4 +1,4 @@
-"""Hermetic tests for the local egress ledger (ADR-0029) and taxonomy."""
+"""Hermetic tests for the local egress ledger and taxonomy."""
 
 from __future__ import annotations
 
@@ -224,7 +224,7 @@ class EgressLedgerTest(unittest.TestCase):
 
 
 class SealedEgressLedgerTest(unittest.TestCase):
-    """ADR-0031 phase 3c: optional sealed rows under the state key."""
+    """Optional sealed rows under the state key."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

@@ -1,6 +1,6 @@
-## The sandbox's mandatory seccomp-BPF baseline (ADR-0007).
+## The sandbox's mandatory seccomp-BPF baseline.
 ##
-## Audited FFI surface #4 (ADR-0002). The BPF program and the `sock_fprog`
+## Audited FFI surface #4. The BPF program and the `sock_fprog`
 ## structure it needs live in `seccomp_shim.c`; this module declares exactly one
 ## zero-argument integer function. No Nim code sees, builds, or dereferences a
 ## filter structure, and `cast`/`ptr`/`unsafeAddr` stay banned here like

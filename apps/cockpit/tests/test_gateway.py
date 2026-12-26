@@ -1,4 +1,4 @@
-"""Tests for the cockpit gateway (ADR-0020 scaffold). Hermetic, loopback only."""
+"""Tests for the cockpit gateway. Hermetic, loopback only."""
 
 from __future__ import annotations
 

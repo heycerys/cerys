@@ -1,4 +1,4 @@
-"""Tests for explicit sealed SQLite snapshots (ADR-0031 phase 3c)."""
+"""Tests for explicit sealed SQLite snapshots."""
 
 from __future__ import annotations
 

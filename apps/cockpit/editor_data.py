@@ -1,4 +1,4 @@
-"""Root-confined file API for the cockpit's native editor (ADR-0022).
+"""Root-confined file API for the cockpit's native editor.
 
 One root, text files only, no shell and no network.  The editor PTY keeps its
 own rule (registered command, no file API); this module is the editor's

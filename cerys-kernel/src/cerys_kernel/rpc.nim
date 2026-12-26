@@ -1,4 +1,4 @@
-## JSON-RPC 2.0 over a Unix socket, one JSON object per line (ADR-0003, ADR-0011).
+## JSON-RPC 2.0 over a Unix socket, one JSON object per line.
 ##
 ## The daemon is single-threaded: one selector loop owns every connection and the
 ## SQLite writer. A handler may defer its answer (long-poll); the loop keeps that
@@ -6,7 +6,7 @@
 ## request changes state or the deadline expires. A command under the sandbox is held
 ## open the same way (`pollMs`), and an answer is sent as fast as its reader takes
 ## it, so neither a long run nor a slow client keeps the others waiting. No state
-## is shared across threads (D12).
+## is shared across threads.
 
 import std/[json, monotimes, nativesockets, net, os, posix, selectors, strutils]
 

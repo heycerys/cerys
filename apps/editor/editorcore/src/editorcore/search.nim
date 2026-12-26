@@ -3,7 +3,7 @@
 ## A port of `editor/modes/search.py`, which is the spec (the differential test
 ## tests/test_editorcore_search.py runs both on random documents and patterns).
 ##
-## Patterns are Python `re` syntax (decision D9) plus Vim's `\<` `\>` (word
+## Patterns are Python `re` syntax plus Vim's `\<` `\>` (word
 ## start / end) and `\c` `\C` (ignore / match case). nim-regex is close to
 ## Python `re`; `translate` rewrites the rest so a pattern means the same in
 ## both. What still differs (the "gaps", each a `PatternError` or a

@@ -48,7 +48,7 @@ def state_dir() -> Path:
 
 
 def status_path(socket_path: str | None = None) -> str:
-    """The daemon's sibling status file (ADR-0004/ADR-0011)."""
+    """The daemon's sibling status file."""
     override = os.environ.get("CERYS_APP_STATUS")
     if override:
         return override

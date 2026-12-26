@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR-0002: no danger builds, no pointer escapes in kernel code.
+# no danger builds, no pointer escapes in kernel code.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

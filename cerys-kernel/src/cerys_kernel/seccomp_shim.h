@@ -1,7 +1,7 @@
 /*
- * seccomp_shim.h — the only seccomp entry point visible to Nim (ADR-0007).
+ * seccomp_shim.h — the only seccomp entry point visible to Nim.
  *
- * Audited FFI surface #4 (ADR-0002). Nim declares exactly this zero-argument
+ * Audited FFI surface #4. Nim declares exactly this zero-argument
  * function; the filter program and its `struct sock_fprog` pointer stay in
  * seccomp_shim.c and are never visible to Nim code.
  */

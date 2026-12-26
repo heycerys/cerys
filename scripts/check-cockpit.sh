@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cockpit gateway scaffold gate (ADR-0020): hermetic, loopback only, no daemon.
+# Cockpit gateway scaffold gate: hermetic, loopback only, no daemon.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD

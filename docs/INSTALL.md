@@ -159,6 +159,15 @@ RULE
 sudo apparmor_parser -r /etc/apparmor.d/cerysd
 ```
 
+The **Think Tank** has a Python of its own, and a key for her model that opens nothing else:
+
+```bash
+cd ~/cerys/think-tank && uv sync --frozen
+~/cerys/assistant/scripts/model_keys.py add thinktank
+```
+
+It shows you every web search before it goes out. More: [think-tank/README.md](../think-tank/README.md).
+
 To encrypt your calendar, notes and more on the disk: `cerys-app state init`. **There is no way back in without that password.**
 
 The terminal editor is a part of its own: [apps/editor](../apps/editor/README.md).
@@ -191,4 +200,4 @@ cerys-app install --uninstall
 ```
 
 What she knows is in `~/.local/share/cerys`, `~/.config/cerys` and `~/.cache/cerys`; what the app keeps is in `~/.local/state/cerys-app` and `~/.config/cerys-app`. Deleting these
-folders deletes your conversations, memory, notes and calendar for good.
+folders deletes your conversations, memory, notes and calendar for good. What the Think Tank made is in `~/cerys/think-tank/data` and `~/cerys/think-tank/reports`.

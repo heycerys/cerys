@@ -1,6 +1,6 @@
 ## sandbox-run — JSON in, JSON out harness for the sandbox.
 ##
-## Used by `scripts/sandbox-parity.py` and by operators who need one contained run
+## For whoever needs one contained run
 ## without speaking RPC yet. The config object matches `SandboxResult` inputs:
 ##
 ##   {"command": ["/bin/echo", "hi"], "timeout": 5, "cwd": "/tmp",

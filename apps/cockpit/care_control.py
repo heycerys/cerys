@@ -1,4 +1,4 @@
-"""Looking after Cerys's models, for the Model tab's "Her models" page (ADR-0036).
+"""Looking after Cerys's models, for the Model tab's "Her models" page.
 
   care_get                              status, scorecards, library and speed history in one answer
   care_status                           only: in memory or not, and when she unloads by herself

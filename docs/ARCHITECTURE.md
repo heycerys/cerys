@@ -17,11 +17,14 @@ flowchart TB
         kernel["Kernel: cerys-kernel<br>approvals, sandbox, bus, audit trail"]
         shared["shared/<br>login, encryption, planner, network log"]
     end
+    tank["Think Tank: think-tank<br>a process for each run"]
     model[("Model server<br>OpenAI-compatible")]
 
     phone -->|"HTTPS over Tailscale"| brain
     window --> desk
     window --> brain
+    window -->|"starts it, reads its events"| tank
+    tank -->|"its own key"| brain
     repl --> desk
     edit -->|"Editor Agent Protocol, fd 3"| desk
     desk -->|"memory, activity, voice"| brain
@@ -44,6 +47,9 @@ panel are three faces of the same session class. It has no memory of its own; it
 
 **App** (`apps/cockpit`, Python, Svelte, Tauri). A gateway that offers a fixed list of typed commands, and a window that calls them. The window has no general access to the system: no shell, no
 file dialog, no network. In the desktop build they talk over stdin and stdout, so there is no port at all.
+
+**Think Tank** (`think-tank`, Python). Ask, research runs and the Council. The app starts it as a process of its own, reads its events line by line and gives it the owner's yes to a
+search. It uses her model through the brain, with a key that opens nothing else, and keeps its data in its own folder.
 
 **Kernel** (`cerys-kernel`, Nim). What has to be true whatever the rest does: a human's signed approval is used once, a contained command stays contained, the audit trail can't be changed
 unseen. It has no idea what an assistant is.

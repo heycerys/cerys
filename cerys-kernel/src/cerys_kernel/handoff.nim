@@ -1,6 +1,6 @@
-## Receipted execution (ADR-0009): one human approval buys one sandboxed run.
+## Receipted execution: one human approval buys one sandboxed run.
 ##
-## This is the kernel half of the Phase 4 vertical slice. The caller names the
+## This is the kernel half of the hand-off. The caller names the
 ## exact argv; the kernel derives the resource, checks a consumed-once approval
 ## receipt for it, then runs the command through the sandbox and audits the outcome.
 
@@ -96,7 +96,7 @@ proc boundAct(approvals: Approvals, receiptId: string, command: seq[string],
   else: (plain, false)
 
 proc auditedCommand(command: seq[string], env: JsonNode): JsonNode =
-  ## A command as the audit trail may know it (ADR-0028): the program and counts.
+  ## A command as the audit trail may know it: the program and counts.
   ## The arguments and the environment can hold names and keys; the resource hash
   ## says which ones they were.
   let environment = if env != nil and env.kind == JObject: env.len else: 0
@@ -193,7 +193,7 @@ proc runReceipted*(approvals: Approvals, receiptId, task: string,
                       allowNetwork))
 
 # --------------------------------------------------------------------------
-# Scoped network execution (ADR-0013)
+# Scoped network execution
 # --------------------------------------------------------------------------
 
 proc validHost(host: string): bool =
@@ -438,7 +438,7 @@ proc beginReceiptedNet*(approvals: Approvals, receiptId, task: string,
       runDetail["duration_ms"] = %sandboxed.durationMs
       runDetail["timed_out"] = %sandboxed.timedOut
 
-      # ADR-0029: one row per declared endpoint, after the attempt. The kernel
+      # one row per declared endpoint, after the attempt. The kernel
       # cannot know the presenter's byte count or finer class, so it records 0
       # bytes and the conservative `private` class. A refusal above wrote no row.
       var ledgerError = ""

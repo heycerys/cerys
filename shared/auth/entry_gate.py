@@ -1,4 +1,4 @@
-"""Local entry gate for the app (ADR-0017).
+"""Local entry gate for the app.
 
 One small, dependency-free module used by the ``cerys-app`` launcher and the Cerys agent.
 It answers exactly one question: *has the owner unlocked this local session?*
@@ -10,7 +10,7 @@ It answers exactly one question: *has the owner unlocked this local session?*
 - No network, no telemetry.
 
 This is a session lock, not a data-protection boundary. A same-UID process can
-read the state directory and can call the kernel socket directly; see ADR-0017.
+read the state directory and can call the kernel socket directly.
 """
 
 from __future__ import annotations
@@ -309,7 +309,7 @@ class EntryGate:
         self._clear_attempts()
 
     def reset(self, *, confirm: bool = False) -> None:
-        """Delete the credential and any session (no recovery, ADR-0017)."""
+        """Delete the credential and any session (no recovery)."""
         if not confirm:
             raise AuthError("reset requires explicit confirmation")
         _remove(self.credentials)

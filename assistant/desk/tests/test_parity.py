@@ -1,4 +1,4 @@
-"""TUI ↔ line-REPL parity checks (Phase 6.5, ADR-0018).
+"""TUI ↔ line-REPL parity checks.
 
 The promise is not "every command has a button": it is that the TUI and the
 line REPL drive the same dispatcher, the same five modes and the same voice

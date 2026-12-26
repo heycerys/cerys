@@ -1,4 +1,4 @@
-# Phase 2 grammar: counts, operator + any motion, "." repeat.
+# counts, operator + any motion, "." repeat.
 
 [[case]]
 name = "count repeats j"

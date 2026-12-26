@@ -13,7 +13,7 @@ nimble build                       # bin/cerysd (Nim 2.2.14, --mm:orc, checks on
                --issuer human:owner:<hex-ed25519-public-key>
 ```
 
-State (ADR-0004):
+State:
 
 ```
 <state>/cerys-app.db        bus + policy + audit index + entity graph (0600)
@@ -26,9 +26,9 @@ State (ADR-0004):
 `bus.poll` takes `wait_ms` (0–30000) and returns `{"messages", "cursor",
 "timed_out"}`; a client resumes with `after = cursor`. The daemon writes the
 status file after `listen()` and removes it on SIGTERM/SIGINT or `--one-shot`
-(`--status PATH` overrides the location, ADR-0011).
+(`--status PATH` overrides the location).
 
-## Scoped network execution (ADR-0013)
+## Scoped network execution
 
 `task.run` stays network-closed and refuses `allow_network`. The only path that
 opens egress is `task.run_net`:
@@ -81,7 +81,7 @@ public egress.
 | `src/cerys_kernel/audit.nim` | hash-chained segments, index, `verify` |
 | `src/cerys_kernel/policy.nim` | Ed25519 capability validation, uses/rate, issuance |
 | `src/cerys_kernel/approvals.nim` | approval requests, one-shot human receipts, audited checks |
-| `src/cerys_kernel/handoff.nim` | receipted sandbox execution; `runReceiptedNet` is the only egress path (ADR-0013) |
+| `src/cerys_kernel/handoff.nim` | receipted sandbox execution; `runReceiptedNet` is the only egress path |
 | `src/cerys_kernel/artifacts.nim` | content-addressed artifact store, re-hashed on read |
 | `src/cerys_kernel/graph.nim` | kernel entity graph: upsert/merge, idempotent edges, traversal, audited, no delete |
 | `src/cerys_kernel/sandbox.nim` | contained execution: rlimits, no-new-privs, netns, group kill, env, output cap |
@@ -96,7 +96,7 @@ public egress.
 | `src/cerys_kernel/ulid.nim` | monotonic ULIDs |
 | `src/cerys_kernel/timefmt.nim` | RFC3339 parse/emit |
 | `src/cerysd.nim` | daemon and RPC method table |
-| `src/sandbox_run.nim` | JSON-in/JSON-out runner for the sandbox parity harness |
+| `src/sandbox_run.nim` | The sandbox by itself: JSON in, JSON out |
 
 ## The sandbox
 
@@ -115,28 +115,24 @@ exits `126`. The filter keeps `unshare`/mount denied afterwards, and
 
 `processes` is headroom, not an absolute cap: because `RLIMIT_NPROC` counts tasks
 per real UID, the sandbox sets it to the UID's ambient task count plus the configured
-value, clamped to the inherited hard limit (O6, ADR-0007).
+value, clamped to the inherited hard limit.
 
 ```bash
 echo '{"command":["/bin/echo","hi"],"allow_network":false}' | ./bin/sandbox-run
-python3 ../scripts/sandbox-parity.py     # oracle vs port (ADR-0007)
 ```
-
-The Python original (not in every copy of the app) remains the oracle
-until parity is green; the harness stays in CI afterwards.
 
 ## Security notes
 
 - `cast`, `ptr`, `unsafeAddr` and `-d:danger` are banned and CI-checked; the
   four audited FFI surfaces are `sqlite3.nim`, `sodium.nim`, `linux.nim` and
-  `seccomp_shim.c` (ADR-0002). Only the first two declare opaque `pointer`
+  `seccomp_shim.c`. Only the first two declare opaque `pointer`
   handles; `linux.nim` is integers only, and `seccomp_shim.c` keeps the one
   filter pointer away from Nim entirely.
-- The daemon is single-threaded: one writer, no shared `ref` graphs (D12).
+- The daemon is single-threaded: one writer, no shared `ref` graphs.
 - RPC is one request per connection (the client reconnects for the next call);
   a single selector loop multiplexes all connections. `bus.poll` may be parked
   for up to 30 s; the loop keeps serving other clients and re-runs the read when
-  a publish lands, so a slow subscriber cannot stall the writer (ADR-0011).
+  a publish lands, so a slow subscriber cannot stall the writer.
 - A status file is a hint, not authority: it is owner-only, but a crash can
   leave it stale, so check that the socket it names exists.
 - Vault secrets never appear in the bus, audit log or RPC responses; only

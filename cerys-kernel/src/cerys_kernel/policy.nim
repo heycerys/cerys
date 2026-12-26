@@ -1,4 +1,4 @@
-## Capability policy (ADR-0005).
+## Capability policy.
 ##
 ## Validation order is fixed; the first failure wins and is returned as a
 ## reason. Denials are values, not exceptions, so the caller can audit them.
@@ -258,7 +258,7 @@ proc preview(policy: Policy, token: JsonNode, now: int64): CheckResult =
 
 proc validateFor(policy: Policy, token: JsonNode, subject, action, resource: string,
                  at: int64): CheckResult =
-  ## Every check that needs no counter mutation, in ADR-0005 order.
+  ## Every check that needs no counter mutation, in a fixed order.
   result.allowed = false
   try:
     validate(token, "capability")
@@ -317,7 +317,7 @@ proc validateFor(policy: Policy, token: JsonNode, subject, action, resource: str
 
 proc check*(policy: Policy, token: JsonNode, subject, action, resource: string,
              now: int64 = 0): CheckResult =
-  ## Full validation in ADR-0005 order, fail closed, then spend one use.
+  ## Full validation in a fixed order, fail closed, then spend one use.
   let at = if now == 0: nowSeconds() else: now
   result = policy.validateFor(token, subject, action, resource, at)
   if not result.allowed:

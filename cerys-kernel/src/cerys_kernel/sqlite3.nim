@@ -1,7 +1,7 @@
 ## Minimal SQLite 3 FFI shim.
 ##
 ## This is the only place the kernel touches C handles. It deliberately uses
-## Nim's opaque `pointer` type and never dereferences one, so the ADR-0002 ban
+## Nim's opaque `pointer` type and never dereferences one, so the ban
 ## on `ptr`, `cast` and `unsafeAddr` still holds for every other module.
 ##
 ## No headers are required; the symbols are linked against libsqlite3.

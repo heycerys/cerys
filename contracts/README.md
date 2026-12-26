@@ -48,7 +48,7 @@ identically in both runtimes:
 `format` is documentation only. Unknown keywords are ignored. A pattern
 covers the whole value, from `^` to `$`, and `$` is the very end: a line break
 after the value isn't let through. Patterns work on bytes, and only know what is
-listed in `runtime/nim/patterns.nim`; anything else is an error (ADR-0047). `$ref` never crosses to a remote document.
+listed in `runtime/nim/patterns.nim`; anything else is an error. `$ref` never crosses to a remote document.
 
 Fixtures are the compatibility test between the runtimes:
 
@@ -72,4 +72,4 @@ An invalid fixture accepted by one runtime is a bug in that runtime.
 
 `canonical_json(value)` (Python) / `canonicalJson(node)` (Nim) produce sorted-key,
 whitespace-free UTF-8 and reject NaN/Infinity. It is the input to audit trail hashes
-and capability signatures (ADR-0006), so both runtimes must agree byte-for-byte.
+and capability signatures, so both runtimes must agree byte-for-byte.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`cerys-app` — the single human entry point (ADR-0018/0019).
+"""`cerys-app` — the single human entry point.
 
 Boots or attaches to the Cerys daemon, passes the local login gate, shows
 health and opens the module workspace: one tab per surface, with Repl first.
@@ -141,7 +141,7 @@ def missing_modules(modules: tuple[str, ...]) -> list[str]:
 
 
 def surfaces() -> list[Surface]:
-    """The surfaces from the shared registry (ADR-0019)."""
+    """The surfaces from the shared registry."""
     return registry_surfaces()
 
 
@@ -426,7 +426,7 @@ def run_cli() -> int:
 
 
 # ---------------------------------------------------------------------------
-# Local peer mailbox (ADR-0021)
+# Local peer mailbox
 # ---------------------------------------------------------------------------
 def cmd_peer(argv: list[str]) -> int:
     """Read or write the owner-only local peer mailbox."""
@@ -509,7 +509,7 @@ def cmd_bus(argv: list[str]) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Egress ledger (ADR-0029)
+# Egress ledger
 # ---------------------------------------------------------------------------
 def cmd_egress(argv: list[str]) -> int:
     """Read the local append-only egress ledger; never prints a payload."""
@@ -569,7 +569,7 @@ def cmd_egress(argv: list[str]) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Workspace (tmux tabs, ADR-0019)
+# Workspace (tmux tabs)
 # ---------------------------------------------------------------------------
 def cmd_workspace(argv: list[str]) -> int:
     """Open, inspect or stop the module workspace."""
@@ -676,7 +676,7 @@ def cmd_workspace(argv: list[str]) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Desktop cockpit (ADR-0020)
+# Desktop cockpit
 # ---------------------------------------------------------------------------
 COCKPIT_TARGET = ROOT / "apps" / "cockpit" / "src-tauri" / "target"
 COCKPIT_BUILD_ARGS = ["--prefix", "apps/cockpit", "run", "tauri", "--",
@@ -1083,7 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
         return state_main(raw[1:])
 
     ap = argparse.ArgumentParser(prog="cerys-app",
-                                 description="Cerys launcher and workspace (ADR-0018/0019)")
+                                 description="Cerys launcher and workspace")
     ap.add_argument("--cli", action="store_true", help="plain line menu")
     ap.add_argument("--menu", action="store_true",
                     help="Textual launcher menu instead of the workspace tabs")

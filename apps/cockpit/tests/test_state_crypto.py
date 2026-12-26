@@ -1,4 +1,4 @@
-"""Hermetic tests for B3 phase-1 state crypto and key lifecycle (ADR-0030)."""
+"""Hermetic tests for state crypto and key lifecycle."""
 
 from __future__ import annotations
 

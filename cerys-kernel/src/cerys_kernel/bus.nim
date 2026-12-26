@@ -1,4 +1,4 @@
-## The bus: append-only envelopes in SQLite (ADR-0004, ADR-0006).
+## The bus: append-only envelopes in SQLite.
 ##
 ## Every message is validated against contracts/v0/bus.schema.json before it is
 ## stored. Readers poll by sequence number; there is no shared memory between
@@ -45,7 +45,7 @@ CREATE INDEX IF NOT EXISTS idx_envelopes_sender ON envelopes(sender, seq);
 
 proc openBus*(db: Db, stateKeyPath = "", keyfilePath = ""): Bus =
   db.exec(Schema)
-  # Additive migration for stores created before B3 phase 3. A duplicate
+  # Additive migration for stores created before that. A duplicate
   # column is the expected "already migrated" case.
   try:
     db.exec("ALTER TABLE envelopes ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0")

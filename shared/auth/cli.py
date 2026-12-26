@@ -1,4 +1,4 @@
-"""Command-line helpers for the local entry gate (ADR-0017).
+"""Command-line helpers for the local entry gate.
 
 Used by ``cerys-app auth`` and by tests. It never echoes or prints a password.
 """
@@ -89,7 +89,7 @@ def reset(gate: EntryGate, *, yes: bool = False) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cerys-app auth",
-                                 description="Local entry gate (ADR-0017)")
+                                 description="Local entry gate")
     ap.add_argument("--state-root", help="override the auth state directory")
     sub = ap.add_subparsers(dest="cmd", required=True)
 

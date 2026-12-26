@@ -13,7 +13,8 @@ Only this, and only when you use it:
 | What | Goes to | When |
 |---|---|---|
 | The words of a web search | The search engines your own SearXNG asks. If SearXNG is down, the terminal may ask DuckDuckGo, and says so | She or you search |
-| The address of a page or picture | That site | She opens it |
+| A Think Tank search, in the words you approved | Bing, Google News and DuckDuckGo directly, or Tavily if you gave it a key | You said yes to it |
+| The address of a page or picture | That site | She opens it, or a Think Tank search you approved found it |
 | Coordinates | Open-Meteo | You shared your place with a message and asked about the weather |
 | A notification | The push service of your phone's browser, for example Apple's. The text is encrypted for your phone; who gets one, and when, is visible to it | You turned notifications on |
 | What you write to her bot, and answers that don't come from your own things | Telegram, which keeps a copy | You set Telegram up |
@@ -34,6 +35,8 @@ cerys-app egress --summary    # per place
 
 The app's Home page and the phone's overview show today's.
 
+The Think Tank's runs are in it when the app started them, not when you start them in a terminal or on its own page.
+
 It says what it can't see, too: a program it doesn't recognise in a command of hers, and what a page loads after it is opened in your browser.
 
 ## What is kept
@@ -48,9 +51,10 @@ It says what it can't see, too: a program it doesn't recognise in a command of h
 | Coding jobs: their task and log | 30 days after they end |
 | Reminders | 30 days after they were due |
 | Memory, notes, calendar | Until you delete them |
+| The Think Tank's questions, runs, councils and reports (`think-tank/data`, `think-tank/reports`) | Until you delete them |
 | The editor's crash copies of unsaved text | Until you save or close the file |
 
-The times are in `[privacy]` of `assistant/config/settings.toml`. **Forget everything**, in the phone app's settings, deletes all of it except your notes, files and memory.
+The times are in `[privacy]` of `assistant/config/settings.toml`. **Forget everything**, in the phone app's settings, deletes all of it except your notes, files and memory, and what the Think Tank keeps.
 
 Folders are readable by you only (`0700`), files too (`0600`). Files whose names say that they hold secrets (`.env`, `*.key`, `*password*` and so on) are refused by her tools,
 so they never reach the model, the history or a backup.
@@ -60,7 +64,7 @@ so they never reach the model, the history or a backup.
 Off until you turn it on with `cerys-app state init`. Then these are encrypted with your password: the Planner, the kernel's messages, approvals and audit trail, the mailbox, the network
 log and the sketchboard. The phone can open them for a while with the same password; the key is only ever in memory.
 
-**Not covered:** her conversations, her memory and her notes. They are in files only your account can open, but not encrypted. Use an encrypted disk, whatever else you do.
+**Not covered:** her conversations, her memory, her notes, and what the Think Tank keeps. They are in files only your account can open, but not encrypted. Use an encrypted disk, whatever else you do.
 
 ## What it can't do
 

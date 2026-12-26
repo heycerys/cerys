@@ -1,4 +1,4 @@
-"""Scheduled tasks in the cockpit (ADR-0039). The brain is a stand-in; the scheduler is tested in Cerys's scripts/test_features.py."""
+"""Scheduled tasks in the cockpit. The brain is a stand-in; the scheduler is tested in Cerys's scripts/test_features.py."""
 
 from __future__ import annotations
 

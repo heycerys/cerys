@@ -1,4 +1,4 @@
-## B3 phase 2b: sealed artifact store (ADR-0030).
+## Sealed artifact store.
 ##
 ## The content address stays SHA-256(plaintext); the bytes on disk are sealed
 ## with the raw 32-byte runtime key. A locked state refuses private writes and

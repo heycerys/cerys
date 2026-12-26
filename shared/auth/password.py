@@ -1,4 +1,4 @@
-"""Changing the login password, and the state key's with it (ADR-0030, ADR-0034).
+"""Changing the login password, and the state key's with it.
 
 The owner has one password for both. The login keeps a hash of it; the encrypted data's key is wrapped with it. Both
 files change here in one step, or neither does. If the computer loses power exactly between the two, the login still

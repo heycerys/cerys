@@ -4,12 +4,10 @@ What stands between this and a release, in this order. No dates: it is ready whe
 
 ## Before the first release
 
-- [ ] **A licence**
 - [ ] **An installer**, tried on a clean Arch, Fedora and Ubuntu (the steps by hand work on Ubuntu 24.04 and 26.04)
 - [ ] **Backups**: memory, conversations, notes and keys, encrypted, with a restore that has been tested
 - [ ] **Encryption for her conversations and memory**, not only for what the app keeps
 - [ ] **Models that work, by name**: which ones pass `/model test`, on which hardware
-- [ ] The engine behind the Think Tank, or the tab goes
 - [ ] The phone's newer pages, used on real phones for a while
 
 ## After that

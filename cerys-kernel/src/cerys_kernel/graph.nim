@@ -1,4 +1,4 @@
-## The kernel-owned entity graph (ADR-0012).
+## The kernel-owned entity graph.
 ##
 ## Entities and edges live in `cerys-app.db` beside the bus, audit trail index and
 ## artifacts. Storage is the authority; the bus event is a notification. Every
@@ -73,7 +73,7 @@ CREATE INDEX IF NOT EXISTS idx_edges_dst ON edges(dst);
 proc validEntityId*(id: string): bool =
   ## `<kind>:<value>` with a lowercase prefix and no control characters.
   ## Values may contain spaces, slashes and further colons; the projection
-  ## boundary is responsible for not putting raw PII in them (ADR-0012).
+  ## boundary is responsible for not putting raw PII in them.
   if id.len < 3 or id.len > MaxIdLen:
     return false
   let separator = id.find(':')
@@ -282,7 +282,7 @@ proc confidenceOf(node: JsonNode): float =
 proc publishBestEffort(store: Graph, topic: string, data: JsonNode,
                        task: string): bool =
   ## Storage already committed. A publish failure is audited and reported, not
-  ## turned into a failed write (ADR-0012).
+  ## turned into a failed write.
   try:
     let envelope = newEnvelope("cerys-kernel", "broadcast", "event", task,
                                payload = %*{"topic": topic, "data": data})

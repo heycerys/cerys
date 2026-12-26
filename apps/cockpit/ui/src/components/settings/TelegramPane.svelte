@@ -1,5 +1,5 @@
 <script>
-  // Cerys on Telegram (ADR-0040, telegram_control.py). The token goes one way: it is typed in here and never comes back.
+  // Cerys on Telegram (telegram_control.py). The token goes one way: it is typed in here and never comes back.
   import { copyText } from "../../lib/contextmenu.js";
   import { telegramState } from "../../lib/settings.js";
 

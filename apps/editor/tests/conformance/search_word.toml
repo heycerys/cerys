@@ -1,4 +1,4 @@
-# Phase 3: * # g* g# (search for the word under the cursor). Expected results from Vim 9.2.
+# * # g* g# (search for the word under the cursor). Expected results from Vim 9.2.
 
 [[case]]
 name = "star jumps to the next whole word"

@@ -166,7 +166,7 @@ except RpcError as e:
   networkRejected = e.code == InvalidParams
 check("rpc task.run refuses network", networkRejected)
 
-# Scoped network execution over the daemon (ADR-0013): the human sees the raw
+# Scoped network execution over the daemon: the human sees the raw
 # declaration, the resource binds it, and one receipted run needs one token.
 let netTask = newUlid()
 let netCommand = @["/bin/echo", "net-rpc"]
@@ -260,7 +260,7 @@ check("artifact keeps its mime", loaded["artifact"]["mime"].getStr == "text/plai
 check("status counts artifacts",
       call(socketPath, "app.status", %*{})["artifacts"].getInt == 1)
 
-# The entity graph: entities and edges over the daemon (ADR-0012).
+# The entity graph: entities and edges over the daemon.
 let sourceArtifact = stored["id"].getStr
 let domainPut = call(socketPath, "entity.put", %*{
   "entity": %*{"kind": "domain", "id": "domain:example.com",

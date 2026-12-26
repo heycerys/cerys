@@ -1,5 +1,5 @@
 """API models: the only way her conversations can leave this computer (scripts/api_models.py; the switch; the phone and voice
-brain; Cerys ADR-0034). A stand-in API server on this computer records everything it is sent; nothing real is called:
+brain). A stand-in API server on this computer records everything it is sent; nothing real is called:
     .venv/bin/python scripts/test_api_models.py
 """
 import asyncio

@@ -12,7 +12,7 @@
 
   const KINDS = [["auto", "Let it decide"], ["ideas", "Give me ideas"], ["scenario", "Get me out of this"]];
   const STARTS = [
-    ["About the app", "What should the app get next that no other assistant has? Something I'd use every day."],
+    ["About the app", "What should Cerys get next that no other assistant has? Something I'd use every day."],
     ["About the think tank", "Where do you, the think tank, give me weak ideas, and what would make you better at it?"],
     ["A niche", "How could a beekeeper on a windy island bring hives through the winter without buying anything?"],
     ["A situation", "I promised two people the same weekend and both think they are the only one. How do I come out of it without losing either?"],

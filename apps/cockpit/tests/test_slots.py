@@ -1,4 +1,4 @@
-"""Cerys's model slots from the cockpit (ADR-0034). A stand-in for her desk: nothing real is switched."""
+"""Cerys's model slots from the cockpit. A stand-in for her desk: nothing real is switched."""
 
 from __future__ import annotations
 

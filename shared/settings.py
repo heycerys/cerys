@@ -1,4 +1,4 @@
-"""The cockpit's own preferences: one small owner-only file (ADR-0034).
+"""The cockpit's own preferences: one small owner-only file.
 
 ``$XDG_STATE_HOME/cerys-app/settings.json`` (0600) holds only what has no other home. The voice, the reminders, program
 keys and the rest stay where they already live, and the Settings page calls the commands that own them.

@@ -1,4 +1,4 @@
-## Owner-only egress ledger (ADR-0029).
+## Owner-only egress ledger.
 ##
 ## One append-only JSONL segment per UTC day under `<state>/egress/`. A row is
 ## metadata only: timestamp, destination, purpose, data class, bytes,

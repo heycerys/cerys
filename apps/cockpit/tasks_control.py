@@ -1,4 +1,4 @@
-"""Scheduled tasks in the Planner (ADR-0039): the page for what Cerys's brain runs by itself.
+"""Scheduled tasks in the Planner: the page for what Cerys's brain runs by itself.
 
   tasks_get                                    the switch and every task
   tasks_on     {on}                            everything on or off

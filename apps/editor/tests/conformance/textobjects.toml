@@ -1,4 +1,4 @@
-# Phase 3: text objects (iw aw iW aW is as ip ap, quotes, brackets, tags).
+# text objects (iw aw iW aW is as ip ap, quotes, brackets, tags).
 # Every expected result comes from Vim 9.2 (tests/vim_casegen.py).
 
 [[case]]

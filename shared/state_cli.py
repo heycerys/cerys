@@ -1,4 +1,4 @@
-"""``cerys-app state`` — B3 phase-1 key lifecycle (ADR-0030).
+"""``cerys-app state`` — key lifecycle.
 
 Password prompts only; the password is never accepted as an argv flag, written
 to disk or put in the environment. ``init`` creates the wrapped key once;

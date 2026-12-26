@@ -1,4 +1,4 @@
-"""Event reminders (shared/planner_remind.py, ADR-0033). systemctl and notify-send are always stand-ins here."""
+"""Event reminders (shared/planner_remind.py). systemctl and notify-send are always stand-ins here."""
 
 from __future__ import annotations
 

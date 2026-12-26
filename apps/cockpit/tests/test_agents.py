@@ -1,4 +1,4 @@
-"""Agent View in the cockpit (ADR-0036). The brain is a stand-in; its own side is tested in Cerys's scripts/test_agents.py."""
+"""Agent View in the cockpit. The brain is a stand-in; its own side is tested in Cerys's scripts/test_agents.py."""
 
 from __future__ import annotations
 

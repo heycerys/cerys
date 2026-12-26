@@ -1,4 +1,4 @@
-"""The Settings page's gateway side (ADR-0034): typed ``settings_*`` commands over things that live elsewhere.
+"""The Settings page's gateway side: typed ``settings_*`` commands over things that live elsewhere.
 
   settings_get                       everything the page shows; never a key or a password
   settings_set {theme?, start_tab?, fullscreen?, autolock_min?}    the cockpit's own file (shared/settings.py)

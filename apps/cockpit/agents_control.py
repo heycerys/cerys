@@ -1,4 +1,4 @@
-"""Agent View in the app: every AI agent at work, on any of the owner's computers (ADR-0036).
+"""Agent View in the app: every AI agent at work, on any of the owner's computers.
 
   agents_get                                      who is there, and what each is doing
   agents_set {on?, details?, hidden?}             switch it off, show names of files, projects that are never shown

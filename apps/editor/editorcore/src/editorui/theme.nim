@@ -2,7 +2,7 @@
 ## colours on terminals without truecolor. `DefaultColor` = the terminal's own.
 ##
 ## The built-in legacy themes are "editor" (dark) and "editor-light"; the shared
-## semantic palettes come from `shared/themes/catalog.v1.json` (ADR-0016).
+## semantic palettes come from `shared/themes/catalog.v1.json`.
 ## `theme = "..."` in config.toml picks one. `override` changes single colours
 ## (a `[theme.colors]` table is still to come).
 ##

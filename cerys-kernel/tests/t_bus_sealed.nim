@@ -1,4 +1,4 @@
-## B3 phase 3a: sealed bus payloads (ADR-0031).
+## Sealed bus payloads.
 ##
 ## New payloads are `SEAL1:` text values with a plaintext hash binding. A
 ## present-but-locked keyfile refuses reads and writes; migration is explicit

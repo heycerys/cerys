@@ -1,4 +1,4 @@
-"""Cerys's module tools (ADR-0019), with no tmux and no subprocess."""
+"""Cerys's module tools, with no tmux and no subprocess."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-## What a sandboxed run may open (ADR-0038): everything the user can, except the
+## What a sandboxed run may open: everything the user can, except the
 ## places that hold keys, sessions and other private state.
 ##
 ## Landlock only knows "allow this path and all below it". To leave one folder

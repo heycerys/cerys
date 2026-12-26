@@ -1,4 +1,4 @@
-"""Cerys's view of the workspace modules (ADR-0019).
+"""Cerys's view of the workspace modules.
 
 The tools here read the same registry as the tab bar.  They can list modules,
 focus a tab and run a module's *declared* headless entry point; they never

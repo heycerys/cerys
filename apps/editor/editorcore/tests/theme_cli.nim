@@ -1,4 +1,4 @@
-## Headless theme CLI for the Phase 6 gate (ADR-0016).
+## Headless theme CLI for the theme check.
 ##
 ##   theme-cli            -> simulate one Ctrl-T, print the new theme
 ##   theme-cli --show     -> print the theme a normal start would use

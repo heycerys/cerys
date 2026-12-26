@@ -1,4 +1,4 @@
-"""API models: a model the owner added by its address and key (the app's Settings; Cerys ADR-0034).
+"""API models: a model the owner added by its address and key (the app's Settings).
 
 This is the only thing here that can send her conversations off this computer, so the rules live in one file that her engine
 scripts, the desk, the brain and the app all load:
@@ -9,7 +9,7 @@ scripts, the desk, the brain and the app all load:
   is not sealed with the app's encryption: the phone has to work while the app is locked, as with her engine's own key.
 - `remote(entry)`: everything counts as leaving this computer, except an address on this computer which the owner said runs
   the model itself. A home network address is remote. A local program could pass things on, and nothing here can tell.
-- Every request to another computer gets a row in the app's network log (ADR-0029): where, when, how much; never what.
+- Every request to another computer gets a row in the app's network log: where, when, how much; never what.
 
 Which model is active is ~/.config/cerys/active.json; without a sound one, or without its entry or key, it is the model
 in engine.json, on this computer. Standard library only.

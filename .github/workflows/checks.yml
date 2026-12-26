@@ -32,6 +32,17 @@ jobs:
       - name: No assumptions about the computer
         run: scripts/check-portability.sh
 
+  think-tank:
+    name: Think Tank (Ask, runs, the Council)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: The exact packages, and its tests
+        working-directory: think-tank
+        run: uv sync --frozen && .venv/bin/python -m unittest discover -s tests
+
   cerys:
     name: Cerys (brain, phone pages, desk)
     runs-on: ubuntu-24.04

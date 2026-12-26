@@ -1,4 +1,4 @@
-"""The model files on this computer, and whether her engine can run them (Cerys ADR-0034; the Settings page's list).
+"""The model files on this computer, and whether her engine can run them (the Settings page's list).
 
 Where it looks, and nowhere else: the Strata Terminal's model folder, Ollama's own list, and the files and folders the owner
 added (~/.config/cerys/model-folders.json, 0600). It never walks the home folder. Of each file it reads the first few

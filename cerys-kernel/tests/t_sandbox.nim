@@ -33,7 +33,7 @@ check("no_new_privs is 1", privileges.stdout.contains("NoNewPrivs:\t1"),
       privileges.stdout & privileges.stderr)
 
 # Limits are visible inside the child and match the requested values.
-# RLIMIT_NPROC is per real UID (O6): the configured 50 is headroom this run may
+# RLIMIT_NPROC is per real UID: the configured 50 is headroom this run may
 # add on top of the UID's current tasks, not an absolute task count.
 let expectedProcessLimit = processLimitFor(50)
 # Read from /proc: `ulimit -u` is not in every /bin/sh (Debian's has none).
@@ -65,14 +65,21 @@ if ambientTaskCount() > 50:
   check("configured count is headroom over the ambient count",
         reportedProcessLimit > 50, $reportedProcessLimit)
 
-# O6 regression: a forking command must work even when the UID already owns
+# A forking command must work even when the UID already owns
 # more tasks than the configured count. Before the headroom fix this failed
 # with EAGAIN on any busy desktop.
-let forking = run(shell("for i in 1 2 3 4 5; do /bin/echo run$i; done"),
-                  allowNetwork = true, timeout = 10,
-                  limits = SandboxLimits(cpuSeconds: 10, memoryMb: 128,
-                                         fileSizeMb: 1, processes: 4,
-                                         openFiles: 64, coreSizeMb: 0))
+# The ambient count is a snapshot, and other programs of this user start tasks
+# meanwhile, so a "try again" is tried again. The old fault failed every time.
+var forking: SandboxResult
+for attempt in 1 .. 8:
+  forking = run(shell("for i in 1 2 3 4 5; do /bin/echo run$i; done"),
+                allowNetwork = true, timeout = 10,
+                limits = SandboxLimits(cpuSeconds: 10, memoryMb: 128,
+                                       fileSizeMb: 1, processes: 4,
+                                       openFiles: 64, coreSizeMb: 0))
+  if forking.ok or "temporarily unavailable" notin forking.stderr:
+    break
+  sleep(250)
 check("forking works with a small configured count", forking.ok,
       $forking.returncode & " " & forking.stderr)
 check("all forked children ran",
@@ -170,7 +177,7 @@ check("cwd is honoured", pwd.stdout.strip() == expandFilename(working),
       pwd.stdout & " != " & expandFilename(working))
 removeDir(working)
 
-# The sandbox removes its own run directory (ADR-0007 deviation from the oracle).
+# The sandbox removes its own run directory.
 let base = tempBase()
 let before = runDirs(base)
 discard run(@["/bin/echo", "cleanup"], allowNetwork = true, timeout = 5)

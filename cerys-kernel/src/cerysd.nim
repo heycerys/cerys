@@ -141,7 +141,7 @@ proc commandParam(params: JsonNode): seq[string] =
     result.add item.getStr
 
 proc writeStatus(path, socketPath, stateDir: string) =
-  ## Publish where the socket lives (ADR-0004 §status file, ADR-0011). The
+  ## Publish where the socket lives. The
   ## write is atomic: a client never reads a half-written document.
   let node = %*{
     "version": KernelVersion,
@@ -477,7 +477,7 @@ proc run(config: Config) =
       if action == "net.outbound":
         # The human must see the raw command, egress, rate and scope they are
         # approving; the resource binds exactly that declaration. The audit trail
-        # gets only hashes (ADR-0013).
+        # gets only hashes.
         if not params.hasKey("command") or not params.hasKey("egress") or
             not params.hasKey("scope") or not params.hasKey("rate"):
           raise rpcError(InvalidParams,
@@ -619,7 +619,7 @@ proc run(config: Config) =
         raise rpcError(InvalidParams, e.msg)
 
     of "task.run_net":
-      # Scoped network execution (ADR-0013). There is no caller-settable
+      # Scoped network execution. There is no caller-settable
       # network switch: the only route to egress is this receipted, tokenised
       # path, and `task.run` stays byte-for-byte closed.
       if params.hasKey("allow_network"):

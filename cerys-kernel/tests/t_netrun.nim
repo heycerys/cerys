@@ -1,4 +1,4 @@
-## `task.run_net` (ADR-0013): refusal-first coverage of the one network path.
+## `task.run_net`: refusal-first coverage of the one network path.
 ##
 ## The kernel must refuse before it spends a receipt, a token use or a child
 ## process. Every refusal is audited with hashes only; only a fully proven run

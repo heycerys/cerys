@@ -321,7 +321,7 @@ class Safety:
         self.trust = bool(trust)
         # Extra paths the human explicitly attached for this session. Reads
         # are allowed there; writes, edits and execution are not. The cockpit
-        # staging store is the only current caller (ADR-0023).
+        # staging store is the only current caller.
         self.read_roots: list[Path] = []
         self.audit: list[dict] = []
         # Self-edit grant: only ever set by a user-typed /selfedit command,
@@ -976,7 +976,7 @@ class Safety:
             self._log("confirm", tool=tool, reason=reason)
             return "confirm", reason
         # Attachments are read-only by construction. Do not offer a
-        # confirmation for a write that can never be legitimate (ADR-0023).
+        # confirmation for a write that can never be legitimate.
         if tool in WRITE_TOOLS or tool in {"save_file", "run_file"}:
             if tool in WRITE_TOOLS:
                 paths = self._write_paths(tool, args)

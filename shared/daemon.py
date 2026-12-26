@@ -1,4 +1,4 @@
-"""Starting ``cerysd``, the kernel daemon: one place for the ``cerys-app`` launcher and the cockpit (ADR-0038).
+"""Starting ``cerysd``, the kernel daemon: one place for the ``cerys-app`` launcher and the cockpit.
 
 It is started with the owner's public key, or no approval could ever be granted. The key pair is made the first time it is
 needed: an Ed25519 seed in ``~/.config/cerys-app/identity.key`` (0600 in a 0700 folder). It never leaves this computer, and the

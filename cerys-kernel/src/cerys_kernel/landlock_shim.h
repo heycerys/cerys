@@ -1,7 +1,7 @@
 /*
- * landlock_shim.h — the only Landlock entry points visible to Nim (ADR-0038).
+ * landlock_shim.h — the only Landlock entry points visible to Nim.
  *
- * Audited FFI surface #5 (ADR-0002). Nim passes one text argument and gets an
+ * Audited FFI surface #5. Nim passes one text argument and gets an
  * integer back; the rule set and its file descriptors stay in landlock_shim.c.
  */
 

@@ -4,7 +4,7 @@ Thank you for looking. This is a young project with strong opinions about privac
 
 ## Before you start
 
-- **The licence isn't chosen yet**, so code from others can't be merged for now. Issues, ideas and bug reports are very welcome.
+- Cerys is under the [Apache License 2.0](LICENSE). What you send in is under it too (its section 5); you keep your copyright.
 - A bug: open an issue with what you did, what happened and what you expected. `cerys-app doctor` prints useful facts and nothing private.
 - A security problem: not in an issue, please. See [SECURITY.md](SECURITY.md).
 
@@ -15,6 +15,7 @@ Thank you for looking. This is a young project with strong opinions about privac
 ```bash
 cd assistant && uv sync --frozen                                   # her brain's packages
 uv pip install -r desk/requirements.txt pytest                     # and her desk's
+(cd ../think-tank && uv sync --frozen)                              # the Think Tank's
 npm --prefix ../apps/cockpit/ui ci && npm --prefix ../apps/cockpit/ui run build
 git config core.hooksPath assistant/.githooks                      # stops secrets and private strings before a commit
 ```
@@ -24,6 +25,7 @@ git config core.hooksPath assistant/.githooks                      # stops secre
 | Changed | Run |
 |---|---|
 | `assistant/` | `assistant/scripts/run_tests.sh`, or one suite: `assistant/scripts/run_tests.sh privacy` |
+| `think-tank/` | `cd think-tank && .venv/bin/python -m unittest discover -s tests` |
 | `apps/cockpit/` | `scripts/check-cockpit.sh` and `scripts/check-cockpit-ui.sh` |
 | `apps/editor/` | `cd apps/editor/editorcore && nimble test` |
 | `cerys-kernel/` | `scripts/check-kernel.sh` |

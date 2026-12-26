@@ -1,4 +1,4 @@
-## Theme events on the Cerys bus (ADR-0016).
+## Theme events on the Cerys bus.
 ##
 ## The kernel is not a theme authority: it validates the envelope and carries
 ## one `theme.changed` event. Publishing is best-effort, so a missing daemon

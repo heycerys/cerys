@@ -1,4 +1,4 @@
-"""Textual login screen for the local entry gate (ADR-0017).
+"""Textual login screen for the local entry gate.
 
 Shared by the ``cerys-app`` launcher and Cerys's TUI so there is exactly one
 password prompt. The screen only talks to ``EntryGate``; it never prints or

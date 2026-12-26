@@ -1,4 +1,4 @@
-"""Cerys's frontend-independent session layer (ADR-0018).
+"""Cerys's frontend-independent session layer.
 
 One agent, one session, several frontends. The CLI REPL, the Textual TUI and
 ``VoidBridge`` all drive this object; none of them owns a copy of the agent

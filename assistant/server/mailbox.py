@@ -1,4 +1,4 @@
-"""Local peer mailbox shared with desktop Cerys (the app, ADR-0021).
+"""Local peer mailbox shared with desktop Cerys (the app).
 
 Text-only, owner-local and asynchronous: one immutable JSON file per message
 under ``$CERYS_APP_PEER_DIR`` (default ``~/.local/state/cerys-app/peers``), directories
@@ -9,7 +9,7 @@ phone's message tools read and write the same directory.
 The format matches ``shared/peers.py`` in the app; keep the two compatible. A
 message is data, never authority: reading one never runs anything.
 
-When the app's state key is set up (ADR-0030), messages are written sealed as
+When the app's state key is set up, messages are written sealed as
 ``<id>.enc``. While it is locked, sending and reading are refused: never a
 plaintext fallback, never an empty inbox that is really a locked one, and never
 a deletion of something that couldn't be read.

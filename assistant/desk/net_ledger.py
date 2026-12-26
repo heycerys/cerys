@@ -1,4 +1,4 @@
-"""Cerys's egress-ledger helper (ADR-0029).
+"""Cerys's egress-ledger helper.
 
 One import point for the optional monorepo ``shared`` package, so the model
 providers and web tools do not each add the repo root to ``sys.path``. A

@@ -1,9 +1,9 @@
-"""The one machine-readable registry of the app's human surfaces (ADR-0019).
+"""The one machine-readable registry of the app's human surfaces.
 
 The launcher, the tmux workspace and Cerys's ``module.*`` tools all read this
 module, so a tab and an automation target are the same declaration.  A surface
 is a userland program; nothing here grants authority — policy stays in the
-kernel (ADR-0005/0017).
+kernel.
 
 Adding a surface means adding one entry below, or an add-on's ``surface.py``
 (shared/addons.py).  ``headless`` names the

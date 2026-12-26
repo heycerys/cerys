@@ -1,4 +1,4 @@
-"""Cockpit gateway tests (ADR-0020 scaffold)."""
+"""Cockpit gateway tests."""
 
 import os
 import tempfile

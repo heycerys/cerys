@@ -3,7 +3,7 @@
 - The controller runs a stand-in `run.py` (the think-tank's `--events` protocol) as its child: events into the live
   state and onto the stream, made small and safe; Stop is SIGTERM to the run's own session, then SIGKILL after the
   grace; a crash and a busy lock are reported; the Brain gets kinds only (web_search while researching).
-- The read model over the real think-tank code (skipped when ~/think-tank isn't installed) uses a throwaway data
+- The read model over the real think-tank code (skipped when ~/cerys/think-tank isn't installed) uses a throwaway data
   folder: runs, ideas, feedback, settings, write-only keys, the run lock seen from another process.
 - The gateway allowlists the commands, routes them, and lock/close stop a run. The demo host uses the demo data.
 
@@ -35,7 +35,7 @@ from apps.cockpit.gateway import (  # noqa: E402
     ALLOWED_COMMANDS, EventHub, FakeSession, SessionHost, UnknownCommand, build_host, dispatch_command,
 )
 
-REAL_ROOT = Path(os.environ.get("CERYS_APP_THINKTANK_ROOT") or Path.home() / "think-tank").expanduser()
+REAL_ROOT = Path(os.environ.get("CERYS_APP_THINKTANK_ROOT") or Path(__file__).resolve().parents[3] / "think-tank").expanduser()
 HAVE_THINKTANK = (REAL_ROOT / "thinktank" / "runlock.py").is_file()
 
 FAKE_COUNCIL = textwrap.dedent('''

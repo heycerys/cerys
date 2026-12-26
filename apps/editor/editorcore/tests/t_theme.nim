@@ -1,5 +1,5 @@
 ## The shared theme catalog, both runtimes' contrast boundary, the editor role
-## mapping, persisted state and the Ctrl-T path (ADR-0016).
+## mapping, persisted state and the Ctrl-T path.
 
 import std/[json, math, os, strutils, times]
 import unittest2

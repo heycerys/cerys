@@ -1,4 +1,4 @@
-## Audit trail: hash-chained, append-only audit (ADR-0006, ADR-0031).
+## Audit trail: hash-chained, append-only audit.
 ##
 ## The segment files are authoritative; the SQLite table is an index that can be
 ## rebuilt and is never trusted by `verify`. With an unlocked B3 state key each
@@ -113,7 +113,7 @@ proc openAudit*(db: Db, dir: string, maxSegmentBytes = 16'i64 * 1024 * 1024,
   createDir(dir)
   setFilePermissions(dir, {fpUserRead, fpUserWrite, fpUserExec})
   db.exec(IndexSchema)
-  # Additive migration for indexes created before B3 phase 3.
+  # Additive migration for indexes created before that.
   try:
     db.exec("ALTER TABLE audit ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0")
   except DbError:
@@ -156,7 +156,7 @@ proc openAudit*(db: Db, dir: string, maxSegmentBytes = 16'i64 * 1024 * 1024,
   if not fileExists(result.segmentPath):
     writeFile(result.segmentPath, "")
     setFilePermissions(result.segmentPath, {fpUserRead, fpUserWrite})
-  # The files are the truth (ADR-0006). An index that ends somewhere else is made
+  # The files are the truth. An index that ends somewhere else is made
   # again, if what it needs can be read now.
   if db.scalarInt("SELECT COALESCE(MAX(seq), 0) AS n FROM audit") != result.seqNo and
       (not result.sealedPresent or result.activeKey().len > 0):

@@ -1,11 +1,11 @@
-"""Keep the entry gate fresh while the workspace is in use (ADR-0017/0019).
+"""Keep the entry gate fresh while the workspace is in use.
 
 The launcher touches the gate once and then hands the terminal to tmux, so
 without a guardian an attended workspace would outlive its 30-minute idle
 session.  This loop is deliberately small: it reads tmux's client activity,
 touches the gate only when a human actually typed, and detaches every client
 when the session expires.  It never stores, prints or transmits the session
-token; the gate file stays the only state (ADR-0017).
+token; the gate file stays the only state.
 """
 
 from __future__ import annotations

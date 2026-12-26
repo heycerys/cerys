@@ -1,4 +1,4 @@
-## Thin SQLite wrapper. All kernel state lives behind this module (ADR-0004).
+## Thin SQLite wrapper. All kernel state lives behind this module.
 
 import std/[json, strutils]
 

@@ -1,4 +1,4 @@
-"""Event reminders for the Planner (ADR-0033): ``cerys-app planner remind`` and the switch that runs it each minute.
+"""Event reminders for the Planner: ``cerys-app planner remind`` and the switch that runs it each minute.
 
 Off until the owner turns it on. Turning it on installs a systemd **user** timer; turning it off removes the timer and
 its unit files. Nothing stays resident and nothing uses the network: each run reads the calendar, shows what came due

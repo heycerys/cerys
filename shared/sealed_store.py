@@ -1,4 +1,4 @@
-"""Explicit sealed snapshots for app SQLite databases (ADR-0031).
+"""Explicit sealed snapshots for app SQLite databases.
 
 This is the stopped-writer path for stores whose schema we do not own or do not
 want to half-seal: other programs' workspaces, ChromaDB, and first-party app DBs while

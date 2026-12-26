@@ -1,4 +1,4 @@
-## The contracts' own matcher (patterns.nim, ADR-0047): it stands where a library stood, and decides who may ask for what.
+## The contracts' own matcher (patterns.nim): it stands where a library stood, and decides who may ask for what.
 import std/[json, os, sets, strutils, times]
 
 import cerys_contracts, patterns

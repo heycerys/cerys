@@ -121,7 +121,7 @@ turn: dict = {}
 asyncio.run(tools.run("show_image", {"query": "a cardinal"}, None, turn))
 check("birds.example/cardinal" in turn["known"], "its page counts as an address from outside", turn)
 
-# -- what went wrong on 2026-12-23: a made-up link in a .md file ---------------------
+# -- what once went wrong: a made-up link in a .md file ---------------------
 try:
     attachments.make("cardinal.jpg", "https://pictures.example/x.jpg")
     check(False, "a picture can't be written as a file")

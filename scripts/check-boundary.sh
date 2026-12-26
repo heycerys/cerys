@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Enforce the kernel/userland boundary (ADR-0003).
+# Enforce the kernel/userland boundary.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

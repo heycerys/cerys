@@ -25,9 +25,9 @@ key. `{c}` is any character you type next.
 6. [Insert mode](#insert-mode)
 7. [Command mode](#command-mode-) and every ex command
 8. [Search patterns and substitute](#search-patterns)
-9. [Cerys's panel and review mode](#ceryss-panel-ctrl-a)
-10. [Shell pane](#shell-pane-ctrl-t)
-11. [File finder](#file-finder-ctrl-f)
+9. [Cerys's panel and review mode](#ceryss-panel-c-a)
+10. [Shell pane](#shell-pane-c-)
+11. [File finder](#file-finder-c-f)
 12. [Mouse](#mouse)
 13. [Splash screen](#splash-screen)
 14. [Prompts the editor shows you](#prompts)

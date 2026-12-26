@@ -32,7 +32,7 @@
   let username = $state("");
   let loginError = $state("");
   let loggingIn = $state(false);
-  let dataLocked = $state(false);       // the state key exists and this login did not open it (ADR-0030)
+  let dataLocked = $state(false);       // the state key exists and this login did not open it
 
   let view = $state("home");
   const storedTheme = typeof localStorage !== "undefined"
@@ -80,7 +80,7 @@
   let brainVoice = $state({ on: false, state: "off", muted: false, error: "" });
   let brainSink = null;
 
-  // The Think Tank: the owner's ~/think-tank, wrapped in place (thinktank_control.py). Its runs use Cerys's brain.
+  // The Think Tank: the owner's ~/cerys/think-tank, wrapped in place (thinktank_control.py). Its runs use Cerys's brain.
   let ttOverview = $state(null);
   let ttSection = $state("ask");
   let ttLive = $state(null);
@@ -96,7 +96,7 @@
   let ttCouncilSink = null;          // the Think Tank's Council page, while it's open (thinktank_council events)
   let ttCouncilFocus = $state("");   // a council to open when the Council page mounts (from an idea card)
 
-  // Model: read-only Strata telemetry dashboard (model_control.py, ADR-0032).
+  // Model: read-only Strata telemetry dashboard (model_control.py).
   let modelSnapshot = $state(null);
   let modelSection = $state("overview");
   let modelLoading = $state(false);
@@ -106,10 +106,10 @@
   let modelInFlight = false;
   let modelRefreshQueued = false;
 
-  // Modules (shared/surfaces.py, ADR-0019)
+  // Modules (shared/surfaces.py)
   let surfaces = $state([]);
 
-  // The Planner: calendar and notes in local files (shared/planner.py, ADR-0033). Its view loads its own content.
+  // The Planner: calendar and notes in local files (shared/planner.py). Its view loads its own content.
   let plannerInfo = $state(null);
   let plannerSection = $state("calendar");
   let plannerFocus = $state(null);   // { section, day | tag | create }: where the rail or the palette points it
@@ -117,7 +117,7 @@
   let lastTool = "";
   let plannerFlush = null;           // writes the open note's last keystrokes
 
-  // Settings (settings_control.py, ADR-0034). `settingsInfo` is the gateway's last answer; nothing is guessed here.
+  // Settings (settings_control.py). `settingsInfo` is the gateway's last answer; nothing is guessed here.
   let settingsInfo = $state(null);
   let settingsError = $state("");
   let settingsSection = $state("general");

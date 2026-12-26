@@ -1,4 +1,4 @@
-"""The Planner's file store: a calendar and notes, as plain local files (ADR-0033).
+"""The Planner's file store: a calendar and notes, as plain local files.
 
 Everything lives under the owner-only state directory and nothing here opens a
 socket, keeps a cache, writes a log or runs in the background (reminders are
@@ -9,7 +9,7 @@ socket, keeps a cache, writes a log or runs in the background (reminders are
       calendar/YYYY-MM.json                  0600  events, by the month they start in
 
 File names carry an id or a month, never a title. When the B3 state key is
-unlocked, files are written sealed (``.md.enc`` / ``.json.enc``, ADR-0030) and
+unlocked, files are written sealed (``.md.enc`` / ``.json.enc``) and
 a plaintext copy is removed only after the sealed one has been read back. A
 keyfile that is present but locked refuses all Planner content: an empty
 calendar must never be mistaken for a locked one.

@@ -2,12 +2,11 @@
 #
 # After a linewise delete (dd, dG, dgg, Vd) the cursor goes to the first
 # non-blank of the line it lands on, and after any operator the cursor is
-# moved back onto the last character if it was left past it, as in Vim
-# (both changed in Phase 2).
+# moved back onto the last character if it was left past it, as in Vim.
 #
 # Note on current behaviour: <Esc> from insert mode does not step the cursor
 # left the way Vim does. Cases below record that as-is; changing it is a
-# deliberate behaviour change for Phase 3, which will update these cases.
+# deliberate change of behaviour, and changes these cases.
 
 [[case]]
 name = "x deletes char under cursor"
@@ -240,7 +239,7 @@ abc
 |def"""
 
 # ---------------------------------------------------------------
-# Regression cases for the Part A fixes (Phase 1)
+# Regression cases for earlier faults
 # ---------------------------------------------------------------
 
 [[case]]

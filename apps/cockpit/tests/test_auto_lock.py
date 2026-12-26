@@ -1,4 +1,4 @@
-"""An auto-lock keeps long runs going; locking on purpose stops them (P97, the owner's choice of 2026-12-21)."""
+"""An auto-lock keeps long runs going; locking on purpose stops them."""
 
 from __future__ import annotations
 

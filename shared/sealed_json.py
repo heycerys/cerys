@@ -1,4 +1,4 @@
-"""One small private JSON file that follows the state key (ADR-0030, ADR-0038).
+"""One small private JSON file that follows the state key.
 
 Without a state key it is ``<name>`` in plain text (0600). With one, new content goes to ``<name>.enc`` and the plain file is
 removed after the sealed one has been read back. While the state is locked nothing is read or written: an empty answer would

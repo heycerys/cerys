@@ -1,4 +1,4 @@
-## B3 phase-3b: sealed approval request/receipt fields (ADR-0031).
+## Sealed approval request/receipt fields.
 ##
 ## `resource` is stored sealed with a plaintext `sha256(resource)` blind index;
 ## `note`, `detail` and the signed receipt JSON are sealed. The lock story is

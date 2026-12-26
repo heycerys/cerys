@@ -1,4 +1,4 @@
-## B3 phase 3a: sealed audit trail segments and index (ADR-0031).
+## Sealed audit trail segments and index.
 ##
 ## v2 lines keep the structural frame plaintext and seal the entry content.
 ## Full verification needs the runtime key; locked verification is structural

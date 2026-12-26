@@ -40,7 +40,7 @@ checkRaises("wrong key cannot open", proc() = discard wrong.get("secret:github/t
 store.remove("secret:github/token")
 check("remove works", not store.exists("secret:github/token"))
 
-# Raw-key mode used by the B3 encrypted artifact path (ADR-0030).
+# Raw-key mode used by the B3 encrypted artifact path.
 var rawKey = newString(KeyBytes)
 for i in 0 ..< KeyBytes:
   rawKey[i] = char(i + 1)

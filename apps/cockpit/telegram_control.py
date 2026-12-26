@@ -1,4 +1,4 @@
-"""Cerys on Telegram, in Settings (ADR-0040): a page for what her brain does there.
+"""Cerys on Telegram, in Settings: a page for what her brain does there.
 
   telegram_get                          how it stands; never the bot's token
   telegram_set    {enabled?, notices?}  on or off, and the short notices

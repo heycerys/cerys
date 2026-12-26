@@ -1,4 +1,4 @@
-"""Workspace backends for the module tabs (ADR-0019)."""
+"""Workspace backends for the module tabs."""
 
 from .tmux import TmuxWorkspace, WorkspaceError
 from .kitty import KittyPresenter

@@ -1,4 +1,4 @@
-"""Read-only Model dashboard controller for the cockpit (ADR-0032).
+"""Read-only Model dashboard controller for the cockpit.
 
 This module needs only the standard library and `shared/`. It talks to a local Strata telemetry
 server over loopback HTTP and never writes to Strata, launches processes or
