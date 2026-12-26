@@ -36,7 +36,7 @@ def run(steps, keys, wait=0.0, cfg=None, args="", files=None):
                "XDG_STATE_HOME": f"{t}/state", "XDG_RUNTIME_DIR": f"{t}/run", "REPL_SCRIPT": json.dumps(steps), "REPL_LOG": f"{t}/log"}
         for name in ("COLUMNS", "LINES", "CERYS_EDIT_AGENT_FD"):
             env.pop(name, None)
-        shot = look.terminal(f"{shlex.quote(sys.executable)} {shlex.quote(str(DESK / 'tests' / 'repl_with_script.py'))} {args}", cwd=t / "proj", keys=keys, wait=wait * SLOWER, env=env, ready="❯", longest=90)
+        shot = look.terminal(f"{shlex.quote(sys.executable)} {shlex.quote(str(DESK / 'tests' / 'repl_with_script.py'))} {args}", cwd=t / "proj", keys=keys, wait=wait * SLOWER, env=env, ready="· thinking", longest=60)
         log = Path(env["REPL_LOG"])
         sent = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
         return shot["text"], sent, {p.name: p.read_text() for p in (t / "proj").iterdir() if p.is_file()}
