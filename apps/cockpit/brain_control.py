@@ -626,9 +626,9 @@ class BrainController:
                   + (", with my drawing attached" if image else "")
                   + ". Your answer is written back on the board: a few plain sentences, no Markdown.]\n" + (text or "What do you make of my sketch?"))
         holder = self._send_holder
+        self._emit({"type": "brain_board", "event": "sending", "thread": board["thread"]})      # before she starts: a quick answer must not come first
         threading.Thread(target=self._send_turn, args=(prompt, image, holder), name="cerys-board-send",
                          daemon=True).start()
-        self._emit({"type": "brain_board", "event": "sending", "thread": board["thread"]})
         return {"sending": True, "thread": board["thread"]}
 
     def _send_turn(self, prompt: str, image: str | None, holder: dict, continue_after: int | None = None) -> None:

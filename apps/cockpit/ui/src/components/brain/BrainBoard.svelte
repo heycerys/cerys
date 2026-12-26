@@ -210,7 +210,7 @@
     try {
       const image = includeDrawing && hasSketch ? snapshot() : null;
       const r = await onCommand({ type: "brain_board_send", text, image });
-      if (r?.thread) thread = r.thread;
+      if (r?.thread && sending) thread = r.thread;        // not when her answer was faster: this one is from before it
     } catch (err) {
       sending = false;
       status = "";
