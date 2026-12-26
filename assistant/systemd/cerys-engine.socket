@@ -1,0 +1,9 @@
+[Unit]
+Description=Cerys: the only door into her engine (127.0.0.1:8191 -> its private network)
+
+[Socket]
+ListenStream=127.0.0.1:8191
+Service=cerys-engine.service
+
+[Install]
+WantedBy=sockets.target

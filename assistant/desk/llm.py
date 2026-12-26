@@ -1,0 +1,965 @@
+"""LLM providers for Cerys (Cerys desk): her engine, Ollama, and models behind an API.
+
+  * cerys  — her engine: the brain's pinned Strata on 127.0.0.1:8191 (OpenAI-compatible, native tools, thinking). One
+             brain, one model: the model is whatever her engine runs now (engine.json's model_name), the same for the
+             phone, the app and the REPL. /model lists and switches it through ../scripts/use_model.py (her_models,
+             switch_model); every request asks for the engine's current model, so a switch made elsewhere is followed.
+  * ollama — local models via /api/chat (CERYS_MODEL=ollama:<model>). Native tool-calling
+             models get a real JSON tool schema; models without tool support fall back to prompt mode (fenced
+             ```tool blocks, parsed by parsing.py). /model never offers them.
+  * api    — a model the owner added by its address and key (../scripts/api_models.py). It may run somewhere else, so only
+             a frontend the owner is talking in uses it (follow_api), and only for a conversation started for it (may_send).
+"""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import requests
+
+import config
+import net_ledger
+from parsing import extract_tool_calls, detect_degeneration
+
+DEFAULT_MODEL = config.parse_model(config.DEFAULT_MODEL)   # ("cerys", her engine's model)
+
+# UI hook: cerys.py replaces this to print provider notices through rich.
+notice = lambda text: print(text)
+
+# Capability cache: {(provider, id): {"tools": bool, "thinking": bool}}
+_caps_cache: dict = {}
+
+
+class LLMError(Exception):
+    """A provider-level failure. If the failing model isn't the local default,
+    chat_with_fallback will retry on the default."""
+
+
+# ---------------------------------------------------------------------------
+# Capabilities & model listing
+# ---------------------------------------------------------------------------
+def capabilities(model: tuple[str, str]) -> dict:
+    provider, mid = model
+    key = (provider, mid)
+    if key in _caps_cache:
+        return _caps_cache[key]
+    caps = {"tools": False, "thinking": False}
+    if provider == "api":                    # what the test found when the owner added it; may change, so not cached
+        entry = api_models.get(mid)
+        return {"tools": bool(entry and entry["tools"]), "thinking": False}
+    if provider == "cerys":                  # her engine: native tools, Qwen4 thinking levels
+        caps = {"tools": True, "thinking": True}
+        _caps_cache[key] = caps
+        return caps
+    if provider == "ollama":
+        url = f"{config.load()['ollama_url']}/api/show"
+        payload = {"model": mid}
+        try:
+            r = requests.post(url, json=payload, timeout=15)
+            r.raise_for_status()
+            model_caps = r.json().get("capabilities", []) or []
+            caps["tools"] = "tools" in model_caps
+            caps["thinking"] = "thinking" in model_caps
+            net_ledger.record_url(
+                url, "cerys.llm.capabilities", "internal",
+                bytes_sent=len(json.dumps(payload).encode("utf-8")),
+                outcome="ok",
+            )
+        except Exception:
+            net_ledger.record_url(
+                url, "cerys.llm.capabilities", "internal",
+                bytes_sent=len(json.dumps(payload).encode("utf-8")),
+                outcome="error",
+            )
+    _caps_cache[key] = caps
+    return caps
+
+
+# ---------------------------------------------------------------------------
+# Her model: one brain, one model (switched for the phone, the app and the REPL at once)
+# ---------------------------------------------------------------------------
+_CERYS_MAIN = Path(__file__).resolve().parent.parent       # ~/cerys: the brain, and scripts/use_model.py
+_engine_conf = {"path": None, "mtime": None, "name": None}
+
+
+def _engine_config_path(cfg: dict) -> Path:
+    """engine.json, beside the engine key (CERYS_ENGINE_CONFIG in tests)."""
+    return config.engine_config_path(cfg)
+
+
+def cerys_model_id(cfg: dict | None = None, fresh: bool = False) -> str:
+    """The model her engine runs now (engine.json's model_name), re-read when the file changes; the built-in default
+    before her engine has been set up. An engine on another computer is asked instead (`fresh`: right now)."""
+    cfg = cfg or config.load()
+    if not config.engine_is_here(cfg) and (name := config.far_engine(cfg, fresh)["model"]):
+        return name
+    p = _engine_config_path(cfg)
+    try:
+        mtime = p.stat().st_mtime_ns
+        if (_engine_conf["path"], _engine_conf["mtime"]) != (p, mtime):
+            name = json.loads(p.read_text(encoding="utf-8")).get("model_name")
+            _engine_conf.update(path=p, mtime=mtime, name=name if isinstance(name, str) and name else None)
+    except (OSError, ValueError, AttributeError):
+        _engine_conf.update(path=None, mtime=None, name=None)
+    return _engine_conf["name"] or config.DEFAULT_MODEL_ID
+
+
+# ---------- API models (../scripts/api_models.py): a model the owner added, which may run somewhere else ----------
+def _load_script(name: str):
+    spec = importlib.util.spec_from_file_location(f"cerys_{name}", _CERYS_MAIN / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+api_models = _load_script("api_models")
+model_store = _load_script("model_store")        # the owner's settings for each model (thinking, context)
+job_words = _load_script("job_words")            # reads "start a coding job called X in Y"
+
+# Only a frontend the owner is talking in follows an API model (CerysSession sets this). Headless runs, jobs and anything else
+# that imports this file stay on her engine, on this computer (the owner's choice: the phone and the app yes, programs no).
+follow_api = False
+
+# Bound by cerys.py: raises LLMError unless this conversation was started for exactly this model. Unbound means refuse, so no
+# code path can send a conversation out by accident.
+def may_send(ident: str) -> None:
+    raise LLMError("this conversation was not started for a model outside this computer")
+
+
+def live_model(model: tuple[str, str]) -> tuple[str, str]:
+    """A session's model as it is right now, wherever it was switched: the active API model, or the one her engine runs."""
+    if model[0] not in ("cerys", "api"):
+        return model
+    if follow_api and (entry := api_models.active()):
+        return ("api", entry["id"])
+    return ("cerys", cerys_model_id())
+
+
+def is_local(model: tuple[str, str]) -> bool:
+    """Whether what is said to this model stays on this computer (or, for Ollama, on the owner's own box)."""
+    if model[0] == "api":
+        entry = api_models.get(model[1])
+        return entry is not None and not api_models.remote(entry)
+    return config.is_local(model[0])
+
+
+def model_title(model: tuple[str, str]) -> str:
+    entry = api_models.get(model[1]) if model[0] == "api" else None
+    return entry["title"] if entry else model[1]
+
+
+def _api_context() -> int | None:
+    entry = api_models.active() if follow_api else None
+    return entry["context"] if entry else None
+
+
+config.api_context = _api_context
+
+
+def _model_context(cfg: dict) -> int | None:
+    entry = api_models.active() if follow_api else None
+    return model_store.pref(entry["id"] if entry else cerys_model_id(cfg))["context"]
+
+
+config.model_context = _model_context
+
+
+class ModelSwitchError(Exception):
+    """/model couldn't list or switch; the message is meant for the owner. `consent`: what they have to agree to first."""
+
+    def __init__(self, message: str, consent: str = ""):
+        super().__init__(message)
+        self.consent = consent
+
+
+def _use_model_cmd(args: list[str], script_name: str = "use_model.py") -> list[str]:
+    python = _CERYS_MAIN / ".venv" / "bin" / "python"
+    script = _CERYS_MAIN / "scripts" / script_name
+    return [str(python if python.exists() else sys.executable), str(script), "--json", *args]
+
+
+def _run_use_model(args: list[str], on_line=None, timeout: float = 3600, *, cmd: list[str] | None = None,
+                   on_start=None) -> dict:
+    """Run ../scripts/use_model.py --json: progress lines (stderr) go to on_line as they come, the result is the JSON
+    on stdout. The one place a model is listed or switched, for every frontend. When her engine is on another computer the
+    brain there runs the same script."""
+    cmd = cmd or _use_model_cmd(args)
+    if not config.engine_is_here(config.load()):
+        return _run_on_brain(Path(cmd[1]).stem, cmd[3:], on_line, on_start)
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                cwd=str(_CERYS_MAIN))
+    except OSError as e:
+        raise ModelSwitchError(f"couldn't run scripts/use_model.py ({_short_error(e)})")
+
+    if on_start:
+        on_start(proc)                              # so the caller can stop it (terminate: the script cleans up)
+
+    def pump() -> None:                             # progress, live (pinning a big model takes a minute or two)
+        for line in proc.stderr:
+            if on_line and line.strip():
+                on_line(line.rstrip())
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    try:
+        proc.wait(timeout=timeout)                  # stdout is one short JSON line: it can't fill the pipe
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise ModelSwitchError("the model switch took too long and was stopped") from None
+    reader.join(timeout=5)
+    out = proc.stdout.read()
+    try:
+        data = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
+    except ValueError:
+        data = {}
+    if not data.get("ok"):
+        raise ModelSwitchError(data.get("error") or f"scripts/use_model.py failed (exit {proc.returncode})",
+                               str(data.get("consent") or ""))
+    return data
+
+
+class _FarScript:
+    """A script that runs on the main computer, for a caller that wants to stop it: like Popen, as far as it is used."""
+
+    def __init__(self):
+        self.holder, self.done = {}, False
+
+    def poll(self):
+        return 0 if self.done else None
+
+    def terminate(self) -> None:
+        from brain_link import close_stream
+        close_stream(self.holder)                   # the brain notices, and stops the script the same way
+
+
+def _run_on_brain(script: str, args: list[str], on_line=None, on_start=None) -> dict:
+    """The same as _run_use_model, on the main computer (server/model_switch.py, POST /api/models/run): the laptop has no engine to look
+    after. Only what that list allows; slots, folders, setting up a model and models that run elsewhere are chosen over there."""
+    from brain_link import BrainClient, BrainError
+    far, data = _FarScript(), None
+    if on_start:
+        on_start(far)
+    try:
+        for event in BrainClient(client="desk").stream("POST", "/api/models/run", {"script": script, "args": args}, holder=far.holder, read_timeout=60):
+            if "line" in event and on_line:
+                on_line(str(event["line"]))
+            elif isinstance(event.get("result"), dict):
+                data = event["result"]
+    except BrainError as e:
+        raise ModelSwitchError(str(e)) from None
+    finally:
+        far.done = True
+        config.forget_far_engine()                  # it may run another model now
+    if not (data or {}).get("ok"):
+        raise ModelSwitchError((data or {}).get("error") or "the main computer stopped answering before it was done")
+    if script == "model_tools" and args[0] == "pref":
+        pref = data["pref"]                         # one brain: remembered there, and followed here
+        try:
+            model_store.set_pref(pref["name"], context=pref.get("context"))
+        except (OSError, ValueError):
+            pass
+    return data
+
+
+def her_models() -> dict:
+    """{"current", "default", "models": [...]} — every model her Strata engine could run (use_model.py's catalog)."""
+    return _run_use_model([], timeout=120)
+
+
+def her_slots() -> dict:
+    """{"current", "default", "previous", "slots", "models"}: her three slots, and every model to choose from."""
+    return _run_use_model(["--slots"], timeout=120)
+
+
+def set_slot(number: int, name: str | None, *, activate: bool = False, agreed: bool = False, on_line=None) -> dict:
+    """Another model for a slot (None empties it). `activate` allows the switch that changing her active slot is."""
+    if activate:
+        _phone_is_idle()
+    args = ["--clear-slot", str(number)] if name is None else ["--set-slot", str(number), name]
+    return _run_use_model(args + (["--activate"] if activate else []) + (["--agreed"] if agreed else []), on_line=on_line)
+
+
+def model_places(add: str | None = None, remove: str | None = None) -> dict:
+    """The files and folders searched for models besides Strata's and Ollama's."""
+    return _run_use_model(["--add-place", add] if add else ["--remove-place", remove] if remove else ["--places"], timeout=60)
+
+
+def retry_model(name: str) -> dict:
+    """Let a model that didn't work on its first switch be tried again."""
+    return _run_use_model(["--retry", name], timeout=60)
+
+
+def plan_setup(ident: str) -> dict:
+    """What setting up a model would do and need (../scripts/setup_model.py); changes nothing."""
+    return _run_use_model([], timeout=180, cmd=_use_model_cmd(["plan", ident], "setup_model.py"))
+
+
+def setup_model(ident: str, name: str = "", *, download: bool = False, on_line=None, on_start=None) -> dict:
+    """Run Strata's own setup for a model. Without `download` it stops and says what it would fetch."""
+    args = ["run", ident, *(["--name", name] if name else []), *(["--download"] if download else [])]
+    return _run_use_model([], on_line=on_line, timeout=6 * 3600, cmd=_use_model_cmd(args, "setup_model.py"), on_start=on_start)
+
+
+def model_tools(*args: str, on_line=None, on_start=None) -> dict:
+    """../scripts/model_tools.py: load, unload, test, library, why, settings per model, history. For both Repls and the app."""
+    if args[0] in ("unload", "test"):
+        _phone_is_idle()
+    return _run_use_model([], on_line=on_line, on_start=on_start, timeout=3 * 3600, cmd=_use_model_cmd(list(args), "model_tools.py"))
+
+
+def _phone_is_idle() -> None:
+    """Refuse a switch in the middle of an answer on the phone. Between two tool calls her engine is quiet, so only the
+    brain knows. A brain that is off, or too old to say, isn't answering."""
+    try:
+        from brain_link import BrainClient
+        busy = BrainClient().request("GET", "/api/health", timeout=3).get("busy") is True
+    except Exception:  # noqa: BLE001 - a courtesy check, never a reason to fail
+        return
+    if busy:
+        raise ModelSwitchError("she is answering on the phone or for a program; try again when she has finished")
+
+
+def switch_model(target: str | None = None, *, default: bool = False, undo: bool = False, agreed: bool = False,
+                 on_line=None) -> dict:
+    """Switch her everywhere (phone, the app, REPL). target: a number as /model lists them, or a name. A model that runs
+    somewhere else raises ModelSwitchError with `consent`; `agreed` says the owner agreed to exactly that, this time."""
+    _phone_is_idle()
+    args = ["--default"] if default else ["--undo"] if undo else [str(target)]
+    return _run_use_model(args + (["--agreed"] if agreed else []), on_line=on_line)
+
+
+# ---------------------------------------------------------------------------
+# Her engine ("cerys"): the brain's Strata, shared with the phone
+# ---------------------------------------------------------------------------
+def _cerys_key(cfg: dict) -> str:
+    """STRATA_API_KEY from the key file (0600, made by the brain's scripts/setup_engine.py). Never printed."""
+    try:
+        text = Path(os.path.expanduser(cfg.get("cerys_key_file") or "")).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    for line in text.splitlines():
+        if line.startswith("STRATA_API_KEY="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+def _cerys_headers(cfg: dict) -> dict:
+    key = _cerys_key(cfg)
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+# Her levels -> the Qwen4 template's words (off | low | high | xhigh); "none" switches thinking off.
+CERYS_EFFORT = {"off": "none", "low": "low", "medium": "high", "high": "high", "xhigh": "xhigh"}
+_engine_checked = [0.0]
+
+
+def _cerys_wake(cfg: dict) -> None:
+    """One big model fits on the GPU: when her engine has unloaded itself (idle), ask Ollama to drop its
+    model before this request wakes it (the brain does the same, server/llm.py ensure_engine). At most every 10 s;
+    never blocks a turn."""
+    now = time.monotonic()
+    if now - _engine_checked[0] < 10:
+        return
+    _engine_checked[0] = now
+    try:
+        if requests.get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
+            return
+        old = os.environ.get("CERYS_UNLOAD_OLLAMA_MODEL", "")
+        if old:
+            requests.post("http://127.0.0.1:11434/api/generate", json={"model": old, "keep_alive": 0}, timeout=20)
+    except Exception:
+        pass
+
+
+def _short_error(e: Exception) -> str:
+    s = str(e)
+    return s[:120] if len(s) > 120 else s
+
+
+def _http_error_detail(e: Exception) -> str:
+    """Best-effort: pull the upstream error message out of a failed response body."""
+    try:
+        raw = e.response.text
+        return _parse_error_body(raw)
+    except Exception:
+        return ""
+
+
+def _parse_error_body(raw: str) -> str:
+    """Extract a human-readable message from an API error body (JSON or plain)."""
+    try:
+        data = json.loads(raw)
+        err = data.get("error")
+        if isinstance(err, dict):
+            msg = err.get("message") or err.get("code")
+        else:
+            msg = err
+        if isinstance(msg, str) and msg.strip():
+            return msg.strip()[:300]
+    except (ValueError, AttributeError):
+        pass
+    return (raw or "").strip()[:300]
+
+
+# ---------------------------------------------------------------------------
+# Generation options
+# ---------------------------------------------------------------------------
+# Thinking budget per reasoning level: how much room (tokens) the model gets
+# for chain-of-thought + answer. The 35B MoE only activates ~3B params per
+# token, so generous budgets cost little wall-time and buy deep reasoning.
+_NUM_PREDICT = {"off": 4096, "low": 6144, "medium": 8192, "high": 16384}
+
+
+def _options_for(caps: dict, think: str = "medium") -> dict:
+    """Ollama sampling profiles.
+
+    Thinking/tool models get the Qwen3-family recipe: temp 0.6, top_p 0.95,
+    top_k 20, NO repeat penalty (it degrades chain-of-thought on quantized
+    Qwen) — a mild presence_penalty handles repetition instead. The thinking
+    budget scales with the /think level.
+
+    Prompt-mode (modified) quants keep the tight profile that keeps them
+    coherent.
+    """
+    cfg = config.load()
+    num_ctx = cfg["num_ctx"]
+    if caps["tools"]:
+        # Cap the budget so prompt + prediction always fit the context window.
+        # The prompt may legitimately grow to the compaction trigger, so the
+        # prediction budget is what remains above it. Without this a 20k window
+        # could carry an 11k prompt plus a 14k thinking budget, overflow, and
+        # come back empty or context-shifted.
+        try:
+            frac = float(cfg.get("compact_at", 0.55))
+        except (TypeError, ValueError):
+            frac = 0.55
+        frac = min(max(frac, 0.30), 0.95)
+        ceiling = max(1024, num_ctx - int(num_ctx * frac) - 512)
+        budget = (min(_NUM_PREDICT.get(think, 8192), ceiling)
+                  if caps["thinking"] else min(4096, ceiling))
+        return {
+            "num_ctx": num_ctx,
+            "num_predict": budget,
+            "temperature": 0.6,
+            "top_p": 0.95,
+            "top_k": 20,
+            "repeat_penalty": 1.0,
+            "presence_penalty": 0.8,
+        }
+    return {
+        "num_ctx": min(num_ctx, 16384),
+        "num_predict": 2048,
+        "temperature": 0.1,
+        "top_p": 0.8,
+        "top_k": 15,
+        "repeat_penalty": 1.3,
+        "repeat_last_n": 256,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Message format conversion (neutral → provider)
+# ---------------------------------------------------------------------------
+# Neutral history format (what cerys.py keeps):
+#   {"role": "user"|"assistant", "content": str}
+#   assistant may carry "tool_calls": [{"name": str, "arguments": dict, "id": str}]
+#   {"role": "tool", "content": str, "tool_name": str, "tool_call_id": str}
+# A user/tool message may also carry "images": [{"path": cached_jpeg, "mime": "image/jpeg"}];
+# the base64 data URL is built only while building a provider request, never stored in history.
+
+IMAGE_MAX_READ_BYTES = 25 * 1024 * 1024
+
+
+def _message_images(message: dict, *, data_url: bool = True) -> list[str]:
+    refs = message.get("images") or []
+    if not refs:
+        return []
+    import base64
+    out: list[str] = []
+    for ref in refs:
+        if isinstance(ref, str):
+            path, mime = ref, "image/jpeg"
+        elif isinstance(ref, dict):
+            path = str(ref.get("path") or "")
+            mime = str(ref.get("mime") or "image/jpeg")
+        else:
+            continue
+        if not path:
+            continue
+        if not mime.startswith("image/"):
+            mime = "image/jpeg"
+        try:
+            with open(path, "rb") as fh:
+                raw = fh.read(IMAGE_MAX_READ_BYTES + 1)
+        except OSError:
+            continue
+        if not raw or len(raw) > IMAGE_MAX_READ_BYTES:
+            continue
+        b64 = base64.b64encode(raw).decode("ascii")
+        out.append(f"data:{mime};base64,{b64}" if data_url else b64)
+    return out
+
+
+def _to_ollama(messages: list[dict], system: str) -> list[dict]:
+    out = [{"role": "system", "content": system}]
+    for m in messages:
+        role = m.get("role")
+        if role == "assistant":
+            msg = {"role": "assistant", "content": m.get("content", "")}
+            if m.get("tool_calls"):
+                msg["tool_calls"] = [
+                    {"function": {"name": tc["name"], "arguments": tc.get("arguments") or {}}}
+                    for tc in m["tool_calls"]
+                ]
+            out.append(msg)
+        elif role == "tool":
+            msg = {"role": "tool", "content": m.get("content", ""),
+                   "tool_name": m.get("tool_name", "")}
+            images = _message_images(m, data_url=False)
+            if images:
+                msg["images"] = images
+            out.append(msg)
+        else:
+            msg = {"role": role, "content": m.get("content", "")}
+            images = _message_images(m, data_url=False)
+            if images:
+                msg["images"] = images
+            out.append(msg)
+    return out
+
+
+def _to_openai(messages: list[dict], system: str) -> list[dict]:
+    out = [{"role": "system", "content": system}]
+    for m in messages:
+        if m.get("role") == "assistant":
+            msg = {"role": "assistant", "content": m.get("content", "")}
+            if m.get("tool_calls"):
+                msg["tool_calls"] = [
+                    {"id": tc.get("id") or f"call_{i}", "type": "function",
+                     "function": {"name": tc["name"],
+                                  "arguments": json.dumps(tc.get("arguments") or {})}}
+                    for i, tc in enumerate(m["tool_calls"])
+                ]
+            out.append(msg)
+        elif m.get("role") == "tool":
+            content = m.get("content", "")
+            images = _message_images(m)
+            if images:
+                content = ([{"type": "text", "text": str(content)}]
+                           + [{"type": "image_url", "image_url": {"url": u}} for u in images])
+            out.append({"role": "tool", "tool_call_id": m.get("tool_call_id") or "call_0",
+                        "content": content})
+        else:
+            content = m.get("content", "")
+            images = _message_images(m)
+            if images:
+                content = ([{"type": "image_url", "image_url": {"url": u}} for u in images]
+                           + [{"type": "text", "text": str(content)}])
+            out.append({"role": m.get("role"), "content": content})
+    return out
+
+
+def _norm_ollama_calls(raw: list) -> list[dict]:
+    """Ollama tool_calls → neutral [{'name', 'arguments', 'id'}]."""
+    norm = []
+    for i, tc in enumerate(raw or []):
+        if not isinstance(tc, dict):
+            continue
+        fn = tc.get("function", {}) if isinstance(tc.get("function"), dict) else {}
+        name = fn.get("name")
+        if not name:
+            continue
+        args = fn.get("arguments", {})
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except Exception:
+                args = {}
+        norm.append({"name": name, "arguments": args or {}, "id": tc.get("id") or f"call_{i}"})
+    return norm
+
+
+class _OpenAIToolAccumulator:
+    """Accumulates streamed OpenAI tool_call fragments (indexed deltas)."""
+
+    def __init__(self):
+        self.slots: dict[int, dict] = {}
+
+    def add(self, deltas: list) -> None:
+        for tc in deltas or []:
+            if not isinstance(tc, dict):
+                continue
+            idx = tc.get("index", 0) or 0
+            slot = self.slots.setdefault(idx, {"id": None, "name": "", "arguments": ""})
+            if tc.get("id"):
+                slot["id"] = tc["id"]
+            fn = tc.get("function") or {}
+            if fn.get("name") and fn["name"] not in slot["name"]:
+                slot["name"] += fn["name"]
+            slot["arguments"] += fn.get("arguments", "") or ""
+
+    def result(self) -> list[dict]:
+        out = []
+        for idx in sorted(self.slots):
+            slot = self.slots[idx]
+            if not slot["name"]:
+                continue
+            try:
+                args = json.loads(slot["arguments"]) if slot["arguments"] else {}
+            except Exception:
+                args = {}
+            out.append({"name": slot["name"], "arguments": args or {},
+                        "id": slot["id"] or f"call_{idx}"})
+        return out
+
+
+# ---------------------------------------------------------------------------
+# One LLM turn
+# ---------------------------------------------------------------------------
+def chat(messages: list[dict], system: str, *, model: tuple[str, str] | None = None,
+         think: str = "medium", tools_schema: list | None = None,
+         tool_names: set[str] | None = None, on_token=None, on_thinking=None,
+         should_stop=None) -> dict:
+    """One turn. Returns:
+      {"content": str,
+       "tool_calls": [{"tool", "args"}],
+       "raw_tool_calls": [{"name", "arguments", "id"}],
+       "usage": {"prompt": int, "eval": int, "llm_calls": 1},
+       "model": (provider, id)}
+
+    Raises LLMError when the provider fails (caller may fall back).
+    """
+    provider, mid = model or _current_model()
+    if provider == "ollama":
+        return _chat_ollama(messages, system, mid, think, tools_schema,
+                            tool_names, on_token, on_thinking, should_stop=should_stop)
+    if provider == "cerys":
+        # Always the model her engine runs now: it refuses any other name (strict), and a switch may come from elsewhere.
+        return _chat_cerys(messages, system, cerys_model_id(fresh=True), think, tools_schema, on_token, on_thinking,
+                           should_stop=should_stop)
+    if provider == "api":
+        return _chat_api(messages, system, mid, tools_schema, on_token, on_thinking, should_stop=should_stop)
+    raise LLMError(f"unknown model provider '{provider}' (her engine is 'cerys')")
+
+
+def _current_model() -> tuple[str, str]:
+    return live_model(config.parse_model(config.load()["model"]))
+
+
+def _chat_ollama(messages, system, mid, think, tools_schema, tool_names,
+                 on_token, on_thinking, *, should_stop=None) -> dict:
+    cfg = config.load()
+    caps = capabilities(("ollama", mid))
+    native = caps["tools"]
+    options = _options_for(caps, think)
+
+    payload = {
+        "model": mid,
+        "messages": _to_ollama(messages, system),
+        "stream": True,
+        "options": options,
+        "keep_alive": cfg.get("keep_alive", "30m"),
+    }
+    if caps["thinking"] and think != "off":
+        payload["think"] = True
+    if native:
+        payload["tools"] = tools_schema or []
+
+    response_text = ""
+    raw_tool_calls: list = []
+    stopped = False
+    thinking_started = False
+    thinking_done = False
+    degen_checks = 0
+    usage = {"prompt": 0, "eval": 0, "llm_calls": 0}
+    payload_bytes = len(json.dumps(payload).encode("utf-8"))
+    url = f"{cfg['ollama_url']}/api/chat"
+    succeeded = False
+
+    try:
+        with requests.post(url, json=payload,
+                            stream=True, timeout=600) as r:
+            # Read the error body while the connection is still open —
+            # after the `with` exits, the body is gone.
+            if r.status_code >= 400:
+                detail = _parse_error_body(r.text)
+                raise LLMError(f"Ollama HTTP {r.status_code}" +
+                               (f": {detail}" if detail else ""))
+            for line in r.iter_lines():
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
+                if not line:
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                msg = chunk.get("message", {})
+
+                if msg.get("thinking"):
+                    if not thinking_started:
+                        thinking_started = True
+                        if on_thinking:
+                            on_thinking()
+                    continue
+
+                for tc in msg.get("tool_calls", []) or []:
+                    raw_tool_calls.append(tc)
+
+                token = msg.get("content", "")
+                if token:
+                    if thinking_started and not thinking_done:
+                        thinking_done = True
+                    response_text += token
+                    if on_token:
+                        on_token(token)
+
+                    # Degeneration guard only for prompt-mode (modified) models
+                    if not native:
+                        degen_checks += len(token)
+                        if degen_checks >= 100:
+                            degen_checks = 0
+                            if detect_degeneration(response_text):
+                                notice("[yellow]⚠ Output was degenerating — stopped early.[/yellow]")
+                                for i in range(len(response_text) - 1,
+                                               max(0, len(response_text) - 400), -1):
+                                    if response_text[i] in ".!?\n":
+                                        response_text = response_text[:i + 1]
+                                        break
+                                break
+
+                if chunk.get("done"):
+                    usage = {"prompt": chunk.get("prompt_eval_count", 0) or 0,
+                             "eval": chunk.get("eval_count", 0) or 0, "llm_calls": 1}
+                    break
+        succeeded = True
+    except requests.ConnectionError as e:
+        raise LLMError(f"Ollama connection failed ({_short_error(e)})")
+    except requests.HTTPError as e:
+        detail = _http_error_detail(e)
+        raise LLMError(f"Ollama HTTP error: {e}" + (f" — {detail}" if detail else ""))
+    except requests.Timeout:
+        raise LLMError("Ollama timed out after 600s")
+    finally:
+        net_ledger.record_url(url, "cerys.llm.ollama", "private",
+                              bytes_sent=payload_bytes,
+                              outcome="ok" if succeeded else "error")
+
+    if native:
+        raw = _norm_ollama_calls(raw_tool_calls)
+        tool_calls = [{"tool": c["name"], "args": c["arguments"]} for c in raw]
+    else:
+        raw = []
+        tool_calls = extract_tool_calls(response_text, tool_names or set())
+        # keep neutral shape for history reconstruction in prompt mode
+        raw = [{"name": c["tool"], "arguments": c["args"], "id": f"call_{i}"}
+               for i, c in enumerate(tool_calls)]
+
+    result = {"content": response_text, "tool_calls": tool_calls, "raw_tool_calls": raw,
+              "usage": usage, "model": ("ollama", mid)}
+    if stopped:
+        result["stopped"] = True
+    return result
+
+
+def _chat_cerys(messages, system, mid, think, tools_schema, on_token, on_thinking,
+                *, should_stop=None) -> dict:
+    """One turn on her engine (OpenAI-compatible, streamed, native tools, thinking level per turn)."""
+    cfg = config.load()
+    _cerys_wake(cfg)
+    payload = {
+        "model": mid,
+        "messages": _to_openai(messages, system),
+        "stream": True,
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "reasoning_effort": CERYS_EFFORT.get(str(think), "high"),
+        "stream_options": {"include_usage": True},
+    }
+    if tools_schema:
+        payload["tools"] = tools_schema
+    acc = _OpenAIToolAccumulator()
+    response_text = ""
+    stopped = False
+    thinking_started = False
+    usage = {"prompt": 0, "eval": 0, "llm_calls": 0}
+    payload_bytes = len(json.dumps(payload).encode("utf-8"))
+    url = f"{cfg['cerys_url']}/v1/chat/completions"
+    succeeded = False
+    try:
+        with requests.post(url, json=payload, headers=_cerys_headers(cfg), stream=True, timeout=900) as r:
+            if r.status_code >= 400:
+                detail = _parse_error_body(r.text)
+                hint = " (the engine key in ~/.config/cerys/engine.env)" if r.status_code in (401, 403) else ""
+                raise LLMError(f"engine HTTP {r.status_code}{hint}" + (f": {detail}" if detail else ""))
+            for line in r.iter_lines():
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
+                if not line:
+                    continue
+                text = line.decode("utf-8", errors="replace").strip()
+                if not text.startswith("data:"):
+                    continue
+                data = text[len("data:"):].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(chunk.get("usage"), dict):
+                    usage = {"prompt": chunk["usage"].get("prompt_tokens", 0) or 0,
+                             "eval": chunk["usage"].get("completion_tokens", 0) or 0, "llm_calls": 1}
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                acc.add(delta.get("tool_calls"))
+                if delta.get("reasoning_content") or delta.get("reasoning"):
+                    if on_thinking and not thinking_started:
+                        thinking_started = True
+                        on_thinking()
+                    continue
+                token = delta.get("content") or ""
+                if token:
+                    response_text += token
+                    if on_token:
+                        on_token(token)
+        succeeded = True
+    except requests.ConnectionError as e:
+        raise LLMError(f"her engine isn't answering on {cfg['cerys_url']} ({_short_error(e)}); "
+                       "check: systemctl --user status cerys-engine")
+    except requests.Timeout:
+        raise LLMError("her engine timed out after 900s")
+    finally:
+        net_ledger.record_url(url, "cerys.llm.cerys", "internal", bytes_sent=payload_bytes,
+                              outcome="ok" if succeeded else "error")
+    raw = acc.result()
+    tool_calls = [{"tool": c["name"], "args": c["arguments"]} for c in raw]
+    usage["llm_calls"] = 1
+    result = {"content": response_text, "tool_calls": tool_calls, "raw_tool_calls": raw,
+              "usage": usage, "model": ("cerys", mid)}
+    if stopped:
+        result["stopped"] = True
+    return result
+
+
+class _BearerAuth(requests.auth.AuthBase):
+    """The entry's own key and nothing else: without this, requests would add a login from ~/.netrc by itself."""
+
+    def __init__(self, headers: dict):
+        self.headers = headers
+
+    def __call__(self, r):
+        r.headers.pop("Authorization", None)
+        r.headers.update(self.headers)
+        return r
+
+
+def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, should_stop=None) -> dict:
+    """One turn on an API model (OpenAI-compatible, streamed). There is nothing to fall back to, on purpose."""
+    entry = api_models.get(ident)
+    if entry is None or not follow_api:
+        raise LLMError("that API model isn't on the list any more; choose another with /model")
+    if api_models.remote(entry):
+        may_send(ident)
+    if not entry["pictures"]:
+        messages = [{k: v for k, v in m.items() if k != "images"} for m in messages]
+    payload = {"model": entry["model"], "messages": _to_openai(messages, system), "stream": True}
+    if tools_schema and entry["tools"]:
+        payload["tools"] = tools_schema
+    if entry["usage"]:
+        payload["stream_options"] = {"include_usage": True}
+    body = json.dumps(payload).encode("utf-8")
+    secret, title = api_models.key(ident), entry["title"]
+    acc, response_text, stopped, thinking_started, size = _OpenAIToolAccumulator(), "", False, False, 0
+    usage = {"prompt": 0, "eval": 0, "llm_calls": 1}
+    succeeded = False
+    session = requests.Session()
+    session.trust_env = not api_models.loopback(api_models.host_of(entry))      # the owner's proxy, if one is set
+    try:
+        with session.post(f"{entry['base_url']}/chat/completions", data=body, headers={"Content-Type": "application/json"},
+                          auth=_BearerAuth(api_models.headers(entry)), stream=True, timeout=(15, 300),
+                          allow_redirects=False) as r:
+            if r.status_code != 200:
+                raise LLMError(f"{title}: {api_models.explain(r.status_code, r.raw.read(65536, decode_content=True), secret)}")
+            for line in r.iter_lines():
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
+                size += len(line)
+                if size > api_models.MAX_STREAM:
+                    raise LLMError(f"{title}: its answer was far too long")
+                text = line.decode("utf-8", errors="replace").strip()
+                if not text.startswith("data:"):
+                    continue
+                data = text[len("data:"):].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(chunk, dict):
+                    continue
+                if chunk.get("error"):
+                    raise LLMError(f"{title}: {api_models.explain(500, data, secret)}")
+                if isinstance(chunk.get("usage"), dict):
+                    usage.update(prompt=chunk["usage"].get("prompt_tokens", 0) or 0,
+                                 eval=chunk["usage"].get("completion_tokens", 0) or 0)
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                acc.add(delta.get("tool_calls"))
+                if delta.get("reasoning_content") or delta.get("reasoning"):
+                    if on_thinking and not thinking_started:
+                        thinking_started = True
+                        on_thinking()
+                token = delta.get("content") or ""
+                if token:
+                    response_text += token
+                    if on_token:
+                        on_token(token)
+        succeeded = True
+    except requests.Timeout:
+        raise LLMError(f"{title} didn't answer in time") from None
+    except requests.RequestException as e:
+        raise LLMError(f"{title} can't be reached ({type(e).__name__})") from None      # its text can hold the address and more
+    finally:
+        session.close()
+        api_models.log(entry, len(body), succeeded)
+    raw = acc.result()
+    result = {"content": response_text, "tool_calls": [{"tool": c["name"], "args": c["arguments"]} for c in raw],
+              "raw_tool_calls": raw, "usage": usage, "model": ("api", ident)}
+    if stopped:
+        result["stopped"] = True
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Fallback — her engine is the model of record
+# ---------------------------------------------------------------------------
+def chat_with_fallback(messages: list[dict], system: str, **kwargs) -> dict:
+    """chat() with automatic fallback: if an Ollama model fails (Ollama's), retry the whole turn on her engine and
+    say why. Her engine itself has nothing to fall back to: it holds one model, and that model is the one asked for."""
+    try:
+        return chat(messages, system, **kwargs)
+    except LLMError as e:
+        model = kwargs.get("model") or _current_model()
+        if model[0] != "ollama":           # an API model's error is shown, never answered by quietly using another model
+            raise
+        notice(f"[yellow]↩ {e}[/yellow]")
+        notice(f"[yellow]Falling back to the local default: {config.format_model(*DEFAULT_MODEL)}[/yellow]")
+        result = chat(messages, system, **{**kwargs, "model": DEFAULT_MODEL})
+        result["fallback_from"] = model
+        return result

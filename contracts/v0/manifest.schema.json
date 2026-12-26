@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cerys-app:contracts:v0:manifest",
+  "title": "Cerys Plugin Manifest v0",
+  "description": "Declares a plugin's identity, entrypoint, artifact types and the capabilities it may ever request. A manifest grants nothing; every capability still needs a human-signed token.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "displayName",
+    "role",
+    "version",
+    "abi",
+    "language",
+    "entrypoint",
+    "inputs",
+    "outputs",
+    "capabilities"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "minLength": 2,
+      "maxLength": 64,
+      "description": "Kebab-case unique identifier."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "Human display name."
+    },
+    "role": {
+      "type": "string",
+      "enum": ["data", "code", "comms", "crypto", "ui", "core"],
+      "description": "Coarse role used for default-deny policy."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$",
+      "description": "Semver of the plugin itself."
+    },
+    "abi": {
+      "type": "integer",
+      "const": 0,
+      "description": "Kernel contract version this plugin targets."
+    },
+    "language": {
+      "type": "string",
+      "enum": ["python", "nim", "bash", "c", "other"]
+    },
+    "entrypoint": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*$",
+      "description": "module.path:callable. Resolved by the sandbox, never a shell string."
+    },
+    "inputs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/artifactType" },
+      "uniqueItems": true,
+      "description": "Artifact types this plugin consumes."
+    },
+    "outputs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/artifactType" },
+      "uniqueItems": true,
+      "description": "Artifact types this plugin may emit."
+    },
+    "capabilities": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/capabilityRequest" },
+      "uniqueItems": true,
+      "description": "Maximum set the plugin may ever request. Declaring one grants nothing."
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "egress": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/hostPort" },
+          "uniqueItems": true,
+          "description": "Allowlist of egress destinations. Fail closed when absent."
+        },
+        "deny": {
+          "type": "boolean",
+          "default": true,
+          "description": "When true (default) all egress except the allowlist is blocked."
+        },
+        "rate_limit": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*/(s|min|hour)$"
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_runtime_s": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "max_memory_mb": { "type": "integer", "minimum": 16, "maximum": 65536 },
+        "max_cpu_s": { "type": "integer", "minimum": 1 },
+        "max_fds": { "type": "integer", "minimum": 4 },
+        "max_processes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "signature": {
+      "type": ["string", "null"],
+      "pattern": "^ed25519:[A-Za-z0-9+/=]+$",
+      "description": "Optional publisher signature over the canonical manifest."
+    }
+  },
+  "$defs": {
+    "artifactType": {
+      "type": "string",
+      "pattern": "^(artifact|entity|secret|task)/[a-z0-9][a-z0-9._-]*$"
+    },
+    "capabilityRequest": {
+      "type": "string",
+      "pattern": "^(net\\.outbound|net\\.listen|fs\\.read|fs\\.write|fs\\.delete|exec|secret\\.read|secret\\.write|secret\\.delete|agent\\.spawn|model\\.call|ui\\.write|vault\\.write):.{1,400}$"
+    },
+    "hostPort": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:([1-9][0-9]{0,4}|\\*)$"
+    }
+  }
+}

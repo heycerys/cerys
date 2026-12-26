@@ -1,0 +1,22 @@
+[Unit]
+Description=Cerys: wake listener ("Cerys") that opens her desk REPL. Off until you enable it
+After=pipewire.service
+
+[Service]
+WorkingDirectory=%h/cerys/assistant/desk
+# The same environment as desk/cerys, so the REPL it opens is the brain's desk.
+Environment=CERYS_DESK_CONFIG_DIR=%h/.config/cerys/desk
+Environment=CERYS_VOICE_FILE=%h/.config/cerys/desk/voice.json
+Environment=CERYS_APP_ROOT=%h/cerys
+Environment=CERYS_APP_PEER_NAME=cerys
+Environment=CERYS_APP_PEER_DIR=%h/.local/share/cerys/peers
+Environment=CERYS_APP_TMUX_SERVER=cerys
+Environment=PYTHONPATH=%h/cerys/assistant/desk
+ExecStart=%h/.local/share/cerys/desk-venv/bin/python %h/cerys/assistant/desk/wake_daemon.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,9 @@
+{
+  "id": "sha256:d4ce729f2b4580fbe94a55c7409f00f26eded3d0bd857a8a03f748a51f5eadba",
+  "mime": "application/json",
+  "bytes": 512,
+  "sensitivity": "private",
+  "origin": { "app": "example-app", "task": "M7TRNVN4TE2CJR3GMXQEJGVXJV", "label": "nmap xml" },
+  "created": "2026-11-30T12:00:00Z",
+  "title": "nmap scan of example.com"
+}

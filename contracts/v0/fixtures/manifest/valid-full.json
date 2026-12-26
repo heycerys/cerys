@@ -1,0 +1,24 @@
+{
+  "name": "example-lookup",
+  "displayName": "Example lookup",
+  "role": "data",
+  "version": "0.2.0-rc.1",
+  "abi": 0,
+  "language": "python",
+  "entrypoint": "plugins.example.lookup:run",
+  "inputs": ["artifact/domain", "entity/host"],
+  "outputs": ["artifact/entity", "entity/host", "entity/domain"],
+  "capabilities": ["net.outbound:443", "net.outbound:53", "fs.read:$WORKSPACE", "exec:$WORKSPACE"],
+  "network": {
+    "egress": ["api.github.com:443", "crt.sh:443"],
+    "deny": true,
+    "rate_limit": "10/min"
+  },
+  "permissions": {
+    "max_runtime_s": 600,
+    "max_memory_mb": 1024,
+    "max_fds": 256,
+    "max_processes": 32
+  },
+  "signature": "ed25519:AAAA+bbb/ccc="
+}

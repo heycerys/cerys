@@ -1,0 +1,135 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NIM_VERSION: 2.2.14
+  NIM_SHA256: c1cbd106f9ff0c856e38abebd0ac9503c23aa3393174fcfc3307ee3b2bfe909a
+
+jobs:
+  repository:
+    name: Repository (secrets, boundary, portability)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.13" }
+      - name: No secrets, no private strings
+        run: python3 -I assistant/scripts/check_private.py --tree
+      - name: The kernel needs none of the rest
+        run: scripts/check-boundary.sh
+      - name: No assumptions about the computer
+        run: scripts/check-portability.sh
+
+  cerys:
+    name: Cerys (brain, phone pages, desk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: What she needs from the system
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg bubblewrap tmux
+      - &namespaces
+        name: Allow sandboxes (Ubuntu 24.04 forbids them to ordinary programs)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Services of the user (her commands run in one)
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Her packages
+        working-directory: assistant
+        run: |
+          uv sync --frozen
+          uv pip install requests rich prompt_toolkit textual lxml ddgs pytest pytest-asyncio
+      - name: Her tests
+        run: assistant/scripts/run_tests.sh
+        env: { JOBS: 3 }
+
+  app:
+    name: The app (gateway, login, encryption)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.13" }
+      - name: What it needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tmux libsodium23 bubblewrap
+          python -m pip install rich prompt_toolkit requests textual pytest pytest-asyncio numpy pyyaml pydantic jsonschema pillow lxml
+      - *namespaces
+      - name: The gateway and its controllers
+        run: scripts/check-cockpit.sh
+      - name: Login, launcher and session
+        run: scripts/check-entry-gate.sh
+      - name: Workspace
+        run: scripts/check-workspace.sh
+      - name: Encryption
+        run: scripts/check-state-crypto.sh && scripts/check-state-store.sh
+
+  window:
+    name: The window (in a headless browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/cockpit/ui/package-lock.json }
+      - name: Its packages
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libsodium23
+          npm --prefix apps/cockpit/ui ci
+      - name: Build it and click through it
+        run: scripts/check-cockpit-ui.sh
+
+  kernel:
+    name: Kernel and editor (Nim)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.13" }
+      - name: Nim, one exact version
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/nim.tar.xz" "https://nim-lang.org/download/nim-$NIM_VERSION-linux_x64.tar.xz"
+          echo "$NIM_SHA256  $RUNNER_TEMP/nim.tar.xz" | sha256sum --check
+          tar -xJf "$RUNNER_TEMP/nim.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nim-$NIM_VERSION/bin" >> "$GITHUB_PATH"
+      - name: What they need from the system
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsodium-dev libsqlite3-dev libpcre3-dev
+          python -m pip install jsonschema
+      - *namespaces
+      - name: The editor's packages
+        run: nimble install -y regex@0.26.1 unicodedb@0.13.2 unittest2@0.2.5 parsetoml@0.7.2
+      - name: The kernel
+        run: scripts/check-kernel.sh
+      - name: Hand-off, encryption and themes, with the kernel running
+        run: scripts/check-handoff.sh && scripts/check-state-kernel.sh && scripts/check-themes.sh
+      - name: The editor, and 558 cases of Vim
+        working-directory: apps/editor/editorcore
+        run: |
+          nim c -d:release --hints:off --warnings:off -o:bin/cerys-edit src/editorapp.nim
+          nim c -d:release --hints:off --warnings:off --outdir:tests/bin tests/conformance.nim
+          tests/bin/conformance ../tests/conformance/*.toml
+          for t in tests/t_*.nim; do nim c -r -d:release --hints:off --warnings:off --outdir:tests/bin "$t"; done

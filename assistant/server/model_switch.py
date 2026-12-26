@@ -1,0 +1,250 @@
+"""Her three model slots in the phone app: see them, and make another one active (adr/0035).
+
+There is one switch, scripts/use_model.py; the REPL and the app run it too. This starts it in the background, one at a time, and
+says how it goes. What is in a slot, new models and keys are changed in the app's Settings, not here.
+
+  GET  /api/models            the slots, and the switch in progress or the last one's error
+  POST /api/models/run        {script, args}: the /model commands of a Repl on another computer (the laptop has no engine). Only what
+                              _allowed() lists; progress and the result as server-sent events. Closing it stops the script.
+  POST /api/models/activate   {slot, name, agreed?}. The name is the one the owner saw: if the slot holds another model by
+                              now, nothing happens. A model that runs somewhere else answers ``needs_consent`` with what
+                              would leave this computer, every time, until the request says ``agreed``.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import sys
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+
+from . import door, llm
+from .cerys_app_api import _body
+from .security import rate_limit
+
+log = logging.getLogger("assistant.models")
+router = APIRouter(prefix="/api/models")
+SCRIPT = llm.ROOT / "scripts" / "use_model.py"
+SLOTS = 3
+LIST_S, SWITCH_S = 30, 3600                # a big model's first switch copies it, which takes minutes
+ANSWERING = "she is answering now; try again when she has finished"
+CHANGING = "she is changing models"        # app.js holds a message that is refused with this, and sends it afterwards
+
+_job = {"running": False, "slot": None, "title": "", "line": "", "error": ""}
+_task: asyncio.Task | None = None
+
+
+class SwitchError(Exception):
+    """Something the owner may read. `consent`: the model runs somewhere else, and they have to agree first."""
+
+    def __init__(self, message: str, consent: bool = False):
+        super().__init__(message)
+        self.consent = consent
+
+
+def running() -> bool:
+    return _job["running"]
+
+
+async def _script(*args: str, on_line=None, timeout: float = LIST_S, script=SCRIPT) -> dict:
+    """use_model.py (or model_tools.py) --json: progress on stderr, one line of JSON on stdout."""
+    proc = await asyncio.create_subprocess_exec(sys.executable, str(script), "--json", *args, cwd=str(llm.ROOT),
+                                                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE)
+
+    async def progress() -> None:
+        while raw := await proc.stderr.readline():
+            if on_line and (line := raw.decode(errors="replace").strip()):
+                on_line(line)
+    try:
+        out, _, _ = await asyncio.wait_for(asyncio.gather(proc.stdout.read(), progress(), proc.wait()), timeout)
+    except asyncio.TimeoutError:
+        raise SwitchError("it took too long and was stopped") from None
+    finally:
+        if proc.returncode is None:
+            proc.terminate()                       # the script puts the old model back by itself
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(proc.wait(), 120)
+    try:
+        data = json.loads(out.decode().strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        data = {}
+    if not data.get("ok"):
+        raise SwitchError(str(data.get("error") or "the switch didn't say what went wrong")[:600], bool(data.get("consent")))
+    return data
+
+
+async def _slots() -> list[dict]:
+    rows = (await _script())["models"][:SLOTS]
+    return [{"slot": n, "name": str(r.get("name") or ""), "title": str(r.get("title") or r.get("name") or "Empty"),
+             "status": str(r.get("status") or ""), "note": str(r.get("note") or ""), "active": r.get("current") is True,
+             "size_bytes": int(r.get("size_bytes") or 0), "remote": r.get("remote") is True,
+             "where": str(r.get("where") or "") if r.get("remote") is True else ""} for n, r in enumerate(rows, 1)]
+
+
+@router.get("", dependencies=[Depends(rate_limit("models_read", 120))])
+async def models():
+    try:
+        return {"slots": await _slots(), "job": dict(_job)}
+    except (SwitchError, OSError) as err:
+        log.warning("the slots can't be listed (%s)", type(err).__name__)
+        raise HTTPException(500, "her models can't be listed right now") from None
+
+
+async def _rest() -> bool:
+    """Stop a warm-up: opening the app starts one, and it would look as if she were answering."""
+    task = llm._warm["task"]
+    llm._warm.update(key=None)                     # the next model has read nothing yet
+    if task is None or task.done():
+        return False
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    return True
+
+
+async def _change(*args: str, on_line, script=SCRIPT) -> dict:
+    """A script that needs her engine to itself: a warm-up is stopped first."""
+    tries = 6 if await _rest() else 1              # her engine needs a moment to let go of it
+    while True:
+        tries -= 1
+        try:
+            return await _script(*args, on_line=on_line, timeout=SWITCH_S, script=script)
+        except SwitchError as err:
+            if not tries or "answering something right now" not in str(err):
+                raise
+            await asyncio.sleep(1.5)
+
+
+async def _switch(name: str, agreed: bool) -> None:
+    def say(line: str) -> None:
+        _job["line"] = line[:300]
+    error = ""
+    try:
+        await _change(*(["--agreed"] if agreed else []), "--", name, on_line=say)
+    except SwitchError as err:
+        error = str(err)
+    except Exception as err:  # noqa: BLE001 - the page must never wait for ever
+        error = f"the switch stopped ({type(err).__name__})"
+    finally:
+        _job.update(running=False, line="", error=error)
+        log.info("model switch from the phone: %s", "failed" if error else "done")
+
+
+@router.post("/activate", dependencies=[Depends(rate_limit("models_switch", 10))])
+async def activate(request: Request):
+    global _task
+    data = await _body(request)
+    slot, name, agreed = data.get("slot"), data.get("name"), data.get("agreed") is True
+    if type(slot) is not int or not 1 <= slot <= SLOTS or not isinstance(name, str) or not name:
+        raise HTTPException(400, f"a slot is a number from 1 to {SLOTS}")
+    try:
+        row = next((r for r in await _slots() if r["slot"] == slot), None)
+    except (SwitchError, OSError):
+        raise HTTPException(500, "her models can't be listed right now") from None
+    if row is None or row["name"] != name:
+        raise HTTPException(409, f"Model {slot} was changed on your computer; look again")
+    if row["status"] != "ready":
+        raise HTTPException(409, row["note"] or "that model isn't ready")
+    # No await from here to the start: nothing can slip in between the checks and the switch.
+    if running():
+        raise HTTPException(409, CHANGING + " already")
+    if row["active"]:
+        return {"job": dict(_job)}
+    if llm._active_chats > 0 or door.active() > 0:
+        raise HTTPException(409, ANSWERING)
+    if row["remote"] and not agreed:
+        entry = llm.api_models.get(name)
+        if entry is None:
+            raise HTTPException(409, "that API model isn't on the list any more")
+        return {"needs_consent": llm.api_models.consent(entry), "job": dict(_job)}
+    _job.update(running=True, slot=slot, title=row["title"], line="", error="")
+    _task = asyncio.create_task(_switch(name, agreed and row["remote"]))
+    return {"job": dict(_job)}
+
+
+# ---------- the /model commands of a Repl on another computer ----------
+
+TOOLS = llm.ROOT / "scripts" / "model_tools.py"
+MAIN_ONLY = "that can only be done on the main computer"
+FAR_MODEL = "that model doesn't run on your computers. Choose it on the main computer or the phone, where you are asked first"
+_tasks: set[asyncio.Task] = set()
+
+
+def _allowed(script, args) -> tuple[list[str], str, bool] | None:
+    """(arguments, what it does to her, whether messages wait meanwhile) for a command a Repl may send, else None. What it does: "" nothing,
+    "engine" needs her engine to itself. No slots, folders, files or keys, and never --agreed: a yes is given on the main computer."""
+    if not isinstance(args, list) or len(args) > 4 or not all(isinstance(a, str) and a and len(a) <= 200 and a.isprintable() for a in args):
+        return None
+    name = lambda a: not a.startswith("-")  # noqa: E731
+    if script == "use_model":
+        if args in ([], ["--slots"]):
+            return args, "", False
+        if args in (["--default"], ["--undo"]):
+            return args, "engine", True
+        return (["--", args[0]], "engine", True) if len(args) == 1 and name(args[0]) else None
+    if script == "model_tools" and args:
+        if args in (["status"], ["scores"], ["library"], ["why"], ["load"], ["history"], ["history", "on"], ["history", "off"], ["history", "clear"]):
+            return args, "", False
+        if args in (["unload"], ["test"], ["test", "--slots"]):
+            return args, "engine", args == ["test", "--slots"]
+        if args[0] == "pref" and len(args) == 4 and name(args[1]) and args[2] in ("--think", "--context") and name(args[3]):
+            return args, "", False
+    return None
+
+
+async def _work(script, args: list[str], alone: bool, hold: bool, events: asyncio.Queue) -> None:
+    """Runs on after the Repl has gone, until the script has cleaned up: that is when messages may go through again."""
+    def say(line: str) -> None:
+        if hold:
+            _job["line"] = line[:300]
+        events.put_nowait({"line": line[:600]})
+    out: dict = {"ok": False, "error": "it was stopped"}
+    try:
+        out = {"ok": True, **await (_change(*args, on_line=say, script=script) if alone else _script(*args, on_line=say, timeout=SWITCH_S, script=script))}
+    except SwitchError as err:
+        out["error"] = FAR_MODEL if err.consent else str(err)
+    except Exception as err:  # noqa: BLE001 - the Repl must never wait for ever
+        out["error"] = f"it stopped ({type(err).__name__})"
+    finally:
+        if hold:
+            _job.update(running=False, line="", error="" if out["ok"] else out["error"])
+        events.put_nowait({"result": out})
+
+
+@router.post("/run", dependencies=[Depends(rate_limit("models_run", 60))])
+async def run(request: Request):
+    data = await _body(request)
+    found = _allowed(data.get("script"), data.get("args"))
+    if found is None:
+        raise HTTPException(400, MAIN_ONLY)
+    args, needs, hold = found
+    if needs:
+        if running():
+            raise HTTPException(409, CHANGING + " already")
+        if llm._active_chats > 0 or door.active() > 0:
+            raise HTTPException(409, ANSWERING)
+    if hold:
+        _job.update(running=True, slot=None, title="another model" if data["script"] == "use_model" else "each slot in turn, for a test", line="", error="")
+    events: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(_work(SCRIPT if data["script"] == "use_model" else TOOLS, args, bool(needs), hold, events))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+    async def told():
+        try:
+            while True:
+                try:
+                    event = await asyncio.wait_for(events.get(), 15)
+                except asyncio.TimeoutError:
+                    yield ": still at it\n\n"
+                    continue
+                yield f"data: {json.dumps(event)}\n\n"
+                if "result" in event:
+                    return
+        finally:
+            if not task.done():
+                task.cancel()
+    return StreamingResponse(told(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

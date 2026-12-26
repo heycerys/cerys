@@ -1,0 +1,12 @@
+{
+  "name": "bad-role",
+  "displayName": "Bad role",
+  "role": "research",
+  "version": "0.1.0",
+  "abi": 0,
+  "language": "python",
+  "entrypoint": "plugins.bad:run",
+  "inputs": [],
+  "outputs": [],
+  "capabilities": []
+}

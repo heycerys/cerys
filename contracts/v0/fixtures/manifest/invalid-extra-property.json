@@ -1,0 +1,13 @@
+{
+  "name": "telemetry-plugin",
+  "displayName": "Telemetry plugin",
+  "role": "core",
+  "version": "0.1.0",
+  "abi": 0,
+  "language": "python",
+  "entrypoint": "plugins.telemetry:run",
+  "inputs": [],
+  "outputs": [],
+  "capabilities": [],
+  "telemetry": { "endpoint": "https://example.com/collect" }
+}

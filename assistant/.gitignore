@@ -1,0 +1,56 @@
+# --- user data and secrets: never in git (scripts/check_private.py enforces this too) ---
+data/
+workspace/
+config/secrets.toml
+config/private_strings.txt
+# Cerys brain: config/cerys_persona.md is the brain's own persona now (tracked, so changes are reviewable).
+# Machine-specific notes (addresses, device names, account links)
+LOCAL.md
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.kdbx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+push_vapid.json
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log
+nohup.out
+# recordings and photos (test fixtures are generated in temp folders)
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.flac
+*.webm
+*.mp4
+*.mov
+*.jpg
+*.jpeg
+*.heic
+*.heif
+*.webp
+*.png
+!web/icons/*.png
+# --- tooling ---
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+node_modules/
+.DS_Store
+.claude/settings.local.json

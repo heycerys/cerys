@@ -1,0 +1,1331 @@
+#!/usr/bin/env python3
+"""Hermetic browser smoke for the built cockpit frontend.
+
+Starts the demo gateway with a temporary entry-gate state and a synthetic
+database or two, drives the packaged ``ui/dist`` over ChromeDriver, and
+checks the real navigation/module assumptions: Home default, view-local rails,
+masked data, the terminal's lifecycle and no external assets.
+
+Requires ``chromium`` and ``chromedriver``.  When either is missing it prints a
+skip and exits 0, so the local desktop gate stays green on minimal machines.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from shared import addons  # noqa: E402
+PASSWORD = "cockpit-ui-smoke-only-6f3a"      # check_private: ok
+
+
+def free_port() -> int:
+    return free_ports(1)[0]
+
+
+def free_ports(count: int) -> list[int]:
+    holders = []
+    try:
+        for _ in range(count):
+            sock = socket.socket()
+            sock.bind(("127.0.0.1", 0))
+            holders.append(sock)
+        return [int(sock.getsockname()[1]) for sock in holders]
+    finally:
+        for sock in holders:
+            sock.close()
+
+
+def http_json(url: str, *, method: str = "GET", body: dict | None = None,
+              timeout: float = 30.0):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    request = urllib.request.Request(
+        url, data=data, method=method,
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read()
+        return json.loads(raw) if raw else {}
+
+
+def wait_http(url: str, timeout: float = 15.0) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            http_json(url, timeout=2)
+            return
+        except urllib.error.HTTPError:
+            return
+        except Exception:
+            time.sleep(0.1)
+    raise RuntimeError(f"service did not answer: {url}")
+
+
+class Driver:
+    def __init__(self, port: int):
+        self.base = f"http://127.0.0.1:{port}"
+        wait_http(f"{self.base}/status")
+        payload = {
+            "capabilities": {"alwaysMatch": {
+                "browserName": "chrome",
+                "goog:chromeOptions": {"args": [
+                    "--headless=new", "--no-sandbox", "--disable-gpu",
+                    "--disable-dev-shm-usage", "--hide-scrollbars",
+                    "--window-size=1440,900",
+                ]},
+            }},
+        }
+        self.session = http_json(f"{self.base}/session", method="POST",
+                                 body=payload)["value"]["sessionId"]
+
+    def call(self, method: str, path: str, body: dict | None = None):
+        return http_json(f"{self.base}/session/{self.session}{path}",
+                         method=method, body=body)
+
+    def get(self, url: str) -> None:
+        self.call("POST", "/url", {"url": url})
+
+    def js(self, script: str):
+        return self.call("POST", "/execute/sync",
+                         {"script": script, "args": []})["value"]
+
+    def element(self, css: str) -> str:
+        value = self.call("POST", "/element",
+                          {"using": "css selector", "value": css})["value"]
+        return next(iter(value.values()))
+
+    def click(self, css: str) -> None:
+        self.call("POST", f"/element/{self.element(css)}/click", {})
+
+    def type(self, css: str, text: str) -> None:
+        element = self.element(css)
+        self.call("POST", f"/element/{element}/value",
+                  {"text": text, "value": list(text)})
+
+    def send_file(self, css: str, path: str) -> None:
+        element = self.element(css)
+        self.call("POST", f"/element/{element}/value",
+                  {"text": str(path), "value": [str(path)]})
+
+    def wait(self, expression: str, timeout: float = 12.0) -> None:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                if self.js(f"return ({expression});"):
+                    return
+            except Exception:
+                pass
+            time.sleep(0.15)
+        raise AssertionError(f"timed out waiting for: {expression}")
+
+    def menu(self, css: str, index: int = 0) -> list[str]:
+        """Right-click the element (a real contextmenu event) and return the shared menu's labels."""
+        self.js("document.querySelector('.ctx-menu') && document.querySelector('.ctx-menu')"
+                ".dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); true")
+        self.wait("!document.querySelector('.ctx-menu')", 3)
+        hit = self.js(
+            f"const el=document.querySelectorAll({json.dumps(css)})[{index}]; if(!el) return false;"
+            "const r=el.getBoundingClientRect();"
+            "el.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true,"
+            " clientX: r.left + Math.min(8, r.width / 2), clientY: r.top + Math.min(8, r.height / 2)}));"
+            "return true;")
+        if not hit:
+            raise AssertionError(f"nothing to right-click: {css}")
+        self.wait("!!document.querySelector('.ctx-menu')", 5)
+        return self.js("return [...document.querySelectorAll('.ctx-menu .ctx-label')]"
+                       ".map(x => x.textContent.trim())")
+
+    def menu_pick(self, label: str) -> None:
+        picked = self.js(
+            "const b=[...document.querySelectorAll('.ctx-menu .ctx-item')]"
+            f".find(x => x.querySelector('.ctx-label')?.textContent.trim() === {json.dumps(label)});"
+            "if(!b) return false; b.click(); return true;")
+        if not picked:
+            raise AssertionError(f"no menu item: {label}")
+
+    def menu_close(self) -> None:
+        self.js("const m=document.querySelector('.ctx-menu'); if(m) m.dispatchEvent("
+                "new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); true")
+        self.wait("!document.querySelector('.ctx-menu')", 3)
+
+    def click_tab(self, label: str) -> None:
+        result = self.js(
+            "const b=[...document.querySelectorAll('.tab')]"
+            f".find(x=>x.textContent.trim()==={json.dumps(label)});"
+            "if(!b) return false; b.click(); return true;")
+        if not result:
+            raise AssertionError(f"missing tab: {label}")
+
+    def close(self) -> None:
+        try:
+            self.call("DELETE", "")
+        except Exception:
+            pass
+
+
+def check(condition: bool, message: str) -> None:
+    if not condition:
+        raise AssertionError(message)
+    print(f"ok: {message}")
+
+
+def diagnose(work: Path) -> None:
+    for name in ("gateway.log", "chromedriver.log"):
+        path = work / name
+        if not path.is_file():
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if lines:
+            print(f"--- {name} (tail) ---", file=sys.stderr)
+            print("\n".join(lines[-12:]), file=sys.stderr)
+
+
+def main() -> int:
+    if not shutil.which("chromedriver") or not (
+            shutil.which("chromium") or shutil.which("chrome")
+            or shutil.which("google-chrome")):
+        print("cockpit-ui-smoke: skipped (chromium/chromedriver not installed)")
+        return 0
+
+    work = Path(tempfile.mkdtemp(prefix="cerys-ui-smoke-"))
+    gateway = driver_proc = None
+    gateway_log = driver_log = None
+    driver = None
+    try:
+        (work / "state").mkdir()
+        (work / "run").mkdir(mode=0o700)
+        editor = work / "editor"
+        (editor / "src").mkdir(parents=True)
+        (editor / "README.md").write_text("# smoke\n", encoding="utf-8")
+        (editor / "src" / "main.py").write_text("print('smoke')\n", encoding="utf-8")
+        (editor / "long.txt").write_text(
+            "\n".join(f"line {index}" for index in range(1, 240)) + "\n",
+            encoding="utf-8")
+        (work / "attach.txt").write_text("attached smoke text\n", encoding="utf-8")
+        # Before the lines below: an add-on's tests package may point XDG_STATE_HOME at a folder of its own.
+        extra = addons.each("smoke")
+        for _row, module in extra:
+            module.prepare(work)
+        os.environ["XDG_STATE_HOME"] = str(work / "state")
+        os.environ["XDG_RUNTIME_DIR"] = str(work / "run")
+        os.environ["CERYS_APP_EDITOR_ROOT"] = str(editor)
+
+        from shared.auth.entry_gate import EntryGate
+
+        gate = EntryGate()
+        if not gate.has_credential():
+            gate.enrol("owner", PASSWORD)
+
+        port, driver_port = free_ports(2)
+        gateway_log = open(work / "gateway.log", "wb")
+        driver_log = open(work / "chromedriver.log", "wb")
+        gateway = subprocess.Popen(
+            [sys.executable, str(ROOT / "apps" / "cockpit" / "gateway.py"),
+             "--demo", "--no-open", "--quiet", "--port", str(port)],
+            cwd=ROOT, env=os.environ.copy(),
+            stdout=gateway_log, stderr=subprocess.STDOUT,
+        )
+        driver_proc = subprocess.Popen(
+            ["chromedriver", f"--port={driver_port}"],
+            stdout=driver_log, stderr=subprocess.STDOUT,
+        )
+        driver = Driver(driver_port)
+        driver.get(f"http://127.0.0.1:{port}/")
+        driver.wait("!!document.querySelector('#password')")
+        driver.type("#password", PASSWORD)
+        driver.click("button[type=submit]")
+        driver.wait("!!document.querySelector('.tab')")
+
+        check(driver.js("return document.querySelector('.tab[aria-selected=\"true\"]')"
+                        "?.textContent.trim()") == "Home",
+              "Home is the default after login")
+        check(not driver.js("return !!document.querySelector('.rail')"),
+              "Home has no left rail")
+        check(driver.js("return getComputedStyle(document.querySelector"
+                        "('.workspace')).gridTemplateColumns").count("px") == 1,
+              "Home uses the full workspace width")
+        items = driver.menu(".home")
+        check("Ask Cerys" in items and "Command palette…" in items and "Lock the app" in items,
+              "Home right-click shows its actions and the app's")
+        driver.menu_close()
+        labels = driver.js("return [...document.querySelectorAll('.tab')]"
+                           ".map(b=>b.textContent.trim())")
+        check(labels == ["Home", "Brain", "Think Tank", "Model", "Planner", "Agents", "Editor", "Repl", *(row["label"] for row in addons.found())],
+              f"top tabs: {labels}")
+
+        driver.click_tab("Model")
+        driver.wait("!!document.querySelector('.model-view')")
+        model_sections = driver.js("return [...document.querySelectorAll('.model-view .sect-nav .sect-tab')]"
+                                   ".map(b=>b.textContent.trim())")
+        check(model_sections == ["Overview", "Her models", "Serving", "Requests", "Engine", "Hardware", "Logs", "Connection"],
+              f"Model sections: {model_sections}")
+        check(driver.js("return !!document.querySelector('.rail')"), "Model has its own rail")
+        check(not driver.js("return !!document.querySelector('.context')"),
+              "Model has no generic ContextRail")
+        driver.wait("!!document.querySelector('.model-state-card')", 12)
+        clicked_freeze = driver.js(
+            "const b=[...document.querySelectorAll('.model-view .head-actions button')]"
+            ".find(x=>x.textContent.trim()==='Freeze'); if(!b) return false; b.click(); return true;")
+        check(clicked_freeze, "Model shows a Freeze toggle")
+        driver.wait("(document.querySelector('.model-view .head-actions')?.innerText || '').includes('Resume')", 5)
+        check(True, "Freeze pauses snapshots and shows Resume")
+        driver.js(
+            "const b=[...document.querySelectorAll('.model-view .head-actions button')]"
+            ".find(x=>x.textContent.trim()==='Resume'); if(b) b.click(); true")
+        driver.wait("(document.querySelector('.model-view .head-actions')?.innerText || '').includes('Freeze')", 5)
+        driver.js(
+            "const b=[...document.querySelectorAll('.model-view .sect-nav .sect-tab')]"
+            ".find(x=>x.textContent.trim()==='Connection'); if(b) b.click(); true")
+        driver.wait("(document.querySelector('.model-view')?.innerText || '').toLowerCase()"
+                    ".includes('write-only')", 5)
+        check("loopback" in driver.js("return document.querySelector('.model-view').innerText"),
+              "Model Connection explains its local read-only scope")
+        driver.js(
+            "const b=[...document.querySelectorAll('.model-view .sect-nav .sect-tab')]"
+            ".find(x=>x.textContent.trim()==='Overview'); if(b) b.click(); true")
+        driver.wait("!!document.querySelector('.model-tiles')", 5)
+
+        # Planner: make an event and a note, and check what lands on disk.
+        planner_root = work / "state" / "cerys-app" / "planner"
+        driver.click_tab("Planner")
+        driver.wait("document.querySelectorAll('.cal-day').length === 42")
+        check(driver.js("return !!document.querySelector('.rail') && !document.querySelector('.context')"),
+              "Planner has its own rail and no generic ContextRail")
+        driver.js("[...document.querySelectorAll('.cal-bar button')]"
+                  ".find(b=>b.textContent.trim()==='New event').click(); true")
+        driver.wait("!!document.querySelector('.event-title')", 5)
+        driver.type(".event-title", "Smoke standup")
+        driver.js("const s=document.querySelector('select[aria-label=\"Reminder\"]'); s.value='10 minutes';"
+                  "s.dispatchEvent(new Event('change', {bubbles: true})); true")
+        if shot := os.environ.get("CERYS_APP_SMOKE_SHOT"):
+            Path(shot).with_suffix(".event.png").write_bytes(
+                base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+        driver.click(".event-dialog button[type=submit]")
+        driver.wait("!document.querySelector('.event-dialog') && [...document.querySelectorAll"
+                    "('.cal-event')].some(b=>b.textContent.includes('Smoke standup'))", 5)
+        driver.wait("(document.querySelector('.rail')?.innerText || '').includes('Smoke standup')", 5)
+        check(True, "a new event shows in the month and in the rail")
+        check(any('"remind": "10 minutes"' in p.read_text(encoding="utf-8")
+                  for p in (planner_root / "calendar").glob("*.json")), "its reminder is saved with it")
+        # Never clicked here: the switch installs a real timer.
+        check(not shutil.which("systemctl") or driver.js("return !!document.querySelector('.rail .reminders input')"),
+              "the rail has the reminder switch")
+        items = driver.menu(".cal-event")
+        check("Edit…" in items and "Delete…" in items, f"event right-click: {items}")
+        driver.menu_close()
+        driver.js("[...document.querySelectorAll('.planner-view .sect-tab')]"
+                  ".find(b=>b.textContent.trim()==='Notes').click(); true")
+        driver.wait("!!document.querySelector('.list-bar button')", 5)
+        driver.click(".list-bar button")
+        driver.wait("!!document.querySelector('.note .title')", 5)
+        driver.type(".note .title", "Smoke note")
+        driver.type(".note textarea", "**bold** <img src=x onerror=alert(1)>")
+        driver.wait("(document.querySelector('.note .status')?.innerText || '').startsWith('Saved')"
+                    " && document.querySelectorAll('.notes .row').length === 1", 5)
+        driver.js("[...document.querySelectorAll('.note-bar button')]"
+                  ".find(b=>b.textContent.trim()==='Preview').click(); true")
+        driver.wait("document.querySelector('.note .page strong')?.textContent === 'bold'", 5)
+        check(not driver.js("return !!document.querySelector('.note .page img')"),
+              "the note preview renders Markdown and escapes HTML")
+        driver.js("[...document.querySelectorAll('.note-bar button')]"
+                  ".find(b=>b.textContent.trim()==='Edit').click(); true")
+        driver.wait("!!document.querySelector('.note textarea')", 5)
+        driver.type(".note textarea", " last words")
+        driver.click_tab("Model")               # leave before the autosave timer fires
+        driver.wait("!!document.querySelector('.model-view')")
+        time.sleep(0.4)
+        saved = [p.read_text(encoding="utf-8") for p in (planner_root / "notes").glob("*.md")]
+        check(len(saved) == 1 and saved[0].endswith("last words"),
+              "leaving the tab saves the last keystrokes, once")
+        modes = {oct(p.stat().st_mode & 0o777) for p in planner_root.rglob("*") if p.is_file()}
+        check(modes == {"0o600"}, f"Planner files are owner-only: {modes}")
+
+        # Scheduled tasks (ADR-0039), on the demo's made-up brain: nothing is ever run.
+        def task(name: str) -> str:
+            return ("[...document.querySelectorAll('.tasks .task')].find(t => t.querySelector('strong').textContent === " + json.dumps(name) + ")")
+
+        def task_button(name: str, label: str) -> None:
+            driver.js(f"[...{task(name)}.querySelectorAll('button')].find(b => b.textContent.trim() === {json.dumps(label)}).click(); true")
+
+        def picture(name: str) -> None:
+            if folder := os.environ.get("CERYS_APP_SETTINGS_SHOTS"):
+                time.sleep(0.2)
+                Path(folder, f"{name}.png").write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+        driver.click_tab("Planner")
+        driver.js("[...document.querySelectorAll('.planner-view .sect-tab')].find(b=>b.textContent.trim()==='Tasks').click(); true")
+        driver.wait("document.querySelectorAll('.tasks .task').length === 2", 5)
+        check("nothing runs by itself" in driver.js("return document.querySelector('.tasks .tasks-bar').innerText"), "tasks start switched off, and it says so")
+        check(driver.js("return document.querySelector('.tasks .tasks-bar').getBoundingClientRect().height") >= 24, "the switch can be seen")
+        driver.click("#tasks-on")
+        driver.wait("document.querySelector('.tasks .tasks-bar').innerText.includes('2 on')", 5)
+        driver.wait(task("Back up my notes") + ".innerText.includes('Next: tomorrow')", 5)
+        check(True, "the master switch turns them on, and each says when it is next")
+        driver.js("[...document.querySelectorAll('.tasks .tasks-bar button')].find(b=>b.textContent.trim()==='New task').click(); true")
+        driver.wait("!!document.querySelector('.task-dialog')", 5)
+        driver.click(".task-dialog button[type=submit]")
+        driver.wait("document.querySelector('.task-dialog .review-note')?.innerText.includes('name')", 5)
+        driver.type(".task-name", "Tidy up")
+        driver.type(".task-dialog .command", "rm -f ~/tmp/old.log")
+        picture("task-dialog")
+        driver.click(".task-dialog button[type=submit]")
+        driver.wait("!document.querySelector('.task-dialog') && !!" + task("Tidy up"), 5)
+        text = driver.js(f"return {task('Tidy up')}.innerText")
+        check("Waits for your approval" in text and "delete files (rm)" in text and "Run now" not in text, f"one that deletes waits for a second yes: {text!r}")
+        picture("tasks")
+        task_button("Tidy up", "Approve and switch on")
+        driver.wait(task("Tidy up") + ".innerText.includes('Next:')", 5)
+        task_button("Tidy up", "Run now")
+        driver.wait(task("Tidy up") + ".querySelector('.runs pre')?.textContent.includes('nothing was run')", 5)
+        check(True, "approved, it can run, and its result opens")
+        task_button("Morning brief", "Pause")
+        driver.wait(task("Morning brief") + ".innerText.includes('Paused')", 5)
+        task_button("Morning brief", "Edit")
+        driver.wait("document.querySelector('.task-dialog .prompt')?.value.includes('good question')", 5)
+        driver.js("[...document.querySelectorAll('.task-dialog button')].find(b=>b.textContent.trim()==='Cancel').click(); true")
+        driver.wait("!document.querySelector('.task-dialog')", 5)
+        ident = driver.js(f"return {task('Tidy up')}.dataset.task")
+        check("Delete…" in driver.menu(f"[data-task='{ident}']"), "a task has a menu")
+        driver.js("window.confirm = () => true; true")
+        driver.menu_pick("Delete…")
+        driver.wait("document.querySelectorAll('.tasks .task').length === 2", 5)
+        check(True, "a task can be deleted")
+        driver.js("[...document.querySelectorAll('.planner-view .sect-tab')].find(b=>b.textContent.trim()==='Calendar').click(); true")
+        driver.wait("document.querySelectorAll('.cal-day').length === 42", 5)
+
+        driver.click_tab("Brain")
+        driver.wait("!!document.querySelector('.brain-canvas')")
+        check(not driver.js("return !!document.querySelector('.rail')"),
+              "Brain has no left rail")
+        check(driver.js("return getComputedStyle(document.querySelector"
+                        "('.workspace')).gridTemplateColumns").count("px") == 1,
+              "Brain uses the full workspace width")
+        driver.wait("document.querySelectorAll('.voice-pick option').length > 1", 10)
+        check("Heart (American female)" in driver.js(
+            "return document.querySelector('.voice-pick').innerText"),
+              "Brain lists her voices like the phone")
+        check(driver.js("return document.querySelector('.brain-caption').innerText")
+              == "Tap to talk with Cerys", "Brain shows the one voice button")
+        driver.click(".brain-orb")
+        driver.wait("[...document.querySelectorAll('.chip')]"
+                    ".some(c => c.textContent.includes('mic live'))", 10)
+        check(True, "voice mode shows mic live in the top bar")
+        # her keywords while you talk: the demo says a sentence about the galaxy, then one about Lisbon
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'galaxy'", 15)
+        check(True, "in voice mode her brain forms what she says (a shape word brings the shape)")
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'brain'", 15)
+        check(True, "between her sentences it comes home while you talk")
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'word'", 15)
+        check(True, "other keywords are spelled")
+        driver.wait("!!document.querySelector('.brain-pill.end')", 5)
+        driver.click(".brain-pill.end")
+        driver.wait("![...document.querySelectorAll('.chip')]"
+                    ".some(c => c.textContent.includes('mic live'))", 10)
+        check(True, "End turns voice mode (and the mic) off")
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'brain'", 8)
+        check(True, "the conversation is over: she goes home")
+
+        # her shapes: the Form panel, a word, the right-click menu, home again
+        driver.click(".form-pick")
+        driver.wait("!!document.querySelector('.forms-panel')")
+        check(driver.js("return document.querySelectorAll('.forms-panel .form-chip[data-form]').length") >= 15,
+              "the Form panel offers her shapes")
+        driver.click(".forms-panel .form-chip[data-form='galaxy']")
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'galaxy'")
+        check(True, "Brain becomes a galaxy")
+        driver.type(".forms-word input", "HI")
+        driver.click(".forms-word button[type=submit]")
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'word'")
+        check(not driver.js("return !!document.querySelector('.forms-panel')"), "she spells a word")
+        items = driver.menu(".brain-canvas")
+        check("Back to her brain" in items and any(i.startswith("Become · ") for i in items)
+              and "Open the sketchboard" in items and "Talk to Cerys (voice mode)" in items,
+              f"Brain right-click: voice, shapes, board ({items})")
+        check("Form her keywords while you talk" in items and "Talking over her interrupts her" in items,
+              f"Brain right-click: her keywords and voice interrupt switches ({items})")
+        driver.menu_pick("Back to her brain")
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'brain'")
+        check(True, "she comes home to her brain")
+        driver.wait("!document.querySelector('.ctx-menu')", 3)
+
+        # the sketchboard: write, draw, saved owner-only, Send, her answer on the board
+        driver.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'b', bubbles: true})); true")
+        driver.wait("!!document.querySelector('.board:not(.hidden) .board-canvas')", 5)
+        check(True, "B opens the sketchboard")
+        glass = driver.js("const s=getComputedStyle(document.querySelector('.board'));"
+                          "return [s.backgroundColor, s.backdropFilter || s.webkitBackdropFilter || ''];")
+        alpha = float(glass[0].rsplit(",", 1)[-1].strip(" )")) if glass[0].startswith("rgba") else 1.0
+        check(alpha < 0.8 and "blur" in glass[1], f"the board is semi-translucent glass ({glass})")
+        driver.type(".board-text", "smoke: a triangle")
+        driver.js(
+            "const c=document.querySelector('.board-canvas'); const r=c.getBoundingClientRect();"
+            "const ev=(t,x,y)=>c.dispatchEvent(new PointerEvent(t,{bubbles:true,button:0,pointerId:7,"
+            "clientX:r.left+x*r.width,clientY:r.top+y*r.height}));"
+            "ev('pointerdown',.2,.8); ev('pointermove',.5,.2); ev('pointermove',.8,.8); ev('pointermove',.2,.8);"
+            "ev('pointerup',.2,.8); return true;")
+        board_file = work / "state" / "cerys-app" / "brain-board.json"
+        deadline = time.time() + 5
+        while time.time() < deadline and not (board_file.exists() and "triangle" in board_file.read_text()):
+            time.sleep(0.2)
+        check(board_file.exists() and (board_file.stat().st_mode & 0o777) == 0o600
+              and (board_file.parent.stat().st_mode & 0o777) == 0o700,
+              "the board is saved owner-only (0600 in 0700)")
+        saved = json.loads(board_file.read_text())
+        check(saved["text"] == "smoke: a triangle" and len(saved["strokes"]) == 1
+              and len(saved["strokes"][0]["p"]) >= 4, "the board keeps the text and the drawing")
+        driver.click(".board-send")
+        driver.wait("(document.querySelector('.board-reply')?.innerText || '').includes('Nice sketch')", 10)
+        reply = driver.js("return document.querySelector('.board-reply').innerText")
+        check("chuckle" not in reply, "her answer is written on the board, without voice cues")
+        driver.click(".form-pick")
+        driver.wait("!!document.querySelector('.forms-panel .form-chip[data-form=sketch]:not(:disabled)')", 5)
+        driver.click(".forms-panel .form-chip[data-form='sketch']")
+        driver.wait("document.querySelector('.brain')?.dataset.form === 'sketch'")
+        check(True, "she takes the shape of the sketch")
+        driver.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); true")
+        driver.wait("!document.querySelector('.forms-panel')", 3)
+        driver.click(".board-head button[aria-label='Collapse the sketchboard']")
+        driver.wait("!!document.querySelector('.board.collapsed')")
+        check(not driver.js("return !!document.querySelector('.board .board-canvas')"), "the board collapses to its title")
+        driver.click(".board-head button[aria-label='Close the sketchboard']")
+        driver.wait("!document.querySelector('.board:not(.hidden)')")
+        check(True, "the board closes")
+
+        def shot(name: str) -> None:
+            if name.startswith("setup"):
+                driver.js("document.querySelector('.setup-card')?.scrollIntoView({block: 'end'}); true")
+            if folder := os.environ.get("CERYS_APP_SETTINGS_SHOTS"):
+                Path(folder, f"{name}.png").write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+
+        driver.click_tab("Think Tank")
+        driver.wait("!!document.querySelector('.tt-view')")
+        # Ask is its first page: a question, the searches that need a yes, the answer.
+        driver.wait("!!document.querySelector('.ask textarea')", 10)
+        driver.js("const t=document.querySelector('.ask textarea'); t.value='How do I come out of this with my landlord?'; t.dispatchEvent(new Event('input',{bubbles:true})); true")
+        shot("thinktank-ask")
+        driver.js("setTimeout(()=>document.querySelector('.ask .btn.primary').click(),50); true")
+        driver.wait("!!document.querySelector('.ask-search')", 10)
+        rows = driver.js("return [...document.querySelectorAll('.ask-row')].map(r=>[r.querySelector('.input').value, r.querySelector('[type=checkbox]').checked, r.innerText])")
+        check([r[1] for r in rows] == [True, False] and "personal?" in rows[1][2], "a search that looks personal is marked and not ticked")
+        check("Send this one" in driver.js("return document.querySelector('.ask-search').innerText"), "nothing is searched before the owner has seen the words")
+        shot("thinktank-search")
+        driver.js("setTimeout(()=>document.querySelector('.ask-search .btn.primary').click(),50); true")
+        driver.wait("!!document.querySelector('.ask-answer')", 15)
+        text = driver.js("return document.querySelector('.tt-view').textContent")
+        check("What it would do" in text and "Let the council debate these" in text and "how tenants document ignored repairs" in driver.js("return document.querySelector('.ask-answer').textContent"),
+              "the answer opens by itself and says which searches were sent")
+        check("Changed the game" in text or "Biggest risk" in text or "Steps" in text, "an answer shows its steps and risk")
+        shot("thinktank-answer")
+        driver.js("[...document.querySelectorAll('.tt-view .sect-tab')].find(b=>b.textContent.startsWith('Research')).click(); true")
+        driver.wait("!!document.querySelector('.tt-industry')", 10)
+        items = driver.menu(".tt-view .view-head")
+        check("Go to" in items and "Refresh" in items, "Think Tank right-click shows its actions")
+        driver.menu_close()
+        check(driver.js("return !!document.querySelector('.rail')"), "Think Tank has its own rail")
+        tt_rail = driver.js("return document.querySelector('.rail').innerText")
+        check("THINK TANK" in tt_rail and "Ideas" in tt_rail and "Council" in tt_rail and "RECENT RUNS" in tt_rail,
+              "Think Tank's rail lists its sections and recent runs")
+        check("Cerys's brain" in tt_rail, "Think Tank runs on Cerys's brain by default")
+        sections = driver.js("return [...document.querySelectorAll('.sect-nav .sect-tab')]"
+                             ".map(b=>b.firstChild.textContent.trim())")
+        check(sections == ["Ask", "Research", "Runs", "Ideas", "Signals", "Predictions", "Council", "Settings"],
+              f"Think Tank sections: {sections}")
+        driver.js("const i=document.querySelector('.tt-industry');"
+                  "const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
+                  "set.call(i,'smoke farming'); i.dispatchEvent(new Event('input',{bubbles:true}));")
+        driver.click(".tt-start .btn.primary")
+        driver.wait("!!document.querySelector('.tt-stage.active')", 10)
+        check(True, "a run shows its live steps")
+        driver.wait("[...document.querySelectorAll('.tt-live .chip')]"
+                    ".some(c => c.textContent.trim() === 'completed')", 20)
+        check(True, "the demo run finishes")
+        driver.click(".tt-live .btn")
+        driver.wait("!!document.querySelector('.tt-idea')", 10)
+        check(driver.js("return document.querySelector('.section-head h2').innerText") == "smoke farming",
+              "the finished run opens with its ideas")
+        check(driver.js("return !!document.querySelector('.tt-idea .tt-scores')"),
+              "the top idea opens with its scores")
+        check(driver.js("return document.querySelectorAll('.tt-idea a[href]').length") == 0,
+              "web addresses are never links")
+        driver.click(".tt-idea .tt-star:nth-child(4)")
+        driver.click(".tt-idea .tt-feedback .btn")
+        driver.wait("!!document.querySelector('.tt-fb-stars')", 5)
+        check(True, "feedback saves")
+        # Delete: right-click an idea → Delete idea… → confirm → it's gone
+        ideas_before = driver.js("return document.querySelectorAll('.tt-idea').length")
+        items = driver.menu(".tt-idea")
+        check("Delete idea…" in items, f"an idea can be deleted from its menu ({items})")
+        driver.js("window.__confirms=[]; window.confirm=(m)=>{window.__confirms.push(m); return true;}; true")
+        driver.menu_pick("Delete idea…")
+        driver.wait(f"document.querySelectorAll('.tt-idea').length === {ideas_before - 1}", 8)
+        check("can't be undone" in driver.js("return window.__confirms[0] || ''"),
+              "Delete asks first and says it can't be undone")
+        rail_runs = driver.js("return document.querySelectorAll('.rail .rail-case').length")
+        items = driver.menu(".rail .rail-case")
+        check("Delete run…" in items, f"a run can be deleted from the rail ({items})")
+        driver.menu_pick("Delete run…")
+        driver.wait(f"document.querySelectorAll('.rail .rail-case').length === {rail_runs - 1}", 8)
+        check(True, "deleting a run takes it out of the rail")
+        driver.js("const b=[...document.querySelectorAll('.sect-nav .sect-tab')]"
+                  ".find(x=>x.textContent.includes('Settings')); b.click();")
+        driver.wait("!!document.querySelector('.tt-seg')", 10)
+        check(driver.js("return [...document.querySelectorAll('.tt-seg .sect-tab')].map(b=>b.textContent.trim())")
+              == ["Cerys's brain", "Local Ollama", "OpenAI-compatible API"], "Settings offers her brain first")
+        check(driver.js("return document.querySelector('.tt-seg .sect-tab.active').textContent.trim()")
+              == "Cerys's brain", "and it is the one chosen")
+
+        # The Council: full page inside Think Tank, seats with shapes, convene from an idea card and a motion,
+        # gavel, the floor, resume, adjourn to a verdict, past transcript, settings.
+        driver.js("const b=[...document.querySelectorAll('.sect-nav .sect-tab')]"
+                  ".find(x=>x.textContent.includes('Runs')); b.click();")
+        driver.wait("!!document.querySelector('.tt-view .table-wrap tbody tr')", 10)
+        driver.click(".tt-view .table-wrap tbody tr")
+        driver.wait("!!document.querySelector('.tt-idea')", 10)
+        check(driver.js("return document.querySelectorAll('.tt-council-convene').length")
+              >= driver.js("return document.querySelectorAll('.tt-idea').length"),
+              "every idea card has a Convene the council button")
+        driver.click(".tt-council-convene")
+        driver.wait("!!document.querySelector('.cv-chamber')", 10)
+        check(driver.js("return document.querySelector('.sect-tab.active')?.textContent.includes('Council')"),
+              "Convene the council opens the Council page")
+        driver.wait("!!document.querySelector('.cv-line')", 10)
+        check(driver.js("return document.querySelectorAll('.cv-chamber .cv-seat .seat-shape canvas').length") == 3,
+              "the chamber seats three councillors with their shapes")
+        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
+                  ".find(x=>x.textContent.trim()==='Stop'); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.cv-chamber.ended')", 10)
+        check("No verdict" in driver.js("return document.querySelector('.cv-chamber').innerText"),
+              "Stop ends the council without a verdict")
+        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
+                  ".find(x=>x.textContent.trim()==='New council'); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.cv-convene')", 5)
+        check(driver.js("return document.querySelectorAll('.cv-convene ~ .scan-card .cv-seat').length") == 3,
+              "the Council page shows its seats before convening")
+        driver.js("const t=document.querySelector('.cv-convene textarea');"
+                  "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
+                  "set.call(t,'Build a tool library for the street');"
+                  "t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
+        driver.js("const b=[...document.querySelectorAll('.cv-convene .scan-actions .btn')]"
+                  ".find(x=>x.textContent.trim()==='Convene'); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.cv-chamber')", 10)
+        driver.wait("!!document.querySelector('.cv-line')", 10)
+        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
+                  ".find(x=>x.textContent.includes('Gavel')); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.cv-floor')", 5)
+        check("paused" in driver.js("return document.querySelector('.cv-chamber').innerText"),
+              "the gavel pauses the chamber and hands over the floor")
+        driver.js("const t=document.querySelector('.cv-floor textarea');"
+                  "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
+                  "set.call(t,'Keep it under two weeks');"
+                  "t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
+        driver.wait("document.querySelector('.cv-floor .btn.primary')?.disabled === false", 5)
+        driver.js("const b=document.querySelector('.cv-floor .btn.primary'); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.cv-line.owner')", 5)
+        check("Keep it under two weeks" in driver.js("return document.querySelector('.cv-line.owner').innerText"),
+              "the owner can speak to the council")
+        # The line can be here before the answer to the command is, and until then the buttons are off: a click would be lost.
+        driver.wait("[...document.querySelectorAll('.cv-floor .cv-controls .btn')]"
+                    ".find(x=>x.textContent.includes('Resume'))?.disabled === false", 5)
+        driver.js("const b=[...document.querySelectorAll('.cv-floor .cv-controls .btn')]"
+                  ".find(x=>x.textContent.includes('Resume')); if(b){b.click(); return true;} return false;")
+        driver.wait("!document.querySelector('.cv-floor')", 5)
+        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
+                  ".find(x=>x.textContent.includes('Adjourn')); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.cv-verdict')", 15)
+        check("Adopt with changes" in driver.js("return document.querySelector('.cv-verdict').innerText"),
+              "adjourn goes straight to the Scribe's verdict")
+        driver.wait("!!document.querySelector('.cv-chamber.ended')", 5)
+        driver.wait("document.querySelectorAll('.cv-root .table-wrap tbody tr').length >= 2", 10)
+        items = driver.menu(".cv-root .table-wrap tbody tr")
+        check("Delete council…" in items and "Download Markdown" in items,
+              f"a past council's right-click offers its actions ({items})")
+        driver.menu_close()
+        driver.click(".cv-root .table-wrap tbody tr")
+        driver.wait("!!document.querySelector('.cv-detail')", 10)
+        check(driver.js("return document.querySelectorAll('.cv-detail .cv-line').length") > 0
+              and "Download Markdown" in driver.js("return document.querySelector('.cv-detail').innerText"),
+              "a past council opens its full transcript")
+        driver.js("const b=[...document.querySelectorAll('.cv-detail .section-head .btn')]"
+                  ".find(x=>x.textContent.includes('Council')); if(b){b.click(); return true;} return false;")
+        driver.wait("!document.querySelector('.cv-detail')", 5)
+        driver.js("document.querySelector('.cv-settings summary').click(); true")
+        driver.wait("document.querySelectorAll('.cv-seat-setting').length === 4", 5)
+        driver.js("const row=document.querySelectorAll('.cv-seat-setting')[1];"
+                  "const sel=row.querySelector('select'); sel.value='api';"
+                  "sel.dispatchEvent(new Event('change',{bubbles:true})); return true;")
+        driver.wait("document.querySelectorAll('.cv-seat-setting')[1].querySelectorAll('input').length === 2", 5)
+        driver.js("const row=document.querySelectorAll('.cv-seat-setting')[1];"
+                  "const inp=[...row.querySelectorAll('input')].find(x=>x.type!=='number');"
+                  "const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
+                  "set.call(inp,'critic-model'); inp.dispatchEvent(new Event('input',{bubbles:true})); return true;")
+        driver.js("const b=[...document.querySelectorAll('.cv-settings-actions .btn')]"
+                  ".find(x=>x.textContent.includes('Save council settings')); if(b){b.click(); return true;} return false;")
+        driver.wait("(document.querySelector('.cv-settings')?.innerText || '').includes('Saved. New councils use these settings.')", 10)
+        check(True, "council settings save a model per seat")
+        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
+                  ".find(x=>x.textContent.trim()==='New council'); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.cv-convene')", 5)
+        check("api/critic-model" in driver.js("return document.querySelector('.cv-convene ~ .scan-card').innerText"),
+              "the seat roster shows the seat's own route")
+
+        driver.click_tab("Repl")
+        driver.wait("!!document.querySelector('.rail')")
+        cerys_rail = driver.js("return document.querySelector('.rail').innerText")
+        check("CONVERSATION" in cerys_rail and "SESSION" in cerys_rail,
+              "Repl rail shows session and conversation")
+
+        for row, module in extra:
+            module.drive(driver, check)
+            check(True, f"the add-on {row['label']} works in the window")
+
+        driver.click_tab("Editor")
+        driver.wait("!!document.querySelector('.editor-shell')")
+        check(True, "Editor opens the native editor")
+        check(not driver.js("return !!document.querySelector('.editor-tui-head')"),
+              "Editor has no TUI toggle")
+        driver.wait("!!document.querySelector('.editor-tree .tree-row')")
+        opened = driver.js(
+            "const b=[...document.querySelectorAll('.editor-tree .tree-row')]"
+            ".find(x=>x.querySelector('.tree-name')?.textContent.trim()==='long.txt');"
+            "if(b){b.click(); return true;} return false;")
+        check(opened, "Editor tree opens a file")
+        driver.wait("!!document.querySelector('.cm-editor')", 10)
+        items = driver.menu(".editor-tree .tree-row")
+        check("Rename…" in items and "Delete…" in items and "Copy path" in items and "Command palette…" in items,
+              "a file's right-click shows its actions, then the app's")
+        driver.menu_close()
+        items = driver.menu(".cm-content")
+        check("Find and replace" in items and "Save" in items and "Paste" in items, "the code's right-click")
+        driver.menu_close()
+        # keyboard: Shift+F10 on the focused row opens the same menu, arrows move, Esc returns focus
+        driver.js("const r=document.querySelector('.editor-tree .tree-row'); r.focus();"
+                  "r.dispatchEvent(new KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true})); true")
+        driver.wait("!!document.querySelector('.ctx-menu')", 5)
+        first = driver.js("return document.activeElement?.classList.contains('ctx-item') ? "
+                          "document.activeElement.innerText : ''")
+        driver.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})); true")
+        second = driver.js("return document.activeElement?.innerText || ''")
+        check(first and second and first != second, "Shift+F10 opens the menu and the arrows move through it")
+        driver.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); true")
+        driver.wait("!document.querySelector('.ctx-menu')", 3)
+        check(driver.js("return document.activeElement?.classList.contains('tree-row')"),
+              "Escape closes the menu and focus goes back")
+        scrolled = driver.js(
+            "const s=document.querySelector('.cm-scroller');"
+            "if(!s) return false;"
+            "const can = s.scrollHeight > s.clientHeight;"
+            "s.scrollTop = 400;"
+            "return can && s.scrollTop > 0;")
+        check(scrolled, "Editor scrolls a long file")
+        driver.click('.editor-bar .iconbtn[aria-label="Quick open"]')
+        driver.wait("!!document.querySelector('.editor-palette')")
+        driver.type('.editor-palette > input', 'main.py')
+        driver.wait("!!document.querySelector('.quick-row')")
+        driver.js("const b=[...document.querySelectorAll('.quick-row')]"
+                  ".find(x=>x.textContent.includes('src/main.py'));"
+                  "if(b){b.click(); return true;} return false;")
+        driver.wait("document.querySelector('.editor-crumbs')"
+                    "?.textContent.includes('main.py')", 10)
+        check(driver.js("return document.querySelector('.editor-crumbs')"
+                        "?.textContent.includes('src')"),
+              "Editor breadcrumbs show the path segments")
+        check(driver.js("return !!document.querySelector('.editor-minimap')"),
+              "Editor shows the document overview")
+        check(True, "Editor quick-open jumps to a file")
+
+        # Someone else (Cerys, git, another window) changes the file while it is open here.
+        source = editor / "src" / "main.py"
+        save = ("[...document.querySelectorAll('.editor-shell button')]"
+                ".find(b => b.textContent.trim().startsWith('Save'))")
+        driver.click(".cm-content")
+        driver.type(".cm-content", "# mine ")
+        source.write_text("print('theirs')\n", encoding="utf-8")
+        driver.js("window.asked = []; window.confirm = (text) => { window.asked.push(text); return false; }; true")
+        driver.wait(f"!!{save} && !{save}.disabled", 5)
+        driver.js(f"{save}.click(); true")
+        driver.wait("window.asked.length === 1", 5)
+        check("changed on disk" in driver.js("return window.asked[0]") and source.read_text() == "print('theirs')\n",
+              "Editor asks before it saves over someone else's change")
+        driver.js("window.confirm = () => true; true")
+        driver.wait(f"!{save}.disabled", 5)
+        driver.js(f"{save}.click(); true")
+        for _ in range(50):
+            if "# mine" in source.read_text():
+                break
+            time.sleep(0.1)
+        check("# mine" in source.read_text(), "and overwrites it when told to")
+
+        driver.click('.editor-bar .iconbtn[aria-label="Project search"]')
+        driver.wait("!!document.querySelector('.search-palette')")
+        driver.type('.search-palette > input', 'smoke')
+        driver.wait("!!document.querySelector('.search-palette .quick-row')", 10)
+        check(True, "Editor project search finds a literal match")
+        driver.click('.search-palette .search-close')
+        driver.wait("!document.querySelector('.search-palette')")
+
+        driver.click('.editor-root')
+        driver.wait("!!document.querySelector('.root-modal')")
+        driver.wait("document.querySelectorAll('.root-row').length > 0", 10)   # the rows load after the modal opens
+        check(True, "Editor root chooser lists confined roots")
+        driver.js("const b=[...document.querySelectorAll('.root-modal button')]"
+                  ".find(x=>x.textContent.trim()==='Cancel');"
+                  "if(b){b.click(); return true;} return false;")
+        driver.wait("!document.querySelector('.root-modal')")
+
+        driver.js("const b=[...document.querySelectorAll('.editor-bar button')]"
+                  ".find(x=>x.textContent.trim()==='Terminal');"
+                  "if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.xterm')", 10)
+        driver.wait("document.querySelector('.term-state')"
+                    "?.textContent.trim().startsWith('running')", 15)
+        check(True, "Editor integrated shell starts")
+        driver.click(".xterm-helper-textarea")
+        driver.type(".xterm-helper-textarea", "echo CERYS_APP_SHELL_OK\n")
+        # The shell startup may run a banner/animation that treats the first
+        # key as dismiss. The PTY guards that with one Ctrl-U; this marker
+        # proves the human's own command still reaches the shell intact.
+        driver.wait("(document.querySelector('.xterm-rows')?.innerText || '')"
+                    ".includes('CERYS_APP_SHELL_OK')", 15)
+        check(True, "Editor shell accepts ordered input")
+        time.sleep(10.5)  # fish warns after 10 s if DA1 went unanswered
+        check("could not read response" not in driver.js(
+            "return document.querySelector('.xterm-rows')?.innerText || ''"),
+              "Editor shell answers terminal device queries")
+        driver.js("const b=[...document.querySelectorAll('.term-head button')]"
+                  ".find(x=>x.textContent.trim()==='Hide');"
+                  "if(b){b.click(); return true;} return false;")
+        driver.wait("document.querySelector('.editor-terminal')"
+                    "?.classList.contains('hidden')")
+        driver.click_tab("Home")
+        driver.click_tab("Editor")
+        check(driver.js("return !!document.querySelector('.editor-shell')"),
+              "Editor survives a tab switch")
+
+        driver.js("const b=[...document.querySelectorAll('.editor-side-foot button')]"
+                  ".find(x=>x.textContent.trim()==='New file');"
+                  "if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.editor-new input')")
+        driver.type('.editor-new input', 'notes.txt')
+        driver.js("const b=[...document.querySelectorAll('.editor-new .btn')]"
+                  ".find(x=>x.textContent.trim()==='Create');"
+                  "if(b){b.click(); return true;} return false;")
+        driver.wait("document.querySelector('.editor-crumbs')"
+                    "?.textContent.includes('notes.txt')", 10)
+        check(True, "Editor creates a new file")
+
+        driver.click_tab("Repl")
+        driver.wait("!!document.querySelector('.attach-input')")
+        items = driver.menu(".composer textarea")
+        check("Paste" in items and ("Send" in items or "Queue message" in items) and "Mode" in items,
+              "the composer's right-click: text, message and Repl actions")
+        driver.menu_close()
+        driver.send_file(".attach-input", str(work / "attach.txt"))
+        driver.wait("!!document.querySelector('.attach-chip')")
+        check("attach.txt" in driver.js(
+            "return document.querySelector('.attach-chip')?.innerText || ''"),
+              "Repl composer accepts a local attachment")
+        driver.js("const b=[...document.querySelectorAll('.composer button')]"
+                  ".find(x=>x.textContent.trim()==='Send');"
+                  "if(b){b.click(); return true;} return false;")
+        driver.wait("(document.querySelector('.transcript')?.innerText || '')"
+                    ".includes('Attached file: attach.txt')", 15)
+        driver.wait("!!document.querySelector('.activity')", 15)
+        activity_summary = driver.js(
+            "return document.querySelector('.activity > summary')?.innerText || ''")
+        check("edits 1" in activity_summary and "reads 1" in activity_summary,
+              f"Repl collapses tool activity into counts: {activity_summary!r}")
+        driver.js("const d=document.querySelector('.activity'); if(d){d.open=true;} return true;")
+        check(driver.js("return document.querySelectorAll('.activity .activity-tool').length") == 2,
+              "Repl activity expands to show every tool call")
+        heights = driver.js(
+            "const t=document.querySelector('.transcript'); const a=document.querySelector('.activity');"
+            "const wasOpen=a.open; a.open=false;"
+            "const before=a.getBoundingClientRect().height; const added=[];"
+            "for(let i=0;i<45;i++){const d=document.createElement('div'); d.className='msg';"
+            "d.textContent='grow '+i; t.appendChild(d); added.push(d);}"
+            "const after=a.getBoundingClientRect().height; added.forEach(d=>d.remove());"
+            "a.open=wasOpen; return [before, after];")
+        check(heights[0] > 24 and heights[1] >= heights[0] - 1,
+              f"activity bars keep their height as the chat grows ({heights})")
+        check("old line" in driver.js(
+            "return document.querySelector('.activity .diff-inline')?.innerText || ''")
+              and "Revert" in driver.js(
+            "return document.querySelector('.activity .diff-inline')?.innerText || ''"),
+              "the expanded activity shows the diff and Revert")
+        staged = list((work / "state" / "cerys-app" / "attachments")
+                      .rglob("*attach.txt"))
+        check(len(staged) == 1, "Attachment is staged below the state root")
+        check((staged[0].stat().st_mode & 0o777) == 0o600,
+              "Staged attachment is owner-only")
+        check(staged[0].read_text(encoding="utf-8") == "attached smoke text\n",
+              "Staged attachment preserves the bytes")
+        # /btw: a separate side panel with read-only context and its own footer hints.
+        driver.js("const t=document.querySelector('.composer textarea');"
+                  "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
+                  "set.call(t,'/btw what changed?'); t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
+        driver.js("const b=[...document.querySelectorAll('.composer button')]"
+                  ".find(x=>x.textContent.trim()==='Send'); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.btw-panel')", 10)
+        driver.wait("(document.querySelector('.btw-panel')?.innerText || '')"
+                    ".includes('Side answer about: what changed?')", 10)
+        check("Esc to exit and c to copy" in driver.js(
+            "return document.querySelector('.btw-panel')?.innerText || ''"),
+              "the /btw side panel shows its Esc/copy footer")
+        check("Side answer about: what changed?" not in driver.js(
+            "return document.querySelector('.transcript')?.innerText || ''"),
+              "/btw answers stay out of the main transcript")
+        driver.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); true")
+        driver.wait("!document.querySelector('.btw-panel')", 5)
+        check(True, "Esc closes the /btw side panel")
+
+        # Her words: Markdown, code in colours, folding, copying, and a file she made.
+        driver.js("window.copied=[]; Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{copied.push(t);}}});"
+                  "const t=document.querySelector('.composer textarea');"
+                  "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
+                  "set.call(t,'demo words'); t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
+        driver.js("const b=[...document.querySelectorAll('.composer button')]"
+                  ".find(x=>x.textContent.trim()==='Send'); if(b){b.click(); return true;} return false;")
+        driver.wait("!!document.querySelector('.made-file')", 10)
+        body = "[...document.querySelectorAll('.msg.assistant .body')].find(b=>b.querySelector('.md-code-block'))"
+        driver.wait(f"{body}.querySelector('.md-code-block .hljs-keyword')?.textContent === 'def'", 10)
+        check(driver.js(f"const b={body}; return [b.querySelector('p > code').textContent, b.querySelector('strong').textContent, "
+                        "b.querySelector('ol ul code').textContent, b.querySelector('.md-cue').textContent];") == ["speed", "settings", "a[i]", "chuckles"],
+              "her Markdown is drawn: highlight, bold, a list in a list, a cue")
+        check(driver.js(f"return !window.bad && !{body}.querySelector('img') && {body}.innerText.includes('<img src=x')"), "her words never become HTML")
+        driver.js(f"{body}.querySelector('.md-code-copy').click(); return true;")
+        driver.wait("copied.length === 1", 5)
+        check(driver.js("return copied[0]") == "def f(a):\n    return a[0]  # <b>", "Copy on a block takes exactly the code")
+        if folder := os.environ.get("COCKPIT_SHOTS"):
+            driver.js(f"{body}.scrollIntoView({{block:'start'}}); return true;")
+            for theme in ("widow", "moonsilk", "graphite", "parchment"):
+                was = driver.js(f"const d=document.documentElement, w=d.dataset.theme || ''; d.dataset.theme='{theme}'; return w;")
+                Path(folder, f"repl-words-{theme}.png").write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+                driver.js(f"document.documentElement.dataset.theme='{was}'; return true;")
+        fold = driver.js(f"const x={body}.querySelector('.md-code-more'), p=x.closest('.md-code-block').querySelector('pre'); const h=p.clientHeight, t=x.textContent;"
+                         "x.click(); return [t, x.textContent, p.clientHeight > h * 1.5, p.scrollHeight <= p.clientHeight + 1];")
+        check(fold == ["Show all 40 lines", "Show less", True, True], f"a long block folds and opens ({fold})")
+        check("books & more.csv" in driver.js("return document.querySelector('.made-file').innerText") and "1.2 kB" in driver.js("return document.querySelector('.made-file').innerText"),
+              "a file she made is a card")
+        check("Open its folder" in driver.menu(".made-file") and "Copy path" in driver.menu(".made-file"), "its right-click")
+        driver.js("[...document.querySelectorAll('.made-file button')].find(b=>b.textContent==='Save').click(); return true;")
+        driver.wait("document.body.innerText.includes('Saved as /tmp/downloads/books & more.csv')", 5)
+        check(True, "Save says where it went")
+        # What she looked at (ADR-0044), and the menu for what they type.
+        typed = ("const t=document.querySelector('.composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,%s);"
+                 "t.focus(); t.setSelectionRange(t.value.length,t.value.length); t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
+        press = "document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'%s',bubbles:true,cancelable:true})); return true;"
+        driver.js(typed % "'demo pictures'")
+        driver.js("[...document.querySelectorAll('.composer button')].find(x=>x.textContent.trim()==='Send').click(); return true;")
+        driver.wait("[...document.querySelectorAll('.shot img')].filter(i=>i.naturalWidth).length === 2", 10)
+        check(driver.js("return document.querySelectorAll('.shots').length") == 1 and driver.js("return document.querySelector('.shots').innerText.includes('<b>(phone)</b>')"), "what she looked at is one row of pictures")
+        if folder := os.environ.get("COCKPIT_SHOTS"):
+            Path(folder, "repl-pictures.png").write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+        driver.js("document.querySelectorAll('.shot')[1].click(); return true;")
+        driver.wait("document.querySelector('.shot-whole img')?.naturalWidth === 390", 5)
+        driver.js("document.querySelector('.lightbox').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); return true;")
+        driver.wait("!document.querySelector('.shot-whole')", 5)
+        check(True, "a click shows one whole, Esc closes it")
+        driver.js(typed % "'/com'")
+        driver.wait("document.querySelectorAll('.offer button').length === 2", 5)
+        if folder := os.environ.get("COCKPIT_SHOTS"):
+            Path(folder, "repl-menu.png").write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+        driver.js(press % "ArrowDown")
+        driver.js(press % "Tab")
+        driver.wait("document.querySelector('.composer textarea').value === '/compact '", 5)
+        driver.js(typed % "'read @app'")
+        driver.wait("document.querySelector('.offer .offer-label')?.textContent === 'src/app.py'", 5)
+        driver.js(press % "Enter")
+        driver.wait("document.querySelector('.composer textarea').value === 'read @src/app.py ' && !document.querySelector('.offer')", 5)
+        check(True, "/ and @ offer what there is; the keys choose")
+        driver.js(typed % "''")
+        driver.js("document.querySelector('.composer textarea').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true})); return true;")
+        driver.wait("document.querySelector('.composer textarea').value === '[picture 1] '", 5)
+        check(True, "a pasted picture goes with the message")
+        driver.js(typed % "''")
+        items = driver.menu(".transcript .msg")
+        check("Copy message" in items and "Quote in a reply" in items, "a message's right-click")
+        driver.menu_pick("Quote in a reply")
+        driver.wait("(document.querySelector('.composer textarea')?.value || '').startsWith('> ')", 5)
+        check(True, "Quote in a reply puts the message in the composer")
+
+        driver.click_tab("Home")
+        for _ in range(3):
+            driver.js("document.querySelector('button[aria-label=\"Switch theme\"]')"
+                      ".click(); true")
+            time.sleep(0.2)
+        check(driver.js("return document.documentElement.dataset.theme") == "widow",
+              "theme cycle reaches Widow")
+        external = driver.js(
+            "return performance.getEntriesByType('resource').map(e=>e.name)"
+            ".filter(n=>!n.startsWith(location.origin) && !n.startsWith('data:'));")
+        check(external == [], f"no external resources: {external}")
+
+        # Approval keys answer only a request that can be read (its card is on the Repl tab).
+        press = ("(document.activeElement && document.activeElement !== document.body && document.activeElement.blur(),"
+                 " document.body.dispatchEvent(new KeyboardEvent('keydown', {key: %r, bubbles: true, cancelable: true})), true)")
+        ask = ("fetch('/api/command', {method: 'POST', headers: {'Content-Type': 'application/json'},"
+               " body: JSON.stringify({type: 'input', text: 'demo approval'})}); return true")
+        waiting = "(document.querySelector('.topmeta')?.innerText || '').includes('waiting')"
+        driver.click_tab("Planner")
+        driver.js(ask)
+        driver.wait(waiting, 5)
+        for key in ("Enter", "y", "n", "Escape"):
+            driver.js("return " + press % key)
+        time.sleep(0.4)
+        check(driver.js(f"return {waiting}"), "keys on another tab never answer an approval")
+        driver.click_tab("Repl")
+        driver.wait("!!document.querySelector('[data-approval]')", 5)
+        driver.js("const t=document.querySelector('.tab[aria-selected=\"true\"]'); t.focus();"
+                  "t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); return true")
+        driver.js("document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'y', ctrlKey: true, bubbles: true})); return true")
+        time.sleep(0.3)
+        check(driver.js("return !!document.querySelector('[data-approval]')"),
+              "Enter on a focused button and Ctrl+Y don't approve")
+        driver.call("POST", "/window/rect", {"width": 900, "height": 800})
+        driver.wait("document.querySelector('[data-approval]').getBoundingClientRect().width > 100", 5)
+        check(True, "a waiting request shows in a narrow window too")
+        driver.js("return " + press % "y")
+        driver.wait("(document.querySelector('.transcript')?.innerText || '').includes('Demo answer: approved')", 5)
+        check(not driver.js(f"return {waiting}"), "Y approves the request that is on screen")
+        driver.js(ask)
+        driver.wait("!!document.querySelector('[data-approval]')", 5)
+        driver.js("return " + press % "n")
+        driver.wait("(document.querySelector('.transcript')?.innerText || '').includes('Demo answer: denied')", 5)
+        check(True, "N denies it")
+        driver.call("POST", "/window/rect", {"width": 1440, "height": 900})
+
+        # Lock and unlock: the Repl transcript stays in the window and we come back to the Repl tab.
+        driver.click_tab("Repl")
+        driver.wait("!!document.querySelector('.transcript')")
+        driver.js("document.querySelector('button[aria-label=\"Lock session\"]').click(); true")
+        driver.wait("!!document.querySelector('#password')")
+        driver.type("#password", PASSWORD)
+        driver.click("button[type=submit]")
+        driver.wait("!!document.querySelector('.tab')")
+        check(driver.js("return document.querySelector('.tab[aria-selected=\"true\"]')"
+                        "?.textContent.trim()") == "Repl",
+              "re-login returns to the tab that was open")
+        check("Attached file: attach.txt" in driver.js(
+            "return document.querySelector('.transcript')?.innerText || ''"),
+              "the Repl chat survives lock and re-login")
+        check(not driver.js("return !!document.querySelector('.unlock-data')"),
+              "without a state key nothing asks for a second password")
+
+        # Agent View (ADR-0036): who is at work, live; a project can be hidden; it can be switched off.
+        driver.click_tab("Agents")
+        driver.wait("document.querySelectorAll('.agents-view .agent').length === 4", 6)
+        def agents_text(where: str = ".agents-view") -> str:
+            return driver.js(f"return document.querySelector('{where}').innerText")
+        check("1 needs you, 2 working" in agents_text(".agents-view .view-head"), "Agent View counts who needs you")
+        first = agents_text(".agents-view .agent")
+        check("OpenCode" in first and "laptop" in first and "Waiting for you" in first, f"the one that needs you is first: {first!r}")
+        before = agents_text("[data-agent=claude] .does")
+        driver.wait(f"document.querySelector('[data-agent=claude] .does').innerText !== {json.dumps(before)}", 5)
+        check(True, "it changes by itself")
+        if folder := os.environ.get("CERYS_APP_SETTINGS_SHOTS"):
+            Path(folder, "agents.png").write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+        check("Never show garden" in driver.menu("[data-agent=claude]"), "an agent has a menu")
+        driver.menu_pick("Never show garden")
+        driver.wait("!document.querySelector('[data-agent=claude]') && document.querySelector('.shown').innerText.includes('garden is hidden')", 5)
+        driver.js("[...document.querySelectorAll('.devices button')].find(b => b.innerText === 'laptop').click(); true")
+        driver.wait("document.querySelectorAll('.agents-view .agent').length === 1", 3)
+        driver.click("#ag-on")
+        driver.wait("document.querySelector('.agents-view .view-head').innerText.includes('Agent View is off')", 5)
+        check(not driver.js("return !!document.querySelector('.agents-view .agent')"), "off shows nobody")
+        driver.click("#ag-on")
+
+        # Settings (ADR-0034): the gear, every section, a change that is really saved, and a refused password.
+        def settings_text() -> str:
+            return driver.js("return document.querySelector('.settings-view')?.innerText || ''")
+
+        def settings_section(label: str) -> None:
+            driver.js(f"[...document.querySelectorAll('.rail .rail-item')].find(b=>b.innerText.includes({json.dumps(label)}))"
+                      ".click(); true")
+            driver.wait(f"document.querySelector('.settings-view h1')?.innerText === {json.dumps(label)}", 5)
+
+        def set_value(css: str, value: str, event: str = "input") -> None:
+            driver.js(f"const e=document.querySelector({json.dumps(css)}); e.value={json.dumps(value)};"
+                      f"e.dispatchEvent(new Event({json.dumps(event)}, {{bubbles:true}})); true")
+
+        saved_settings = work / "state" / "cerys-app" / "settings.json"
+        driver.click("button[aria-label=\"Settings\"]")
+        driver.wait("!!document.querySelector('.settings-view .scan-card')", 5)
+        check(driver.js("return document.querySelector('button[aria-label=\"Settings\"]').ariaPressed") == "true",
+              "the gear opens Settings")
+        check(not driver.js("return !!document.querySelector('.context')"), "Settings has its own rail and no context rail")
+        set_value("#set-start", "planner", "change")
+        driver.js("[...document.querySelectorAll('.settings-view .seg button')].find(b=>b.innerText==='Graphite').click(); true")
+        driver.wait("document.documentElement.dataset.theme === 'graphite'", 5)
+        time.sleep(0.3)
+        stored = json.loads(saved_settings.read_text(encoding="utf-8"))
+        check((stored["theme"], stored["start_tab"]) == ("graphite", "planner"), "theme and start tab are saved")
+        check(oct(saved_settings.stat().st_mode & 0o777) == "0o600", "the settings file is owner-only")
+        shot("general")
+        for label, needle in (("Cerys", "Thinking"), ("Notifications", "Event reminders"),
+                              ("Privacy and security", "Network log"), ("Keys", "Think Tank settings"),
+                              ("Shortcuts", "Command palette"), ("About", "Network log")):
+            settings_section(label)
+            time.sleep(0.4)
+            check(needle in settings_text(), f"Settings · {label}")
+            shot(label.lower().replace(" ", "-"))
+        # Her Telegram (ADR-0040), on the demo's made-up one: nobody is asked anything.
+        settings_section("Skills")
+        driver.wait("document.querySelectorAll('.skill-row').length === 2", 5)
+        driver.js("[...document.querySelectorAll('.scan-card button')].find(b=>b.textContent.trim()==='New skill').click(); true")
+        driver.wait("!!document.querySelector('#skill-name')", 5)
+        driver.js("for (const [id, v] of [['name','Release Notes'],['when','Write release notes.'],['text','1. Read the log.']]) { const e=document.querySelector('#skill-'+id); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); } true")
+        driver.js("setTimeout(()=>document.querySelector('.skill-form button[type=submit]').click(),50); true")
+        driver.wait("[...document.querySelectorAll('.skill-row')].some(r=>r.innerText.includes('/release-notes') && r.innerText.includes('yours'))", 5)
+        shot("skills")
+        driver.js("document.querySelector('.skill-row input').click(); true")
+        driver.wait("!!document.querySelector('.skill-row.off')", 5)
+        check(True, "a skill is written, kept and switched off")
+
+        settings_section("Telegram")
+        driver.wait("!!document.querySelector('.telegram input[type=password]')", 5)
+        check("Not set up" in settings_text(), "Telegram starts out not set up")
+        driver.js("const i=document.querySelector('.telegram input[type=password]'); i.value='123456789:demo'; i.dispatchEvent(new Event('input',{bubbles:true})); true")
+        driver.js("setTimeout(()=>document.querySelector('.telegram form button').click(),50); true")
+        driver.wait("document.querySelector('.telegram').innerText.includes('@demo_bot is ready')", 5)
+        check("123456789" not in driver.js("return document.documentElement.outerHTML"), "the bot's token isn't kept on the page")
+        driver.js("[...document.querySelectorAll('.telegram button')].find(b=>b.textContent.trim()==='Pair my account').click(); true")
+        driver.wait("document.querySelector('.telegram input.mono')?.value.startsWith('https://t.me/')", 5)
+        shot("telegram-pair")
+        driver.wait("document.querySelector('.telegram').innerText.includes('for your account only')", 8)
+        check(True, "the page follows when the account is paired")
+        shot("telegram")
+        # Model slots (demo models): an inactive slot changes at once, the active one asks, a failure goes back.
+        settings_section("Models")
+        slot = "[data-slot=\"{}\"]".format
+        driver.wait("document.querySelectorAll('.settings-view [data-slot]').length === 3", 5)
+        check(driver.js("return document.querySelectorAll('.settings-view .slot.active').length") == 1, "exactly one slot is active")
+        options = driver.js(f"return [...document.querySelectorAll('{slot(1)} option')].map(o=>[o.textContent,o.disabled])")
+        check(["Demo Coder · 55 GB · already Model 3", True] in options and not any("Gone" in o[0] for o in options),
+              f"only models that can run are offered, and one model fits in one slot: {options}")
+        others = driver.js("return [...document.querySelectorAll('.others [data-model]')].map(r=>r.querySelector('.title').textContent"
+                           " + ': ' + r.querySelector('.chip').textContent)")
+        check(others == ["Demo Gone: Files missing", "Demo New: Needs setup", "Demo Other Kind: Needs llama.cpp"],
+              f"the others say in plain words what they need: {others}")
+        set_value(f"{slot(1)} select", "demo-spare", "change")
+        driver.wait(f"(document.querySelector('{slot(1)}')?.innerText || '').includes('demo-spare')", 5)
+        check(driver.js(f"return document.querySelector('{slot(2)}').classList.contains('active')"), "she still runs Model 2")
+        shot("models")
+        driver.js("window.confirm = (text) => { window.asked = text; return false; }; true")
+        set_value(f"{slot(2)} select", "demo-small", "change")
+        time.sleep(0.4)
+        check("Switch Cerys to Demo Small?" in driver.js("return window.asked"), "changing the active slot asks first")
+        check(driver.js(f"return document.querySelector('{slot(2)} select').value") == "demo-large", "saying no changes nothing")
+        driver.js("window.confirm = () => true; true")
+        set_value(f"{slot(3)} select", "demo-broken", "change")
+        driver.wait(f"(document.querySelector('{slot(3)}')?.innerText || '').includes('demo-broken')", 5)
+
+        # Setting up a new model: a plan first, then a question before any download, then ready.
+        def press(label: str, within: str = ".setup-card") -> None:
+            driver.wait(f"[...document.querySelectorAll('{within} button')].some(b=>b.innerText.startsWith({json.dumps(label)}) && !b.disabled)", 5)
+            driver.js(f"[...document.querySelectorAll('{within} button')].find(b=>b.innerText.startsWith({json.dumps(label)})).click(); true")
+
+        def card_says(text: str) -> None:
+            driver.wait(f"(document.querySelector('.setup-card')?.innerText || '').includes({json.dumps(text)})", 6)
+
+        press("Set up", "[data-model=\"file-new\"]")
+        card_says("Demo 35B Q4")
+        shot("setup-plan")
+        press("Set up")
+        card_says("step 1: checking the files")
+        press("Cancel")
+        card_says("cancelled")
+        press("Close")
+        press("Set up", "[data-model=\"file-new\"]")
+        press("Set up")
+        card_says("nothing was downloaded")
+        check("draft.gguf" in driver.js("return document.querySelector('.setup-card').innerText"), "a download is named before it is made")
+        shot("setup-download")
+        press("Download 2 GB and set up")
+        card_says("is ready")
+        check(driver.js(f"return [...document.querySelectorAll('{slot(1)} option')].some(o=>o.value === 'demo-new' && !o.disabled)"),
+              "a model that was set up can go in a slot")
+        press("Close")
+
+        # An API model: added after a test, asked about each time, and the top bar says so.
+        press("Add a model", ".api-models")
+        set_value("#api-address", "https://api.example.com/v1")
+        set_value("#api-key", "wrong-key")
+        press("Find models", ".api-models")
+        driver.wait("(document.querySelector('.api-models .notice.error')?.innerText || '').includes('refused the key')", 5)
+        set_value("#api-key", "demo-key")
+        press("Find models", ".api-models")
+        driver.wait("document.querySelector('#api-model')?.tagName === 'SELECT'", 5)
+        driver.js("document.querySelector('.api-models').scrollIntoView(); true")
+        set_value("#api-title", "Far Model")
+        shot("api-form")
+        press("Test and add", ".api-models")
+        driver.wait("!!document.querySelector('[data-api=\"api-demo\"]')", 5)
+        check(driver.js("return !document.querySelector('#api-key') && !document.body.innerHTML.includes('demo-key')"),
+              "an API model is added, and its key is nowhere on the page")
+        set_value(f"{slot(3)} select", "api-demo", "change")
+        driver.wait(f"(document.querySelector('{slot(3)}')?.innerText || '').includes('it runs at api.example.com')", 5)
+        driver.js("window.asked = []; window.confirm = (text) => { window.asked.push(text); return false; }; true")
+        press("Make active", slot(3))
+        time.sleep(0.4)
+        check("not on this computer" in driver.js("return window.asked[0]") and
+              driver.js(f"return document.querySelector('{slot(2)}').classList.contains('active')"), "making it active asks, and no means no")
+        driver.js("window.confirm = () => true; true")
+        press("Make active", slot(3))
+        driver.wait("(document.querySelector('.topmeta')?.innerText || '').includes('leaves this computer · Far Model')", 6)
+        driver.js("document.querySelector('.settings-body').scrollIntoView(); true")
+        shot("api-active")
+        press("Make active", slot(2))
+        driver.wait("[...document.querySelectorAll('.topmeta .chip')].some(c=>c.innerText.trim() === 'local')", 6)
+        check(True, "the top bar says when her model leaves this computer, and when it doesn't")
+        set_value(f"{slot(3)} select", "demo-broken", "change")
+        driver.wait(f"(document.querySelector('{slot(3)}')?.innerText || '').includes('demo-broken')", 5)
+
+        driver.click_tab("Model")
+        driver.wait("document.querySelector('#model-switch')?.value === '2'", 6)
+        names = driver.js("return [...document.querySelectorAll('#model-switch option')].map(o=>o.textContent)")
+        check(names == ["Model 1 · Demo Spare", "Model 2 · Demo Large", "Model 3 · Demo Broken"], f"the Model tab lists the slots: {names}")
+        set_value("#model-switch", "1", "change")
+        driver.wait("document.querySelector('#model-switch').disabled", 3)
+        check(True, "the box is locked while she switches")
+        driver.wait("!document.querySelector('#model-switch').disabled && document.querySelector('#model-switch').value === '1'", 6)
+        shot("model-tab")
+        set_value("#model-switch", "3", "change")
+        driver.wait("(document.querySelector('.model-view .notice.error')?.innerText || '').includes('she is back on')", 6)
+        check(driver.js("return document.querySelector('#model-switch').value") == "1", "a failed switch shows the model she really runs")
+        # Her models: test, library, settings per model, load and unload, why she is slow, and the speed history.
+        def card(where: str) -> str:
+            return driver.js(f"return document.querySelector('{where}')?.innerText || ''")
+        press("Her models", ".model-view .sect-nav")
+        driver.wait("!!document.querySelector('.library [data-model]')", 8)
+        check("Nothing is tested yet" in card(".tests") and "1 in no slot" in card(".library"), "the library counts what is in no slot")
+        driver.js("window.confirm = () => true; true")
+        press("Compare all slots", ".tests")
+        driver.wait("[...document.querySelectorAll('.tests button')].some(b=>b.textContent.includes('Stop the test'))", 4)
+        driver.wait("document.querySelectorAll('.tests [data-score]').length === 2", 8)
+        first = card(".tests [data-score]")
+        check(first.startswith("1. Demo Large") and "4 of 4" in first, f"the best model comes first: {first!r}")
+        press("What went wrong", ".tests")
+        check("Open the calculator" in card(".tests .misses"), "a missed request can be looked at")
+        cut = driver.js("return [...document.querySelectorAll('.model-view .table-wrap, .agents-view .agent')]"
+                        ".filter(e => e.scrollHeight > e.clientHeight + 2).map(e => e.className)")
+        check(cut == [], f"no table is cut off: {cut}")
+        shot("her-models")
+        set_value("[data-model=\"demo-coder\"] select", "low", "change")
+        driver.wait("document.querySelector('[data-model=\"demo-coder\"] select').value === 'low'", 5)
+        set_value("[data-model=\"demo-coder\"] td:last-child select", "65536", "change")
+        driver.wait("document.querySelector('[data-model=\"demo-coder\"] td:last-child select').value === '65536'", 5)
+        check(True, "each model has its own thinking level and context")
+        check("unloads by itself in 20 min" in card(".memory"), "the countdown to the unload shows")
+        press("Unload now", ".memory")
+        driver.wait("document.querySelector('.memory').innerText.includes('Not in memory')", 6)
+        press("Load now", ".memory")
+        driver.wait("document.querySelector('.memory').innerText.includes('In memory')", 6)
+        check(True, "her model can be unloaded and loaded")
+        press("Why is she slow?", ".memory")
+        driver.wait("!!document.querySelector('.memory .why strong')", 5)
+        check("Off." in card(".history"), "the speed history is off by default")
+        driver.click(".history input")
+        driver.wait("document.querySelectorAll('.history .day').length === 1", 5)
+        check("80 tok/s" in card(".history"), "and shows speeds per day once it is on")
+        shot("speed-history")
+        driver.click("button[aria-label=\"Settings\"]")
+        driver.wait(f"document.querySelector('{slot(1)}')?.classList.contains('active')", 6)
+        check(True, "Settings and the Model tab agree")
+
+        settings_section("Privacy and security")
+        set_value("#set-autolock", "5", "change")
+        time.sleep(0.4)
+        check(json.loads(saved_settings.read_text(encoding="utf-8"))["autolock_min"] == 5, "auto-lock is saved")
+        for field, value in (("old", "not the password"), ("new", PASSWORD + "-2"), ("again", PASSWORD + "-2")):
+            set_value(f"#set-{field}", value)
+        driver.js("document.querySelector('.settings-view form button[type=submit]').click(); true")
+        driver.wait("(document.querySelector('.settings-view .notice.error')?.innerText || '').includes('current password is wrong')", 8)
+        check(driver.js("return ['old','new','again'].map(f=>document.querySelector('#set-'+f).value).join('')") == "",
+              "a refused password change says why and empties the fields")
+        time.sleep(1.1)                          # the login's backoff
+        driver.js("window.dispatchEvent(new KeyboardEvent('keydown', {key: ',', ctrlKey: true})); true")
+        driver.wait("!document.querySelector('.settings-view') && !!document.querySelector('.model-view')", 5)
+        check(True, "Ctrl+, goes back to where you were")
+
+        # Auto-lock follows the owner, not the requests an open tab makes by itself.
+        driver.click_tab("Home")
+        driver.js("const real = Date.now; Date.now = () => real() + 6 * 60_000;"
+                  "window.dispatchEvent(new Event('pointerdown')); Date.now = real; true")
+        driver.wait("!!document.querySelector('#password')", 8)
+        check(True, "a window left alone past its time locks, also with Home open")
+        driver.type("#password", PASSWORD)
+        driver.click("button[type=submit]")
+        driver.wait("!!document.querySelector('.tab')")
+
+        # Encrypted state with its own password (ADR-0030): login works, then the cockpit asks for the data password.
+        from shared import state_crypto
+        state_crypto.init_state_key(PASSWORD + "-data")
+        driver.js("document.querySelector('button[aria-label=\"Lock session\"]').click(); true")
+        driver.wait("!!document.querySelector('#password')")
+        driver.type("#password", PASSWORD)
+        driver.click("button[type=submit]")
+        driver.wait("!!document.querySelector('.unlock-data')")
+        driver.click_tab("Planner")
+        driver.wait("(document.querySelector('.planner-view')?.innerText || '').includes('encrypted and locked')", 5)
+        check(True, "a locked Planner says so instead of looking empty")
+        if shot := os.environ.get("CERYS_APP_SMOKE_SHOT"):
+            Path(shot).write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+        driver.type("#state-password", "not the password")
+        driver.click(".unlock-data button")
+        driver.wait("(document.querySelector('.unlock-data .error')?.innerText || '').includes('wrong password')", 5)
+        check(driver.js("return document.querySelector('#state-password').value") == "",
+              "a wrong data password is refused and cleared")
+        time.sleep(1.1)                          # the login's backoff after one wrong password
+        driver.type("#state-password", PASSWORD + "-data")
+        driver.click(".unlock-data button")
+        driver.wait("!document.querySelector('.unlock-data')", 5)
+        driver.wait("[...document.querySelectorAll('.planner-view .row, .cal-event')].length > 0", 5)
+        driver.wait("(document.querySelector('.rail')?.innerText || '').includes('Local files · encrypted')", 5)
+        check(True, "the data password opens the Planner without a terminal")
+
+        print("cockpit-ui-smoke: OK")
+        return 0
+    except AssertionError as exc:
+        print(f"cockpit-ui-smoke: FAIL: {exc}", file=sys.stderr)
+        diagnose(work)
+        return 1
+    except Exception as exc:                       # noqa: BLE001 - diagnostic
+        print(f"cockpit-ui-smoke: ERROR: {type(exc).__name__}: {exc}",
+              file=sys.stderr)
+        diagnose(work)
+        return 1
+    finally:
+        if driver is not None:
+            driver.close()
+        for proc in (driver_proc, gateway):
+            if proc is not None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+        for handle in (driver_log, gateway_log):
+            if handle is not None:
+                try:
+                    handle.close()
+                except Exception:
+                    pass
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,14 @@
+# MCP servers Cerys can use (server/mcp.py). They are connected when she starts; each tool becomes mcp__<server>__<tool>.
+#
+# Permission per server: "trust" (the default; follows [permissions] mode), "allow" (never asks), "confirm" (always asks),
+# "deny" (not offered). deny_tools = [...] hides single tools, confirm_tools = [...] always asks for these.
+#
+# A program on this computer:
+# [servers.filesystem]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/projects"]
+# permission = "confirm"
+#
+# A server somewhere else (what she sends it leaves this computer):
+# [servers.example]
+# url = "https://mcp.example.com/mcp"
+# permission = "confirm"

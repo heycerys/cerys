@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cerys cockpit — scaffold</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="login" id="login" hidden>
+    <form class="login-card" id="login-form">
+      <div class="mark" aria-hidden="true">M</div>
+      <h1>Cerys cockpit</h1>
+      <p class="muted">Unlock the local session. The gate is a session lock, not encryption.</p>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required autofocus>
+      <button class="primary" type="submit">Unlock</button>
+      <p class="error" id="login-error" hidden></p>
+      <p class="fine" id="login-hint"></p>
+    </form>
+  </div>
+
+  <div class="app" id="app" hidden>
+    <header class="topbar">
+      <div class="brand"><span class="led"></span>Cerys cockpit <span class="badge">scaffold</span></div>
+      <div class="status" id="status">connecting…</div>
+      <div class="actions">
+        <button id="mode" type="button">chat</button>
+        <button id="lock" type="button">Lock</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="chat">
+        <div class="transcript" id="transcript" aria-live="polite"></div>
+        <form class="composer" id="composer">
+          <input id="message" placeholder="Message Cerys…  (/help for commands)"
+                 autocomplete="off" aria-label="Message Cerys">
+          <button class="primary" type="submit">Send</button>
+        </form>
+      </section>
+
+      <aside class="side">
+        <h2>Session</h2>
+        <dl id="session"></dl>
+        <h2>Approvals</h2>
+        <div class="stack" id="approvals"></div>
+        <p class="fine">Approvals are signed locally, one use, and audited. The webview never signs directly.</p>
+      </aside>
+    </main>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

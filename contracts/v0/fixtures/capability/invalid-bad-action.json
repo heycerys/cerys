@@ -1,0 +1,9 @@
+{
+  "id": "cap_6TM0DYNHB6HM3H9AARDV72W64T",
+  "subject": "cerys",
+  "action": "filesystem.write",
+  "resource": "$WORKSPACE",
+  "issued_by": "human:owner",
+  "issued_at": "2026-11-30T12:00:00Z",
+  "signature": "ed25519:YmFkLWFjdGlvbg=="
+}

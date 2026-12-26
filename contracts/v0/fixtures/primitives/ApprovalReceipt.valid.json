@@ -1,0 +1,13 @@
+{
+  "id": "5X4HESX40N33H584HXDPC2EQF1",
+  "task": "M7TRNVN4TE2CJR3GMXQEJGVXJV",
+  "action": "fs.write",
+  "resource": "$WORKSPACE/reports/example.md",
+  "capability": "cap_YJDJ53S61DNB1KE3VP1GE962DB",
+  "requested_by": "cerys",
+  "approved_by": "human:owner",
+  "decision": "approved",
+  "issued_at": "2026-11-30T12:00:06Z",
+  "note": "report only",
+  "signature": "ed25519:YXBwcm92ZWQ="
+}

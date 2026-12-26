@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Cerys</string>
+    <string name="widget_voice">Voice chat</string>
+    <string name="widget_voice_about">Talk to Cerys from the home screen</string>
+    <string name="widget_core">Her core</string>
+    <string name="widget_core_about">Her core form. Tap it to talk</string>
+</resources>

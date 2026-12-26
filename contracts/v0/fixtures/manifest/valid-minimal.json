@@ -1,0 +1,12 @@
+{
+  "name": "example-tool",
+  "displayName": "Example",
+  "role": "data",
+  "version": "0.1.0",
+  "abi": 0,
+  "language": "python",
+  "entrypoint": "plugins.example.tool:run",
+  "inputs": ["artifact/domain", "artifact/ip"],
+  "outputs": ["artifact/host", "artifact/entity"],
+  "capabilities": ["net.outbound:443", "fs.read:$WORKSPACE"]
+}

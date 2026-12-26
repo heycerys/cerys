@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The voice chat panel of her chat page (.voice-panel in web/styles.css), in the same measures. Widgets.kt sets the words, colours and thread. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/edge" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:src="@drawable/w_panel" android:tint="#2A2A2A" />
+    <ImageView android:id="@+id/fill" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="1dp" android:importantForAccessibility="no" android:src="@drawable/w_fill" android:tint="#111111" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="12dp" android:paddingTop="14dp" android:paddingEnd="12dp" android:paddingBottom="12dp">
+        <TextView android:id="@+id/label" android:layout_width="match_parent" android:layout_height="26dp" android:gravity="center" android:maxLines="1" android:ellipsize="end" android:text="Talk to Cerys" android:textColor="#D4D4D4" android:textSize="16.5sp" />
+        <ImageView android:id="@+id/thread" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="2dp" android:layout_marginBottom="8dp" android:scaleType="fitXY" android:src="@drawable/w_thread" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:orientation="horizontal">
+            <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1">
+                <ImageView android:id="@+id/first_back" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:src="@drawable/w_pill" android:tint="#1A1A1A" />
+                <TextView android:id="@+id/first" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:text="Photo" android:textColor="#D4D4D4" android:textSize="16sp" />
+            </FrameLayout>
+            <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="8dp">
+                <ImageView android:id="@+id/second_back" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:src="@drawable/w_pill" android:tint="#1A1A1A" />
+                <TextView android:id="@+id/second" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:text="Chat" android:textColor="#D4D4D4" android:textSize="16sp" />
+            </FrameLayout>
+            <FrameLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="8dp">
+                <ImageView android:id="@+id/third_back" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:src="@drawable/w_pill" android:tint="#FF1E3C" />
+                <TextView android:id="@+id/third" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:maxLines="1" android:text="Talk" android:textColor="#000000" android:textSize="16sp" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

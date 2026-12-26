@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en" data-theme="widow">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Cerys</title>
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Cerys">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="icon" href="/icons/icon-192.png">
+<!-- The theme is a choice on this phone only (a name, nothing else); set before the first paint so there's no flash. -->
+<script>try { var t = JSON.parse(localStorage.getItem('theme') || 'null'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="stylesheet" href="/styles.css?v=cerys27">
+</head>
+<body data-view="brain">
+
+<button id="menuBtn" class="menu-btn" aria-label="Open the menu" aria-expanded="false" aria-controls="drawer">
+  <svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h10"/></svg>
+</button>
+
+<div id="app">
+
+<!-- Home: her brain. Tap her to talk (hands-free voice chat). -->
+<section id="brainView" class="view brain-view" aria-label="Cerys">
+  <canvas id="brainCanvas" class="brain-canvas" aria-hidden="true"></canvas>
+  <button id="brainTap" class="brain-tap" aria-label="Talk to Cerys"></button>
+  <div id="brainCards" class="brain-cards"></div>
+  <div class="brain-dock">
+    <div id="brainCaption" class="brain-caption" aria-live="polite"></div>
+    <div class="brain-actions">
+      <button id="brainMute" class="whisper" aria-pressed="false">Mute</button>
+      <button id="brainEnd" class="whisper end">End</button>
+    </div>
+  </div>
+</section>
+
+<!-- The Overview: what waits for you, and what is going on (overview.js) -->
+<section id="overviewView" class="view overview-view" aria-label="Overview">
+  <header class="top"><div class="title">Overview</div></header>
+  <div class="settings-scroll">
+    <p id="ovMessage" class="error" role="status"></p>
+    <section class="group"><h3>Waiting for you</h3><div id="ovCards"></div><p id="ovNoCards" class="muted">Nothing.</p></section>
+    <section class="group"><h3>Cerys</h3><div id="ovModel"></div><div class="her-models"></div></section>
+    <section class="group"><h3>Next</h3><div id="ovNext"></div></section>
+    <section class="group"><h3>Running</h3><div id="ovRunning"></div></section>
+    <section class="group"><h3>Your computer</h3><div id="ovComputer"></div></section>
+  </div>
+</section>
+
+<!-- Activity: what the Think Tank and the app's add-ons found; an add-on's tab is added by activity.js. Reading only -->
+<section id="activityView" class="view activity-view" aria-label="Activity">
+  <header class="top">
+    <div class="title planner-tabs" role="tablist" aria-label="Activity">
+      <button class="tab active" role="tab" data-act="tank" aria-selected="true">Think Tank</button>
+    </div>
+  </header>
+  <div class="settings-scroll">
+    <p id="acMessage" class="muted" role="status"></p>
+    <button id="acUnlock" class="secondary" hidden>Unlock on this phone</button>
+    <div id="acBody"></div>
+  </div>
+</section>
+
+<!-- Agent View: every AI agent at work, live (agents.js) -->
+<section id="agentsView" class="view agents-view" aria-label="Agent View">
+  <header class="top"><div class="title">Agent View</div></header>
+  <div class="settings-scroll">
+    <p id="agMessage" class="error" role="status"></p>
+    <p id="agSummary" class="ag-summary" role="status"></p>
+    <div id="agList"></div>
+    <section class="group">
+      <h3>What is shown</h3>
+      <label class="row"><span>Agent View</span><input id="agOn" type="checkbox"></label>
+      <label class="row"><span>Names of the files they work on</span><input id="agDetails" type="checkbox"></label>
+      <p class="muted">Which agent, on which computer, in which project, and what kind of thing it is doing. Never prompts, answers, commands or what is in a file. Nothing is stored, and it only travels between your own devices.</p>
+      <div id="agHidden"></div>
+    </section>
+  </div>
+</section>
+
+<!-- The Planner: the app's calendar and notes (planner.js), and her scheduled tasks (tasks.js). Nothing of it is stored on the phone. -->
+<section id="plannerView" class="view planner-view" aria-label="Planner">
+  <header class="top">
+    <div class="title planner-tabs" role="tablist" aria-label="Planner">
+      <button id="plTabCalendar" class="tab active" role="tab" aria-selected="true">Calendar</button>
+      <button id="plTabNotes" class="tab" role="tab" aria-selected="false">Notes</button>
+      <button id="plTabTasks" class="tab" role="tab" aria-selected="false">Tasks</button>
+    </div>
+    <button id="plAdd" class="icon-btn" aria-label="New event"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  </header>
+  <div class="settings-scroll" id="plScroll">
+    <div id="plLocked" class="pl-locked" hidden>
+      <p>Your calendar and notes are encrypted and locked.</p>
+      <button id="plUnlock" class="primary">Unlock on this phone</button>
+    </div>
+    <p id="plMessage" class="muted" role="status"></p>
+    <div id="plCalendar">
+      <div class="pl-month-head">
+        <button id="plPrev" class="icon-btn" aria-label="Earlier month"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button id="plMonth" class="text-btn pl-month" aria-expanded="false" aria-controls="plGrid"></button>
+        <button id="plNext" class="icon-btn" aria-label="Later month"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+        <button id="plToday" class="text-btn">Today</button>
+      </div>
+      <div id="plGrid" class="pl-grid" hidden></div>
+      <div id="plDays"></div>
+      <button id="plMore" class="secondary">Show later days</button>
+    </div>
+    <div id="plNotes" hidden>
+      <input id="plSearch" type="text" class="wide" placeholder="Search, or #tag" aria-label="Search notes" autocapitalize="off" autocorrect="off">
+      <div id="plNoteList"></div>
+    </div>
+    <div id="plTasks" hidden>
+      <label class="row"><span>Scheduled tasks</span><input id="tkOn" type="checkbox"></label>
+      <p id="tkSummary" class="muted" role="status"></p>
+      <div id="tkList"></div>
+      <p class="muted">They run on your computer while it is on. A run more than an hour late is skipped. The last ten results of each are kept there for up to 30 days, and nothing on this phone.</p>
+    </div>
+  </div>
+</section>
+
+<!-- Chat. What she does while she answers is a thread of nodes, in the colours her brain lights up in (app.js "The thread"). -->
+<section id="chatView" class="view chat-view" aria-label="Chat">
+  <header class="top">
+    <div class="title"><span id="title">Cerys</span><span id="statusDot" class="dot"></span></div>
+    <button id="newChat" class="icon-btn" aria-label="New conversation">
+      <svg viewBox="0 0 24 24"><path d="M12.5 5H7a2.5 2.5 0 0 0-2.5 2.5v9.5A2.5 2.5 0 0 0 7 19.5h9.5a2.5 2.5 0 0 0 2.5-2.5v-5.5"/><path d="M10 14l.6-2.9 7.7-7.7a1.6 1.6 0 0 1 2.3 2.3l-7.7 7.7z"/></svg>
+    </button>
+  </header>
+
+  <main id="messages" aria-live="polite"></main>
+
+  <footer class="bottom">
+    <button id="toLatest" class="to-latest" aria-label="Go to the latest message" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+    </button>
+    <!-- One capsule: what's attached, then either the composer or hands-free voice chat. -->
+    <div class="dock">
+      <div id="offlineBanner" class="banner" role="status" hidden></div>
+      <div id="slashMenu" class="slash-menu" aria-label="Skills" hidden></div>
+      <div class="attached">
+        <div id="photoPreview" class="photo-preview" hidden>
+          <img id="photoThumb" alt="Photo to send">
+          <span>Ask about it, or just send it.</span>
+          <button id="photoRemove" class="icon-btn" aria-label="Remove the photo"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div id="locationPreview" class="photo-preview" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          <span id="locationText">Location attached for this message.</span>
+          <button id="locationRemove" class="icon-btn" aria-label="Remove the location"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+      </div>
+      <input id="photoInput" type="file" accept="image/*" hidden>
+
+      <form id="composer" class="composer" data-phase="idle" autocomplete="off">
+        <textarea id="textInput" rows="1" placeholder="Message Cerys" aria-label="Message Cerys" enterkeyhint="send" maxlength="8000"></textarea>
+        <div class="rec-line"><canvas id="recThread" aria-hidden="true"></canvas><output id="recTime" aria-hidden="true">0:00</output></div>
+        <div class="controls">
+          <button id="photoBtn" type="button" class="tool" aria-label="Add a photo">
+            <svg viewBox="0 0 24 24"><path d="M4 8h3.5l2-3h5l2 3H20v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          </button>
+          <button id="locBtn" type="button" class="tool" aria-label="Share location for this message">
+            <svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
+          </button>
+          <button id="recCancel" type="button" class="text-btn">Cancel</button>
+          <div id="hint" class="hint" role="status"></div>
+          <button id="talk" type="button" class="talk" data-phase="idle" aria-label="Talk">
+            <svg class="ico mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            <svg class="ico go" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            <svg class="ico stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2.5"/></svg>
+            <span class="ico spin"></span>
+          </button>
+          <button id="voiceChat" type="button" class="voice" aria-label="Start hands-free voice chat">
+            <svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg>
+          </button>
+          <button id="sendBtn" type="submit" class="send" aria-label="Send">
+            <svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+          </button>
+        </div>
+      </form>
+
+      <!-- Hands-free voice chat: shown instead of the composer while it is on -->
+      <div id="voicePanel" class="voice-panel">
+        <div id="vcLabel" class="vc-label" aria-live="polite">Connecting…</div>
+        <button id="orb" type="button" class="orb" data-state="off" aria-label="Voice chat. Tap to answer now, or to interrupt Cerys">
+          <canvas id="vcThread" aria-hidden="true"></canvas>
+        </button>
+        <div class="vc-actions">
+          <button id="vcPhoto" type="button" class="pill">Photo</button>
+          <button id="vcMute" type="button" class="pill" aria-pressed="false">Mute</button>
+          <button id="vcEnd" type="button" class="pill end">End</button>
+        </div>
+      </div>
+    </div>
+  </footer>
+</section>
+
+<!-- Settings -->
+<section id="settings" class="view settings-view" aria-label="Settings">
+  <header class="top">
+    <div class="title"><span>Settings</span></div>
+  </header>
+  <div class="settings-scroll">
+
+  <section class="group">
+    <h3>Appearance</h3>
+    <div id="themeGrid" class="theme-grid" role="radiogroup" aria-label="Theme"></div>
+    <p class="muted">The theme is kept on this phone only.</p>
+  </section>
+
+  <section class="group">
+    <h3>Voice</h3>
+    <label class="row"><span>Speak replies</span><input id="speakToggle" type="checkbox"></label>
+    <label class="row"><span>Voice</span><select id="voiceSelect"></select></label>
+    <label class="row"><span>Speed <output id="speedOut"></output></span><input id="speedRange" type="range" min="0.7" max="1.5" step="0.05"></label>
+    <label class="row"><span>Cerys's volume <output id="volOut"></output></span><input id="volRange" type="range" min="10" max="100" step="5"></label>
+    <label class="row"><span>Smaller audio (AAC, saves cellular data)</span><input id="ttsAac" type="checkbox"></label>
+    <p class="muted">Her voice is the same one the app's Brain uses: change it here or there. Her voice is always brought to the same level; this sets how loud that is. Your phone's volume buttons still work on top. Turn AAC off if a reply won't play; it falls back to WAV.</p>
+    <button id="previewVoice" class="secondary">Preview voice</button>
+  </section>
+
+  <section class="group">
+    <h3>Voice chat (hands-free)</h3>
+    <label class="row"><span>Longest pause before Cerys answers <output id="vcSilenceOut"></output></span><input id="vcSilence" type="range" min="0.5" max="2.5" step="0.1"></label>
+    <label class="row"><span>Keep screen on during voice chat</span><input id="vcAwake" type="checkbox"></label>
+    <label class="row"><span>Full volume (mic off while Cerys talks)</span><input id="vcLoud" type="checkbox"></label>
+    <label class="row"><span>Talk over her (barge-in, uses call volume)</span><input id="vcBarge" type="checkbox"></label>
+    <p class="muted">Tap her brain on the home screen to start; tap again to answer now or to interrupt her. With the mic open, iPhone plays her at call volume. With Full volume on, the mic closes while she thinks and talks and opens again to listen, so she's as loud as with tap-to-talk. In the background (screen locked, other app) she keeps the mic open and is quieter. Barge-in keeps the mic open while she talks so you can interrupt; that uses call volume and works best with headphones.</p>
+    <p id="vcWhere" class="muted"></p>
+    <a id="openSafari" class="secondary linkbtn" hidden>Open in Safari</a>
+    <p class="muted">Address: <code id="siteAddr"></code></p>
+    <p class="muted">While voice chat is on, your mic audio streams only to your workstation. It is kept in memory until each turn is transcribed, then dropped. Only the text is saved, like a typed message.</p>
+  </section>
+
+  <section class="group">
+    <h3>Her brain</h3>
+    <p class="muted">The brain on the home screen is the same brain as the app's: it lights up with what she's doing anywhere (this phone, the desktop, the REPL, coding jobs). Only the kind of thing she's doing reaches the phone, never her words, and nothing is kept. It's watched only while the brain is on screen.</p>
+  </section>
+
+  <section class="group">
+    <h3>Notifications</h3>
+    <p id="notifyStatus" class="muted">Checking…</p>
+    <div class="row-actions">
+      <button id="notifyEnable" class="secondary">Enable notifications</button>
+      <button id="notifyTest" class="secondary">Send a test</button>
+    </div>
+    <p class="muted">Reminders, timers and finished coding jobs can notify you when the app is closed. Notification text is encrypted to your phone; Apple's push service only sees routing metadata. This is opt-in and can be turned off here or in iOS Settings.</p>
+  </section>
+
+  <section class="group" id="telegramGroup">
+    <h3>Telegram</h3>
+    <p id="tgStatus" class="muted" role="status">Checking…</p>
+    <div id="tgSetup" hidden>
+      <p class="muted">In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a>, send <code>/newbot</code> and give it any name. It answers with a token: paste it here.</p>
+      <label class="row"><span>Bot token</span><input id="tgToken" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="123456789:AA…"></label>
+      <button id="tgSave" class="secondary">Use this bot</button>
+    </div>
+    <div id="tgReady" hidden>
+      <label class="row"><span>On</span><input id="tgOn" type="checkbox"></label>
+      <label class="row"><span>Short notices there, without details</span><input id="tgNotices" type="checkbox"></label>
+      <p id="tgLink" hidden><a id="tgOpen" href="https://t.me/" target="_blank" rel="noopener noreferrer">Open Telegram and press Start</a> <span class="muted">Works once, for ten minutes.</span></p>
+      <div class="row-actions">
+        <button id="tgPair" class="secondary">Pair my account</button>
+        <button id="tgTest" class="secondary">Send a test</button>
+        <button id="tgUnpair" class="secondary">Unpair</button>
+        <button id="tgRemove" class="danger">Remove the bot</button>
+      </div>
+    </div>
+    <p id="tgMsg" class="muted" role="status"></p>
+    <p class="muted">Telegram can read what is written to a bot, and keeps it. So she answers there without your memory note, what comes from your own files, notes, calendar or screen stays in this app, and anything that changes something waits here for your tap.</p>
+  </section>
+
+  <section class="group" id="appGroup" hidden>
+    <h3>The app's data</h3>
+    <p id="appStatus" class="muted" role="status"></p>
+    <div class="row-actions">
+      <button id="appUnlock" class="secondary" hidden>Unlock on this phone</button>
+      <button id="appLock" class="secondary" hidden>Lock now</button>
+    </div>
+    <p class="muted">Opens your encrypted calendar and notes for this app only; the app on your computer stays locked. Cerys can use the Planner in your chats here while it's open. It locks 15 minutes after the last use, and after 12 hours at most.</p>
+  </section>
+
+  <section class="group">
+    <h3>Reminders</h3>
+    <div id="reminderList" class="list"></div>
+  </section>
+
+  <section class="group">
+    <h3>Notes and files</h3>
+    <p class="muted">Browse and edit the notes and files Cerys can see. Deletions keep a backup, and names that look like secrets stay hidden.</p>
+    <div class="row-actions">
+      <button id="openNotes" class="secondary">Notes</button>
+      <button id="openFiles" class="secondary">Files</button>
+    </div>
+  </section>
+
+  <section class="group">
+    <h3>Memory</h3>
+    <p class="muted">Facts you ask Cerys to remember across conversations. Kept in <code>workspace/notes/memory.md</code>, owner-only. Changes apply to the next message.</p>
+    <textarea id="memoryText" rows="6" placeholder="No long-term memory yet."></textarea>
+    <div class="row-actions">
+      <button id="saveMemory" class="secondary">Save</button>
+      <button id="clearMemory" class="danger">Clear</button>
+      <span id="memoryMsg" class="muted"></span>
+    </div>
+  </section>
+
+  <section class="group">
+    <h3>Skills</h3>
+    <p class="muted">How she does certain tasks. She takes one by herself when it fits, or type / in the chat. Yours are kept on your computer, for the Repls there too.</p>
+    <div id="skillList" class="list"></div>
+    <div class="row-actions">
+      <button id="skillNew" class="secondary">New skill</button>
+      <span id="skillMsg" class="muted" role="status"></span>
+    </div>
+    <p class="muted">Or tell her: "keep how we just did this as a skill". She writes it, and you see all of it before it is kept.</p>
+  </section>
+
+  <section class="group">
+    <h3>Coding jobs</h3>
+    <p class="muted">Cerys can start Claude Code, OpenCode or desktop Cerys only in projects you allow, and only after you confirm in the chat. New folders can be created from the chat: the confirmation shows the folder, planned files and a description. Existing projects get their own git worktree and branch; a newly created project runs directly in its new folder. These agents run as your user: this is an allowlist, not a container.</p>
+    <div id="jobProjectList" class="list"></div>
+    <label class="row"><span>Name</span><input id="jobNameInput" type="text" placeholder="my-project" autocapitalize="off" autocorrect="off"></label>
+    <label class="row"><span>Git folder</span><input id="jobPathInput" type="text" placeholder="~/projects/my-project" autocapitalize="off" autocorrect="off"></label>
+    <button id="jobAdd" class="secondary">Allow project</button>
+    <p id="jobMsg" class="muted"></p>
+    <div id="jobList" class="list"></div>
+  </section>
+
+  <section class="group">
+    <h3>Conversations</h3>
+    <div id="convList" class="list"></div>
+  </section>
+
+  <section class="group">
+    <h3>Phone mode (added to Cerys's persona)</h3>
+    <textarea id="promptText" rows="10"></textarea>
+    <button id="savePrompt" class="secondary">Save</button> <span id="promptSaved" class="muted"></span>
+  </section>
+
+  <section class="group">
+    <h3>Model</h3>
+    <p id="modelStatus" class="muted">Checking…</p>
+    <div class="her-models"></div>
+    <div class="row-actions">
+      <button id="preloadModel" class="secondary">Preload this conversation</button>
+    </div>
+    <p class="muted">Her engine loads on demand and rests after 30 idle minutes; a reload costs a few seconds. Opening the app or talking warms this conversation automatically; this button does it now.</p>
+  </section>
+
+  <section class="group">
+    <h3>Latency (recent turns)</h3>
+    <div id="timingList" class="list mono"></div>
+  </section>
+
+  <section class="group">
+    <h3>Tool activity log</h3>
+    <div id="toolLog" class="list mono"></div>
+  </section>
+
+  <section class="group">
+    <h3>Privacy</h3>
+    <p id="retentionInfo" class="muted"></p>
+    <p class="muted">Photos you send are cleaned on your phone and again on your workstation (location and other hidden data removed), kept with their conversation, and deleted with it.</p>
+    <p class="muted">Forget everything deletes every conversation and its photos, the tool activity log, the latency numbers and the old versions of notes and files. Your notes and files themselves stay. It also unpairs Telegram; what was written there, only you can delete, in Telegram.</p>
+    <label class="row"><span>Keep unsent messages on this phone until home is back</span><input id="queuePersist" type="checkbox"></label>
+    <p class="muted">When home can't be reached, the app holds what you type and sends it when she's back. With this on, held messages also survive closing the app: they're stored on this phone (up to 20, for 24 hours) until they're sent. Photos are never held. Off by default.</p>
+    <button id="forgetAll" class="danger">Forget everything</button>
+    <p id="forgetMsg" class="muted" role="status"></p>
+  </section>
+
+  <section class="group">
+    <button id="resetToken" class="danger">Forget access token</button>
+  </section>
+  </div>
+</section>
+
+</div>
+
+<!-- The menu: her brain, the chat, settings, recent conversations -->
+<div id="scrim" class="scrim" hidden></div>
+<nav id="drawer" class="drawer" aria-label="Menu" inert>
+  <div class="drawer-head">
+    <div class="wordmark">Cerys</div>
+    <div id="drawerStatus" class="drawer-status"><span class="dot"></span><span>Connecting…</span></div>
+  </div>
+  <div class="nav">
+    <button class="nav-item" data-go="brain">
+      <svg viewBox="0 0 24 24"><path d="M4.5 13.5c-1.4-3.9 1.4-8 5.6-8.4 1.6-1.4 4.6-1.4 6.2.2 2.9.4 4.6 3.4 3.4 6.2.4 2.4-1.5 4.2-3.9 3.9H13.5l.4 3.6"/><path d="M4.5 13.5c.7 1.4 2.4 2 4 1.6h5"/><path d="M8.5 9.5l3 1.5 3.2-2.3M11.5 11l.6 4.1"/></svg>
+      <span>Brain</span>
+    </button>
+    <button class="nav-item" data-go="chat">
+      <svg viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H10l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg>
+      <span>Chat</span>
+    </button>
+    <button class="nav-item" data-go="overview">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="7" height="8" rx="1.5"/><rect x="13" y="4.5" width="7" height="5" rx="1.5"/><rect x="4" y="14.5" width="7" height="5" rx="1.5"/><rect x="13" y="11.5" width="7" height="8" rx="1.5"/></svg>
+      <span>Overview</span>
+    </button>
+    <button class="nav-item" data-go="planner">
+      <svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>
+      <span>Planner</span>
+    </button>
+    <button class="nav-item" data-go="activity">
+      <svg viewBox="0 0 24 24"><path d="M4 12h4l2.5-6 4 12 2.5-6h3"/></svg>
+      <span>Activity</span>
+    </button>
+    <button class="nav-item" data-go="agents">
+      <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M8 20h8M12 16v4M8.5 9l2 1.8-2 1.8M12.5 12.6h3"/></svg>
+      <span>Agent View</span>
+    </button>
+    <button class="nav-item" data-go="settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      <span>Settings</span>
+    </button>
+  </div>
+  <div class="recent">
+    <div class="recent-head">
+      <span>Recent</span>
+      <button id="drawerNew" class="text-btn">New conversation</button>
+      <button id="drawerLock" class="text-btn" hidden>Lock the app's data</button>
+    </div>
+    <input id="findChats" class="find" type="search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+    <div id="recentList" class="recent-list"></div>
+  </div>
+</nav>
+
+<!-- Token setup -->
+<dialog id="tokenDialog" class="sheet">
+  <form method="dialog" id="tokenForm">
+    <h2>Connect</h2>
+    <p>Enter the access token from <code>~/cerys/assistant/config/secrets.toml</code> on your computer. You only need to do this once.</p>
+    <input id="tokenInput" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="access token">
+    <p id="tokenError" class="error"></p>
+    <button type="submit" class="primary">Connect</button>
+  </form>
+</dialog>
+
+<dialog id="appDialog" class="sheet">
+  <form id="appForm">
+    <h2>Unlock the app's data</h2>
+    <p>Your the app password. It goes to your computer over your private network, and isn't kept.</p>
+    <input id="appPassword" type="password" autocomplete="current-password" aria-label="The app password" maxlength="1024">
+    <p id="appError" class="error" role="alert"></p>
+    <button id="appSubmit" type="submit" class="primary">Unlock</button>
+    <button id="appCancel" type="button" class="secondary">Cancel</button>
+  </form>
+</dialog>
+
+<dialog id="acSheet" class="sheet">
+  <div class="sheet-head"><h2 id="acHead"></h2>
+    <button id="acClose" type="button" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="acDetail"></div>
+</dialog>
+
+<dialog id="modelDialog" class="sheet">
+  <h2 id="modelHead"></h2>
+  <p id="modelText"></p>
+  <p id="modelError" class="error" role="alert"></p>
+  <button id="modelYes" type="button" class="primary">Switch</button>
+  <button id="modelNo" type="button" class="secondary">Cancel</button>
+</dialog>
+
+<dialog id="plEvent" class="sheet">
+  <form id="plEventForm" novalidate>
+    <div class="sheet-head"><h2 id="plEventHead">New event</h2>
+      <button id="plEventClose" type="button" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <input name="title" type="text" maxlength="200" placeholder="Title" aria-label="Title" class="wide">
+    <label class="row"><span>All day</span><input name="all_day" type="checkbox"></label>
+    <div class="row"><span>Starts</span><span class="pl-when"><input name="start_day" type="date" aria-label="Start date"><input name="start_time" type="time" aria-label="Start time"></span></div>
+    <div class="row"><span>Ends</span><span class="pl-when"><input name="end_day" type="date" aria-label="End date"><input name="end_time" type="time" aria-label="End time"></span></div>
+    <label class="row"><span>Repeats</span><select name="repeat"></select></label>
+    <label class="row" id="plUntil"><span>Last day <small class="muted">empty: no end</small></span><input name="until" type="date"></label>
+    <label class="row" id="plRemind"><span>Reminder on your computer</span><select name="remind"></select></label>
+    <div class="row" id="plRemindDay"><span>Reminder on your computer</span><span class="pl-when"><select name="remind_day" aria-label="Reminder day"></select><input name="remind_time" type="time" aria-label="Reminder time"></span></div>
+    <input name="location" type="text" maxlength="300" placeholder="Location" aria-label="Location" class="wide">
+    <textarea name="details" rows="3" maxlength="8000" placeholder="Details" aria-label="Details"></textarea>
+    <div id="plColors" class="pl-colors" role="radiogroup" aria-label="Colour"></div>
+    <p id="plSeries" class="muted" hidden>Changes apply to every day this event is on.</p>
+    <p id="plEventError" class="error" role="alert"></p>
+    <div id="plEventClash" class="row-actions" hidden>
+      <button type="button" class="secondary" data-clash="theirs">Show the newer one</button>
+      <button type="button" class="secondary" data-clash="mine">Save mine instead</button>
+    </div>
+    <button id="plEventSave" type="submit" class="primary">Save</button>
+    <div class="row-actions">
+      <button id="plEventSkip" type="button" class="danger" hidden></button>
+      <button id="plEventDelete" type="button" class="danger" hidden>Delete…</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="tkSheet" class="sheet">
+  <form id="tkForm" novalidate>
+    <div class="sheet-head"><h2 id="tkHead">New task</h2>
+      <button id="tkClose" type="button" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    <input name="name" type="text" maxlength="120" placeholder="Task name" aria-label="Name" class="wide">
+    <label class="row" id="tkKind"><span>What it does</span><select name="kind"></select></label>
+    <div id="tkCommand">
+      <textarea name="command" rows="2" maxlength="4000" placeholder="Command, like ~/bin/backup.sh" aria-label="Command" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      <input name="cwd" type="text" maxlength="1000" placeholder="Folder (empty: your home folder)" aria-label="Folder" class="wide" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+    <div id="tkPrompt"><textarea name="prompt" rows="3" maxlength="4000" placeholder="What should she do?" aria-label="What should she do?"></textarea></div>
+    <label class="row"><span>Repeats</span><select name="repeat"></select></label>
+    <div class="row" id="tkOnce"><span>When</span><span class="pl-when"><input name="day" type="date" aria-label="Date"><input name="at" type="time" aria-label="Time"></span></div>
+    <label class="row" id="tkMinute"><span>Minute of the hour</span><input name="minute" type="text" inputmode="numeric" maxlength="2"></label>
+    <div class="row" id="tkTime"><span>At <small class="muted">your computer's time</small></span><span class="pl-when"><select name="weekday" aria-label="Day"></select><input name="time" type="time" aria-label="Time"></span></div>
+    <label class="row"><span>Tell me on my phone</span><select name="notify"></select></label>
+    <label class="row"><span>Stop it after</span><select name="timeout_s"></select></label>
+    <label class="row"><span>Run it late if the computer was off, up to an hour</span><input name="catch_up" type="checkbox"></label>
+    <p id="tkHint" class="muted"></p>
+    <p id="tkError" class="error" role="alert"></p>
+    <button type="submit" class="primary">Save</button>
+    <div class="row-actions"><button id="tkDelete" type="button" class="danger" hidden>Delete…</button></div>
+  </form>
+</dialog>
+
+<dialog id="plNote" class="sheet pl-note">
+  <div class="sheet-head">
+    <span id="plNoteState" class="muted" role="status"></span>
+    <button id="plNotePreview" class="text-btn" aria-pressed="false">Preview</button>
+    <button id="plNoteClose" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <input id="plNoteTitle" type="text" class="wide" maxlength="200" placeholder="Title" aria-label="Title">
+  <textarea id="plNoteBody" rows="14" placeholder="Write in Markdown" aria-label="Note"></textarea>
+  <div id="plNoteView" class="pl-markdown" hidden></div>
+  <input id="plNoteTags" type="text" class="wide" placeholder="Tags, separated by commas" aria-label="Tags" autocapitalize="off">
+  <label class="row"><span>Keep at the top</span><input id="plNotePin" type="checkbox"></label>
+  <p id="plNoteError" class="error" role="alert"></p>
+  <div id="plNoteClash" class="row-actions" hidden>
+    <button type="button" class="secondary" data-clash="theirs">Show the newer one</button>
+    <button type="button" class="secondary" data-clash="mine">Save mine instead</button>
+  </div>
+  <button id="plNoteDelete" class="danger">Delete…</button>
+</dialog>
+
+<div id="cover" class="cover" hidden aria-hidden="true"></div>
+<div id="ovCover" class="cover" hidden aria-hidden="true"></div>
+<div id="acCover" class="cover" hidden aria-hidden="true"></div>
+<div id="agCover" class="cover" hidden aria-hidden="true"></div>
+
+<dialog id="library" class="sheet">
+  <div class="sheet-head">
+    <h2 id="libTitle">Notes</h2>
+    <button id="libClose" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="tabs">
+    <button id="libTabNotes" class="tab active">Notes</button>
+    <button id="libTabFiles" class="tab">Files</button>
+  </div>
+  <div id="libBreadcrumb" class="muted"></div>
+  <div id="libList" class="list lib-list"></div>
+  <div class="lib-editor">
+    <input id="libName" type="text" placeholder="Name" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <textarea id="libText" rows="12" placeholder="Select an item, or create a new one."></textarea>
+    <div class="row-actions">
+      <button id="libSave" class="secondary">Save</button>
+      <button id="libNew" class="secondary">New</button>
+      <button id="libShare" class="secondary">Save to phone</button>
+      <button id="libDelete" class="danger">Delete</button>
+      <span id="libMsg" class="muted"></span>
+    </div>
+  </div>
+</dialog>
+
+<!-- A file she made (chat-files.js). -->
+<dialog id="fileSheet" class="sheet file-sheet" aria-labelledby="fileName">
+  <div class="sheet-head">
+    <div><h2 id="fileName"></h2><div id="fileKind" class="muted"></div></div>
+    <button id="fileClose" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div id="fileBody" class="file-body" tabindex="-1" autofocus></div>
+  <div class="file-actions">
+    <button id="fileSave">Save</button>
+    <button id="fileKeep">Keep in Files</button>
+    <span id="fileMsg" class="muted" role="status"></span>
+  </div>
+</dialog>
+
+<!-- One of her skills (skills.js). -->
+<dialog id="skillSheet" class="sheet" aria-labelledby="skillTitle">
+  <div class="sheet-head">
+    <h2 id="skillTitle" tabindex="-1" autofocus></h2>
+    <button id="skillClose" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="skill-form">
+    <label>Name<input id="skillName" type="text" placeholder="release-notes" maxlength="48" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label>When she should use it<textarea id="skillWhen" rows="2" maxlength="400" placeholder="Write release notes. For &quot;what's new&quot; and before a release."></textarea></label>
+    <label>What to do<textarea id="skillText" rows="14" maxlength="30000" placeholder="1. First..."></textarea></label>
+    <p id="skillNote" class="muted"></p>
+    <div class="row-actions">
+      <button id="skillSave" class="primary">Save</button>
+      <button id="skillDelete" class="danger">Delete</button>
+      <span id="skillSaid" class="muted" role="status"></span>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="jobLogsDialog" class="sheet">
+  <div class="sheet-head">
+    <h2 id="jobLogsTitle">Job logs</h2>
+    <button id="jobLogsClose" class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="job-live-head">
+    <span id="jobLiveStatus" class="muted">—</span>
+    <span id="jobLiveDot" class="live-dot" hidden></span>
+  </div>
+  <pre id="jobLogsText" class="job-logs"></pre>
+  <div id="jobSteerRow" class="job-steer" hidden>
+    <input id="jobSteerInput" type="text" placeholder="Steer this job…" maxlength="4000"
+           autocapitalize="off" autocorrect="off">
+    <button id="jobSteerBtn" class="primary">Stop &amp; steer</button>
+  </div>
+  <p id="jobSteerMsg" class="muted"></p>
+</dialog>
+
+<audio id="player" playsinline preload="auto"></audio>
+<script src="/brain.js?v=cerys27"></script>
+<script src="/words.js?v=cerys27"></script>
+<script src="/chat-words.js?v=cerys27"></script>
+<script src="/chat-files.js?v=cerys27"></script>
+<script src="/app.js?v=cerys27"></script>
+<script src="/app-data.js?v=cerys27"></script>
+<script type="module" src="/planner.js?v=cerys27"></script>
+<script type="module" src="/overview.js?v=cerys27"></script>
+<script src="/models.js?v=cerys27"></script>
+<script src="/telegram.js?v=cerys27"></script>
+<script src="/skills.js?v=cerys27"></script>
+<script type="module" src="/activity.js?v=cerys27"></script>
+<script type="module" src="/agents.js?v=cerys27"></script>
+</body>
+</html>

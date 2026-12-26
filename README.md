@@ -1,0 +1,148 @@
+<p align="center">
+  <img src="docs/images/icon.png" width="112" alt="Cerys: a sphere of connected points of light">
+</p>
+
+<h1 align="center">Cerys</h1>
+
+<p align="center">
+  <b>A private AI assistant that lives on your own computer.</b><br>
+  One assistant, one model, one memory: on your desktop, on your phone, in your terminal, and by voice.
+</p>
+
+<p align="center">
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-c9b6f0">
+  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-9ccfd8">
+  <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-93d9b8">
+  <img alt="Models: your own" src="https://img.shields.io/badge/models-your%20own-e8c07d">
+</p>
+
+<p align="center">
+  <a href="docs/FEATURES.md">Features</a> ·
+  <a href="docs/INSTALL.md">Install</a> ·
+  <a href="docs/PRIVACY.md">Privacy</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+![Cerys's brain in the app: a network of light in the shape of a brain, with the front lit up while she thinks](docs/images/brain.png)
+
+Cerys (Welsh, said *KEH-riss*) is an assistant you talk to and work with. She answers questions, remembers what you tell her, keeps your
+calendar, works on your files and your screen, and writes code. She runs on a model on your own machine, and she can show you, line by
+line, what left it.
+
+> [!NOTE]
+> **This is not a release yet.** It runs every day on the computer it was made on, but there is no installer, only Linux is supported, and
+> nobody has set it up on a clean machine from the guide. See [what is missing](ROADMAP.md).
+
+## Why Cerys
+
+- **She is the same everywhere.** The chat on your phone, the one in the app and the one in a terminal are one assistant with one memory.
+- **She is yours.** Bring any model behind an OpenAI-compatible address: Ollama, llama.cpp, or one of your own. No account, no telemetry, no update check.
+- **She shows her work.** Every request that leaves the computer is a row in a log you can read, and the log says what it can't see.
+- **She asks first.** Anything that changes something waits for your tap. You can loosen that; what can't be undone always waits.
+- **She has company.** One page shows every AI agent at work on your computers, hers and others, and which one needs you.
+
+## On your phone
+
+<p align="center">
+  <img src="docs/images/phone.png" width="760" alt="Three phone screens: an answer with the steps she took, a command waiting for a tap, and hands-free voice chat">
+</p>
+
+## In the app
+
+| | |
+|---|---|
+| ![A month in the planner](docs/images/planner.png) | ![Agents at work, and one that waits for an answer](docs/images/agents.png) |
+| **Planner:** calendar, notes, and tasks she runs by herself | **Agents:** every AI agent on your computers, live |
+| ![Asking the think tank a question](docs/images/think-tank.png) | ![A Python file in the editor](docs/images/editor.png) |
+| **Think Tank:** a question, researched and argued over | **Editor:** a code editor with a terminal |
+
+<sub>All pictures are the demo, with made-up content.</sub>
+
+## Features
+
+The short version. **[The full list, module by module](docs/FEATURES.md)**, says for each one how far along it is.
+
+| Module | What it does |
+|---|---|
+| [Cerys herself](docs/FEATURES.md#cerys-herself) | Chat, memory, web search, notes and files, reminders, skills, photos, weather |
+| [Voice](docs/FEATURES.md#voice) | Hands-free conversation, a wake word, push-to-talk, a voice that laughs when it should |
+| [Hands](docs/FEATURES.md#hands) | Files, commands, windows, typing, mouse and screenshots, on this computer and a second one |
+| [Phone](docs/FEATURES.md#phone) | A web app for iPhone and Android, an Android app with widgets, notifications, Telegram |
+| [Terminal](docs/FEATURES.md#terminal) | A coding and research agent with plan, build, research and auto modes |
+| [The app](docs/FEATURES.md#the-app) | Home, Brain, Think Tank, Model, Planner, Agents, Editor, Repl and Settings in one window |
+| [Editor](docs/FEATURES.md#terminal-editor) | A terminal editor with Vim's keys, where her changes wait for your yes |
+| [Coding jobs](docs/FEATURES.md#coding-jobs) | Work that goes on without you, in a copy of the project, by Cerys, Claude Code or OpenCode |
+| [Privacy and security](docs/FEATURES.md#privacy-and-security) | Network log, encryption, sandboxes, approvals, an audit trail that shows tampering |
+
+## Try the demo
+
+The app, with made-up data and no model. You need Python 3.13 or newer, Node and libsodium.
+
+```bash
+git clone <the address of this repository> ~/cerys
+cd ~/cerys
+npm --prefix apps/cockpit/ui ci && npm --prefix apps/cockpit/ui run build
+python3 bin/cerys-app auth set-password        # the app always has a login, the demo too
+python3 apps/cockpit/gateway.py --demo         # opens in your browser, on this computer only
+```
+
+The real thing takes longer: [docs/INSTALL.md](docs/INSTALL.md).
+
+## Privacy, in short
+
+| | |
+|---|---|
+| **Stays here** | Your conversations, memory, voice, photos, notes and calendar. The model, speech recognition and her voice run locally |
+| **Leaves, when you use it** | Web searches, pages she opens, the weather for a place you shared, notifications (encrypted), Telegram, coding jobs by other companies' agents |
+| **Off until you turn it on** | A model somewhere else, Telegram, notifications, scheduled tasks |
+| **Never** | Telemetry, accounts, update checks |
+
+What is kept, for how long, and how to check it: [docs/PRIVACY.md](docs/PRIVACY.md).
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    phone["Phone<br>web app, Android, Telegram"] --> brain
+    app["The app<br>desktop window"] --> desk
+    term["Terminal<br>cerys"] --> desk
+    editor["Editor<br>cerys-edit"] --> desk
+    app --> brain
+    desk["Desk<br>tools, modes, sandbox"] --> brain
+    brain["Brain<br>one conversation, one memory"] --> model[("Your model<br>on this computer")]
+    desk --> model
+    app -.-> kernel["Kernel<br>approvals, sandbox, audit trail"]
+    editor -.-> kernel
+```
+
+More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+| Folder | What is in it |
+|---|---|
+| [`assistant/`](assistant/README.md) | Cerys: her brain, her terminal half, the phone's web app, the Android app, her skills |
+| [`apps/cockpit/`](apps/cockpit/README.md) | The desktop app (Python, Svelte, Tauri) |
+| [`apps/editor/`](apps/editor/README.md) | The terminal editor (Nim) |
+| [`cerys-kernel/`](cerys-kernel/README.md) | Approvals, sandbox, message bus, vault and audit trail (Nim) |
+| [`contracts/`](contracts/README.md), `bindings/` | The messages between the parts, and the code generated from them |
+| `shared/` | Login, encryption, planner, network log, themes |
+| `plugins/` | Tools the kernel runs in its sandbox |
+
+## Tests
+
+```bash
+scripts/check-kernel.sh             # the kernel
+scripts/check-cockpit.sh            # the app
+scripts/check-cockpit-ui.sh         # its window, in a headless browser
+assistant/scripts/run_tests.sh      # Cerys: brain, phone pages, voice, desk
+```
+
+They use throwaway folders and no model. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+
+## Contributing, security, licence
+
+- Questions, bugs and ideas: open an issue. Before you write code, read [CONTRIBUTING.md](CONTRIBUTING.md).
+- Found a hole? Please report it in private: [SECURITY.md](SECURITY.md).
+- **Licence:** not chosen yet. Until there is one, all rights are reserved: you may read this code, but not use, copy or change it. The editor
+  in `apps/editor` is under [Apache 2.0](apps/editor/LICENSE.txt). Other people's work in here is listed in [THIRD_PARTY.md](THIRD_PARTY.md).

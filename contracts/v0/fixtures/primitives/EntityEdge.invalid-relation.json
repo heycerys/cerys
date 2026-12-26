@@ -1,0 +1,5 @@
+{
+  "from": "domain:example.com",
+  "relation": "Has Host",
+  "to": "host:www.example.com"
+}

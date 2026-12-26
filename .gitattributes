@@ -1,0 +1,10 @@
+* text=auto
+*.bat text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary
+*.jar binary
+**/vendor/** -text linguist-vendored
+bindings/** linguist-generated
+*.lock linguist-generated
+package-lock.json linguist-generated

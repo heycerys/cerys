@@ -1,0 +1,30 @@
+{
+  "id": "M7TRNVN4TE2CJR3GMXQEJGVXJV",
+  "parent": "1DFYDNQ164H4Q8TK8BHQAFSYKW",
+  "state": "awaiting_approval",
+  "actor": "cerys",
+  "summary": "fetch crt.sh for example.com",
+  "created": "2026-11-30T12:00:00Z",
+  "updated": "2026-11-30T12:00:05Z",
+  "checkpoints": [
+    { "ts": "2026-11-30T12:00:01Z", "label": "scope validated" },
+    {
+      "ts": "2026-11-30T12:00:02Z",
+      "label": "candidates collected",
+      "artifact": "sha256:f808daa33ebda664843ea7da964f841b88b3bdca87d9542773df3e4c8af5869d"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "YJDJ53S61DNB1KE3VP1GE962DB",
+      "task": "M7TRNVN4TE2CJR3GMXQEJGVXJV",
+      "action": "net.outbound",
+      "resource": "crt.sh:443",
+      "requested_by": "cerys",
+      "approved_by": "human:owner",
+      "decision": "approved",
+      "issued_at": "2026-11-30T12:00:04Z",
+      "signature": "ed25519:YXBwcm92ZWQ="
+    }
+  ]
+}

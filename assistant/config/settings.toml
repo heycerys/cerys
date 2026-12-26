@@ -1,0 +1,279 @@
+# Cerys's settings. After a change: systemctl --user restart cerys
+# (config/system_prompt.md and config/cerys_persona.md are read again for every message.)
+
+[server]
+# Only these Tailscale logins may use the app (checked from the header tailscale serve adds).
+# They are personal, so they are set in config/secrets.toml (not in git), e.g.
+#   allowed_logins = ["you@github"]
+# An empty list lets nobody in.
+allowed_logins = []
+
+[model]
+# Any OpenAI-compatible server on this computer: Ollama, llama.cpp's llama-server, or Strata (docs/ENGINE.md). The model has to
+# be good at calling tools. key_file holds the server's API key, if it needs one: a line STRATA_API_KEY=..., 0600.
+base_url = "http://127.0.0.1:11434/v1"
+name = "qwen3:14b"
+key_file = ""
+# Thinking adds ~4 s before the first word. Off by default for snappy voice replies.
+thinking = false
+temperature = 0.6
+top_p = 0.95
+max_tool_rounds = 24     # desktop tasks can take several steps (focus, type, screenshot, check...)
+# Web lookups (web_search + fetch_url) per question. After the last one she answers with what she found.
+max_web_calls = 3
+# Roughly how much past conversation (in characters) is sent to the model each turn.
+history_chars = 60000
+
+[engine]
+# Only for the Strata engine (docs/ENGINE.md); with another server this part isn't used. pin_dir is her own copy of the engine,
+# strata_root where Strata itself is installed (read only). /model lists the slots, in this order; they can also be chosen in the
+# app's Settings, and are then kept in ~/.config/cerys/slots.json.
+pin_dir = "~/.local/share/cerys/engines/strata-0.1.84"
+strata_root = "~/.local/share/strata"
+slots = []
+port = 8191              # the door (cerys-engine.socket); the brain's base_url uses it
+internal_port = 8192     # where Strata listens inside its private network namespace
+# After this long without requests the engine unloads its model and frees the GPU; the next request loads it again (0 = never).
+idle_unload_s = 1800
+# Start without the model and load it on the first request.
+lazy = true
+# Before an unloaded engine wakes up, ask Ollama to drop this model, when both share one GPU. Empty = don't.
+unload_ollama_model = ""
+ollama_url = "http://127.0.0.1:11434"
+vision_threads = 14
+# Graphics memory her engine leaves free, in MiB. For the studio voice ([tts] engine = "studio", ~3.6 GB) set 4352, then run
+# scripts/setup_engine.py and restart cerys-engine.
+vram_reserve_mib = 512
+
+[search]
+searxng_url = "http://127.0.0.1:8888"
+max_results = 6
+picture_safesearch = 1    # pictures she shows you: 0 off, 1 moderate, 2 strict
+
+[fetch]
+max_bytes = 2000000
+max_chars = 8000
+timeout_s = 15
+
+[workspace]
+# Relative to the project directory. File tools can only touch notes/ and files/ inside it.
+dir = "workspace"
+
+[stt]
+# faster-whisper on the CPU.
+# Switch to "medium" if it mishears you.
+model = "small.en"
+compute_type = "int8"
+cpu_threads = 12
+language = "en"
+beam_size = 1
+max_upload_mb = 10
+
+[tts]
+# One of Kokoro's voices.
+voice = "af_heart"
+speed = 1.0
+cpu_threads = 8
+# Every sentence is brought to this speech level, so she's equally loud all the time (Kokoro alone is
+# ~-20 dBFS and varies). -16 is about as loud as it gets without the limiter working hard.
+loudness_db = -16
+# aac = audio/mp4 (about 10x less cellular data than wav); wav is the fallback if ffmpeg fails.
+format = "aac"
+aac_bitrate = "48k"
+# Her expressive cues ([chuckle], [sigh], [happy]...; server/expressive.py). "kokoro": fast, on the CPU, cues become pauses and
+# pace. "studio": Chatterbox-Turbo, which really laughs, sighs and changes tone. It needs its own venv and studio_need_mib free
+# on the GPU; without them every sentence falls back to Kokoro.
+engine = "kokoro"
+studio_python = "~/.local/share/cerys/studio-venv/bin/python"
+studio_ref = "~/.cache/cerys/voice-refs/heart_ref.wav"
+studio_device = "cuda"
+studio_need_mib = 4096
+studio_wait_s = 8          # how long a sentence waits for the studio voice to finish loading before using Kokoro
+studio_idle_s = 1800       # unload after this long without a sentence (hands the GPU memory back)
+studio_no_network = true   # run the worker in a network namespace with nothing in it (unshare -rn), if possible
+
+[door]
+# The model door (server/door.py): her model for this computer's own tools (the think tank, an editor), OpenAI-style on
+# /v1. One model-only key per tool, made and revoked with scripts/model_keys.py; local callers only; nothing stored.
+keys_dir = "~/.config/cerys/keys"
+
+[permissions]
+# "ask": every action that changes something waits for a tap. "trust": Cerys acts as you would, and only what can't be undone
+# still waits: wiping or formatting a disk, deleting root, home or system folders, shutdown, reboot and suspend, taking the
+# network down, and key and secret files. sudo is always refused. CERYS_PERMISSION_MODE overrides this.
+mode = "ask"
+
+[limits]
+chat_per_min = 20
+stt_per_min = 30
+tts_per_min = 300
+max_message_chars = 8000
+
+[voice]
+# Hands-free voice chat (the waveform button in the app, or voice mode in the app's Brain). While it is
+# on, the mic streams 16 kHz PCM to this server. Audio stays in memory only until each turn is
+# transcribed, then it is dropped: nothing is written to disk or logged. The transcript becomes a
+# normal chat message. Turn-taking is semantic-ish: a speculative transcript starts as soon as you
+# pause; a finished thought ends the turn after end_silence_ms (or as soon as it is ready), while a
+# trailing-off phrase ("and...", "the...", a comma) waits up to extend_silence_ms.
+end_silence_ms = 700       # longest normal pause before Cerys answers (the app can set 0.5-3 s)
+partial_start_ms = 64      # start transcribing speculatively this early in a pause
+extend_silence_ms = 1600   # wait longer when the transcript sounds unfinished
+vad_threshold = 0.5        # speech probability needed to count as talking (raise it in noisy places)
+min_speech_ms = 250        # shorter sounds (coughs, clicks) are ignored
+max_utterance_s = 90       # one turn is cut off after this long
+idle_timeout_min = 10      # voice chat turns itself off after this long without you talking
+max_session_min = 120      # hard limit for one voice chat session
+max_sessions = 2           # voice chats open at once (phone + one more)
+
+[images]
+# Photos you send ("what is this?"). Each is re-encoded on arrival: rotation applied, EXIF/GPS and all
+# other metadata dropped, long side capped. A 1024 px photo is ~800 tokens (~2 s the first time).
+max_side = 1024
+quality = 85
+max_upload_mb = 12
+
+[attachments]
+# Files she makes for you in the chat, and files of the desktop she sends you there. They go with their conversation.
+max_kb = 1000              # one file she writes
+max_host_mb = 10           # one file that is already on the desktop
+max_total_mb = 64          # all of them together; when it is full she says so, nothing is deleted by itself
+
+[memory]
+# Long-term memory is workspace/notes/memory.md, included at the start of every conversation.
+# Keep it small: a change to it invalidates Ollama's prompt cache for the whole conversation.
+# The block is the "## Profile" section (kept whole, up to profile_max_chars) then the newest
+# "## Facts" that fit in max_chars; older facts drop first, never the newest, and the profile stays.
+max_chars = 4000
+profile_max_chars = 1500
+
+[reminders]
+# Reminders/timers created by Cerys. The server checks due ones every check_seconds and sends a
+# Web Push notification if the phone has enabled them. Overdue reminders also show in the app.
+check_seconds = 15
+max_upcoming = 200
+
+[scheduler]
+# Scheduled tasks ("cronjobs": data/scheduled_tasks.json, 0600). Off until you turn it on in
+# the app (the master switch is stored, not here). The runner checks due tasks every check_seconds. A
+# run the PC missed (off or asleep) is caught up only if at most catch_up_grace_s late, else skipped,
+# always (per-task catch_up can turn catching up off altogether). AI tasks run on her engine only when the
+# GPU is free, with no tools, capped at ai_max_tokens. A command that can delete files or send data out
+# stays paused until you approve it. Results are kept for [privacy] tool_log_days.
+check_seconds = 20
+catch_up_grace_s = 3600
+ai_max_tokens = 1000
+
+# Telegram has no settings here: the bot, the pairing and the switches are set in the phone app's Settings, in the app's Settings
+# or with /telegram in a Repl, and kept in data/telegram.json and ~/.config/cerys/telegram.key (both 0600). Off until
+# you set it up. From Telegram, trust mode doesn't apply: see server/telegram.py and [permissions].
+
+[push]
+# Web Push (VAPID). The private key is generated locally in data/push_vapid.json (0600) and never leaves
+# this computer. Notification text is encrypted to the phone's push subscription; Apple's push service
+# only sees routing metadata. Change the contact if Apple rejects delivery.
+subject = "mailto:cerys@localhost"
+
+[jobs]
+# Coding jobs. Her model can only start one in a project on the allowlist (Settings → Coding jobs), and only in a
+# fresh git worktree. Asked for in the chat with a name and a folder, a job starts in that folder (server/job_ask.py). Set enabled=false to hide
+# the tools entirely.
+enabled = true
+# Jobs run in a sandbox (scripts/sandbox.py): they can write only in their folder, temp folders and build caches, and see no keys or secrets.
+# What doesn't fit is refused and named in the log. false: they run with all your rights.
+sandbox = true
+max_running = 2
+# Who does a job when you ask for one in the chat and name nobody: "cerys" works on this computer; "claude" sends the
+# project's code to Anthropic; "opencode" uses the model OpenCode is set to.
+default_agent = "cerys"
+timeout_min = 60
+max_log_chars = 20000
+# The prompt is appended as the last argument. Claude Code: non-interactive, edits allowed, shell
+# limited to read-only git commands. OpenCode: non-interactive with --auto. Cerys: headless --task
+# with a private config dir (same model/behaviour, no desktop memory) and a job-specific peer name.
+# Claude's list of tools takes everything after it, the prompt too, so its command has to end with "--".
+# Edit if your CLI differs.
+claude_command = ["claude", "-p", "--output-format", "text", "--permission-mode", "acceptEdits",
+                  "--allowedTools", "Read,Write,Edit,Glob,Grep,Bash(git status),Bash(git diff)", "--"]
+opencode_command = ["opencode", "run", "--auto"]
+cerys_command = ["~/cerys/assistant/desk/cerys", "--task"]
+unit_prefix = "cerys-job"
+branch_prefix = "cerys/job"
+
+[hands]
+# Hands (server/hands.py): Cerys working on your computers as your own user. Reads (list_dir,
+# read_host_file, search_files) work anywhere under `roots`, except private places: hidden entries
+# directly in the home folder not listed in `hidden_allow`, key folders anywhere, the privacy
+# exclusion list plus `excluded_extra`, and `deny_paths`. With [permissions] mode = "trust",
+# run_command runs everything at once except the hard floor (disk wipes, root/home deletion,
+# shutdown/reboot/suspend, network teardown, key/secret files); sudo is always refused. Every action
+# goes to an owner-only audit log (data/hands_audit.jsonl; no contents), pruned with the tool log.
+# GUI control (desktop: open apps/URLs, windows, typing, mouse, screenshot, clipboard) is in
+# server/tools/gui.py (hands.gui = true).
+enabled = true
+gui = true
+roots = ["~", "/etc", "/var/log", "/opt", "/srv", "/usr/share", "/mnt", "/media", "/tmp"]
+# Full desktop control: normal hidden app/config/state folders are readable (still never key folders
+# like .ssh, secret-name files, or deny_paths). Add entries here on purpose.
+hidden_allow = [".config", ".local", ".cache", ".bashrc", ".profile", ".zshrc", ".zprofile",
+                ".gitconfig", ".gitignore", ".xinitrc", ".Xresources", ".xsession", ".inputrc",
+                ".vimrc", ".tmux.conf", ".editorconfig", ".cargo", ".rustup", ".nvm", ".bun", ".deno",
+                ".icons", ".themes", ".fonts"]
+# Folders she can't read at all. The calendar and notes have tools of their own (server/tools/planner.py), so she doesn't need the files.
+deny_paths = ["~/.local/state/cerys-app/planner"]
+command_timeout_s = 30
+confirmed_timeout_s = 120
+# Other computers she may work on, over your own SSH: copy
+# scripts/hands_agent.py to ~/.local/bin/cerys-agent there,
+# install wtype + ydotool and enable ydotool.service, then add a block like this:
+# [hands.hosts.laptop]
+# ssh = "laptop"                          # Tailscale hostname or ~/.ssh/config alias
+# agent = "python3 ~/.local/bin/cerys-agent"   # optional (the default)
+# aliases = ["laptop-pc"]                 # optional other names she may use
+
+[peers]
+# Messages between two of her, on one computer, through the app's local mailbox. Text only, owner-only, no network. Off: there is
+# one Cerys. dir = "" is ~/.local/state/cerys-app/peers.
+enabled = false
+name = "cerys-phone"
+desktop = "cerys"
+dir = ""                 # empty = the app's own
+max_messages = 200
+max_age_days = 14
+
+# Background replies: when she is not at the desk, answer phone messages with one
+# headless turn of hers in a throwaway HOME/config/workdir (deleted afterwards). Idle is just a
+# filesystem poll; the model loads only for a message and is released after keep_alive. Set
+# auto_reply=false to turn it off. auto_reply_when_open=false pauses while an attached desktop
+# Cerys TUI is running (a detached tmux session does not count). notify sends a generic Web Push.
+auto_reply = false
+auto_reply_when_open = false
+auto_reply_notify = true
+auto_reply_think = "low"       # off|low|medium|high for background replies
+auto_reply_keep_alive = "5m"   # how long Ollama keeps the 35B loaded after a reply
+auto_reply_timeout_s = 120
+auto_reply_max_per_min = 3
+auto_reply_poll_s = 3
+
+[privacy]
+# What the assistant keeps about you, and for how long. Cleanup runs when the service starts and then
+# every hour. Set a *_days value to 0 to keep forever (the caps still apply). Restart after changes.
+conversation_days = 90     # conversations you haven't touched for this long are deleted, with their messages
+tool_log_days = 30         # Settings → Tool activity log (which tool touched what; never note/file contents)
+timings_days = 30          # Settings → Latency
+backup_days = 30           # old versions of overwritten notes/files (workspace/.history)
+backup_versions = 10       # keep at most this many old versions per note/file
+reminder_days = 30         # reminders/timers after they are due (upcoming ones are kept)
+pending_hours = 24         # unconfirmed action requests (coding jobs, stopping a job)
+job_days = 30              # finished coding-job records and their logs
+max_conversations = 300    # beyond this the oldest are deleted
+max_tool_log_rows = 2000
+max_timing_rows = 2000
+max_reminders = 500
+max_jobs = 100
+engine_log_max_mb = 5      # her engine's log (counts and timings only): trimmed to its newest part above this
+# Note and file tools refuse these names, so secrets never reach the model, chat history, backups or logs.
+# Matched against every part of the path, ignoring case. Note: "*secret*" also blocks a note titled "secret santa".
+excluded_names = [".env", ".env.*", "*.key", "*.pem", "*.p12", "*.pfx", "*.kdbx", "*secret*",
+                  "*password*", "*credential*", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+                  ".netrc", ".npmrc", ".pypirc"]

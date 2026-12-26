@@ -1,0 +1,7 @@
+{
+  "kind": "host",
+  "id": "host:example.com",
+  "label": "example.com",
+  "confidence": 0.92,
+  "sources": ["sha256:f808daa33ebda664843ea7da964f841b88b3bdca87d9542773df3e4c8af5869d"]
+}
