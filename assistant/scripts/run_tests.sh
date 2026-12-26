@@ -45,7 +45,7 @@ desk() {
       CERYS_ENGINE_CONFIG="$WORK/engine.json" "$DESK_PY" -m pytest -q -p no:cacheprovider tests) > "$WORK/desk.txt" 2>&1; then
     echo "ok       desk: $(tail -1 "$WORK/desk.txt")"
   else
-    echo "FAILED   desk"; grep -aE '^(FAILED|ERROR|E  )' "$WORK/desk.txt" | head -20 | cut -c1-300; touch "$WORK/failed"
+    echo "FAILED   desk"; grep -aE '^(FAILED|ERROR|E  )' "$WORK/desk.txt" | head -40 | cut -c1-300; touch "$WORK/failed"
   fi
 }
 words() {      # how her words become a page: the same file on the phone and in the app

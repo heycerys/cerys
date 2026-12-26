@@ -42,7 +42,7 @@ jobs:
       - name: What she needs from the system
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg bubblewrap tmux ripgrep
+          sudo apt-get install -y --no-install-recommends ffmpeg bubblewrap tmux ripgrep poppler-utils
       - &namespaces
         name: Allow sandboxes (Ubuntu 24.04 forbids them to ordinary programs)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -56,9 +56,11 @@ jobs:
         run: |
           uv sync --frozen
           uv pip install requests rich prompt_toolkit textual lxml ddgs pytest pytest-asyncio
-      - name: Her tests
-        run: assistant/scripts/run_tests.sh
-        env: { JOBS: 3 }
+      - name: Her brain, voice, hands and phone pages
+        run: assistant/scripts/run_tests.sh brain
+        env: { JOBS: 2 }
+      - name: Her desk
+        run: assistant/scripts/run_tests.sh desk
 
   app:
     name: The app (gateway, login, encryption)
