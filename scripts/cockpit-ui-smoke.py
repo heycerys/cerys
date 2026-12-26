@@ -484,8 +484,14 @@ def main() -> int:
         saved = json.loads(board_file.read_text())
         check(saved["text"] == "smoke: a triangle" and len(saved["strokes"]) == 1
               and len(saved["strokes"][0]["p"]) >= 4, "the board keeps the text and the drawing")
+        # Her answer may be here before the app has finished sending: it must not be written over by the board from before it.
+        driver.js("window.realFetch = window.fetch; window.fetch = async (u, o) => { const r = await window.realFetch(u, o);"
+                  " if (String(o?.body || '').includes('brain_board_send')) await new Promise((done) => setTimeout(done, 2500)); return r; }; return true")
         driver.click(".board-send")
         driver.wait("(document.querySelector('.board-reply')?.innerText || '').includes('Nice sketch')", 10)
+        time.sleep(2.7)
+        check(driver.js("window.fetch = window.realFetch; return document.querySelector('.board-reply')?.innerText || ''").find("Nice sketch") >= 0,
+              "a quick answer stays on the board")
         reply = driver.js("return document.querySelector('.board-reply').innerText")
         check("chuckle" not in reply, "her answer is written on the board, without voice cues")
         driver.click(".form-pick")
