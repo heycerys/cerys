@@ -1,9 +1,10 @@
 requests
 rich
 prompt_toolkit
-duckduckgo-search
-chromadb
-sentence-transformers
+ddgs
 lxml
 textual>=0.80
 pillow
+httpx
+numpy
+websockets

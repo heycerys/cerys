@@ -280,6 +280,28 @@ def engine_context(cfg: dict) -> int | None:
     return _engine_ctx["n"]
 
 
+OLLAMA_WINDOW = 32768                # what the guide says to give it, and what is planned for until Ollama says otherwise
+_ollama_ctx: dict = {"key": None, "at": 0.0, "n": None}
+
+
+def on_ollama(cfg: dict) -> bool:
+    """Whether her model runs in this computer's Ollama instead of her engine (the port says so, as in server/llm.py)."""
+    return engine_is_here(cfg) and str(cfg.get("cerys_url") or "").rstrip("/").endswith(":11434")
+
+
+def ollama_context(cfg: dict) -> int | None:
+    """The window Ollama gives her model. It cuts off what doesn't fit without a word, so planning for more loses the start of a conversation.
+    Asked at most every ten seconds: the toolbar wants to know all the time. None when it isn't Ollama."""
+    if not on_ollama(cfg):
+        return None
+    key = (cfg["cerys_url"], parse_model(str(cfg.get("model") or ""))[1])
+    if _ollama_ctx["key"] != key or time.monotonic() - _ollama_ctx["at"] > 10:
+        import gpu
+        known = _ollama_ctx["n"] if _ollama_ctx["key"] == key else None
+        _ollama_ctx.update(key=key, at=time.monotonic(), n=gpu.ollama_window(*key) or known)      # unloaded after a while: it comes back with the same window
+    return _ollama_ctx["n"] or OLLAMA_WINDOW
+
+
 api_context = lambda: None          # noqa: E731 - bound by llm.py: the active API model's window, or None
 model_context = lambda cfg: None    # noqa: E731 - bound by llm.py: the owner's smaller window for this model, or None
 
@@ -294,7 +316,7 @@ def num_ctx(cfg: dict) -> int:
         except ValueError:
             pass
     if parse_model(str(cfg.get("model") or ""))[0] == "cerys":
-        if n := api_context() or engine_context(cfg):
+        if n := api_context() or ollama_context(cfg) or engine_context(cfg):
             return min(n, model_context(cfg) or n)
     return int(cfg.get("num_ctx") or DEFAULTS["num_ctx"])
 

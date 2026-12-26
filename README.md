@@ -33,7 +33,7 @@ line, what left it.
 
 > [!NOTE]
 > **This is not a release yet.** It runs every day on the computer it was made on, but there is no installer, only Linux is supported, and
-> nobody has set it up on a clean machine from the guide. See [what is missing](ROADMAP.md).
+> the [guide](docs/INSTALL.md) has only been tried on Ubuntu. See [what is missing](ROADMAP.md).
 
 ## Why Cerys
 

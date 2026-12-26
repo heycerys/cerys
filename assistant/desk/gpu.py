@@ -39,17 +39,30 @@ def nvidia_vram_mib(runner=None) -> tuple[int, int]:
         return -1, -1
 
 
+def _ask(u: str, timeout: float = 3):
+    with urllib.request.urlopen(u, timeout=timeout) as r:   # noqa: S310 - localhost
+        return json.loads(r.read())
+
+
+def ollama_window(url: str, model: str, fetch=None) -> int | None:
+    """The context window that Ollama gives this model right now (/api/ps). None while it isn't loaded, or when nothing answers."""
+    try:
+        for m in (fetch or (lambda u: _ask(u, 1)))(f"{url.rstrip('/')}/api/ps").get("models", []):
+            if model in (m.get("name"), m.get("model")):
+                n = m.get("context_length")
+                return n if isinstance(n, int) and n >= 1024 else None
+    except Exception:  # noqa: BLE001 - off, or something else on that port
+        pass
+    return None
+
+
 def ollama_vram_mib(url: str | None = None, fetch=None) -> int:
     """MiB of VRAM currently held by loaded Ollama models (/api/ps). 0 on any
     failure — Ollama being down must never make the guard more permissive; the
     nvidia-smi reading already reflects whatever is resident."""
     url = url or config.load()["ollama_url"]
-    if fetch is None:
-        def fetch(u):
-            with urllib.request.urlopen(u, timeout=3) as r:   # noqa: S310 - localhost
-                return json.loads(r.read())
     try:
-        data = fetch(f"{url.rstrip('/')}/api/ps")
+        data = (fetch or _ask)(f"{url.rstrip('/')}/api/ps")
         return sum(int(m.get("size_vram", 0)) for m in data.get("models", [])) // (1024 * 1024)
     except Exception:
         return 0

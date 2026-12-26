@@ -5,7 +5,7 @@
 #
 # A program on this computer:
 # [servers.filesystem]
-# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/home/you/projects"]
+# command = ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/path/to/projects"]
 # permission = "confirm"
 #
 # A server somewhere else (what she sends it leaves this computer):

@@ -3,6 +3,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import requests
 
@@ -28,6 +29,24 @@ class ConfigTest(unittest.TestCase):
         self.assertNotIn("router_key", cfg)
         self.assertEqual(cfg["num_ctx"], 65536)          # no engine.json to read: the saved/default value
         self.assertEqual(config.DEFAULT_MODEL_ID, config._brain_model()["name"])     # one brain, one model: from its settings
+
+    def test_num_ctx_on_ollama(self):
+        import gpu
+        cfg = dict(config.DEFAULTS, cerys_url="http://127.0.0.1:11434", model="cerys:qwen3:14b", num_ctx=65536)
+        told = {"models": [{"name": "other", "context_length": 9000}, {"name": "qwen3:14b", "model": "qwen3:14b", "context_length": 40960}]}
+        self.assertEqual(gpu.ollama_window("http://127.0.0.1:11434", "qwen3:14b", fetch=lambda u: told), 40960)
+        self.assertIsNone(gpu.ollama_window("http://127.0.0.1:11434", "absent", fetch=lambda u: told))
+        self.assertIsNone(gpu.ollama_window("http://127.0.0.1:11434", "qwen3:14b", fetch=lambda u: ["not", "ollama"]))
+        clean = mock.patch.dict(config._ollama_ctx, {"key": None, "at": 0.0, "n": None})
+        with clean, mock.patch.object(gpu, "ollama_window", return_value=None) as asked:
+            self.assertEqual(config.num_ctx(cfg), 32768, "not loaded yet: what the guide sets, not 65,536")
+            config.num_ctx(cfg)
+            self.assertEqual(asked.call_count, 1, "not asked again for every look at the toolbar")
+        with clean, mock.patch.object(gpu, "ollama_window", return_value=4096):
+            self.assertEqual(config.num_ctx(cfg), 4096, "a window that is too small shows")
+        with clean, mock.patch.object(gpu, "ollama_window") as asked:
+            config.num_ctx(dict(cfg, cerys_url="http://127.0.0.1:8191"))
+            asked.assert_not_called()
 
     def test_num_ctx_follows_her_engine(self):
         eng = Path(os.environ["CERYS_ENGINE_CONFIG"])

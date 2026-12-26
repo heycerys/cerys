@@ -4,8 +4,9 @@
 # forbidden; see scripts/check-nim-profile.sh.
 
 switch("mm", "orc")
-switch("path", "$projectDir/src")
-switch("path", "$projectDir/../bindings/nim/cerys_contracts")
+# From this file's own folder: $projectDir is the folder of the file that is compiled, so src/cerysd.nim didn't find them.
+switch("path", thisDir() & "/src")
+switch("path", thisDir() & "/../bindings/nim/cerys_contracts")
 
 # Checks stay on, including in release builds.
 switch("objChecks", "on")
