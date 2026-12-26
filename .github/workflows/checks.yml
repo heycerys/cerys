@@ -42,7 +42,7 @@ jobs:
       - name: What she needs from the system
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg bubblewrap tmux
+          sudo apt-get install -y --no-install-recommends ffmpeg bubblewrap tmux ripgrep
       - &namespaces
         name: Allow sandboxes (Ubuntu 24.04 forbids them to ordinary programs)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -71,9 +71,11 @@ jobs:
       - name: What it needs
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tmux libsodium23 bubblewrap
+          sudo apt-get install -y --no-install-recommends tmux libsodium23 bubblewrap ripgrep
           python -m pip install rich prompt_toolkit requests textual pytest pytest-asyncio numpy pyyaml pydantic jsonschema pillow lxml
       - *namespaces
+      - name: Which Python has the packages
+        run: echo "CERYS_TEST_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
       - name: The gateway and its controllers
         run: scripts/check-cockpit.sh
       - name: Login, launcher and session

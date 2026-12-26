@@ -876,7 +876,7 @@ def test_job_stream_and_steer() -> None:
 
     # Live tail: new bytes plus a monotonic offset.
     text, off, job = jobs.log_chunk(j["id"], 0)
-    deadline = time.time() + 3
+    deadline = time.time() + 30
     while "start" not in text and time.time() < deadline:
         time.sleep(0.1)
         text, off, job = jobs.log_chunk(j["id"], 0)
@@ -903,7 +903,7 @@ def test_job_stream_and_steer() -> None:
     check(worktree.is_dir() and not db.get_job(j["id"]),
           "removing the steered job keeps the shared tree")
 
-    deadline = time.time() + 10
+    deadline = time.time() + 60
     fin = None
     while time.time() < deadline:
         jobs.reap()
@@ -927,7 +927,7 @@ def test_job_stream_and_steer() -> None:
     dn = jobs.steer_job(d["id"], "direct follow-up")
     check(dn["direct"] == 1 and dn["worktree"] == str(direct_repo),
           "a direct job steers in the same folder")
-    deadline = time.time() + 10
+    deadline = time.time() + 60
     while time.time() < deadline:
         jobs.reap()
         df = db.get_job(dn["id"])

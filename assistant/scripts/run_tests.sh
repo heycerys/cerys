@@ -37,7 +37,7 @@ suite() {
      timeout 300 "$PY" "scripts/test_$name.py" > "$own.txt" 2>&1 || grep -qE '^([0-9]+)/\1 passed' "$own.txt"; then   # the speech library may crash after the last check
     echo "ok       $name"
   else
-    echo "FAILED   $name"; grep -aE '^FAIL|Error' "$own.txt" | head -8 | cut -c1-300; touch "$WORK/failed"
+    echo "FAILED   $name"; grep -aE '^FAIL|Error' "$own.txt" | head -12 | cut -c1-300; touch "$WORK/failed"
   fi
 }
 desk() {

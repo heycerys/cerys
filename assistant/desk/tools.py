@@ -1564,11 +1564,11 @@ def _run_bounded(cmd, cwd: str, *, shell: bool = False, timeout: float | None = 
     import confined
     pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "errors": "replace"}
     if box is None:
-        proc, told = subprocess.Popen(cmd, shell=shell, cwd=cwd, env=confined.outside_env(), **pipes), -1
+        proc, told = subprocess.Popen([confined.SHELL, "-c", cmd] if shell else cmd, cwd=cwd, env=confined.outside_env(), **pipes), -1
     else:
         told, tell = os.pipe()                          # "up" when it started, "left 2" when it had left programs running
         try:                                            # no keyboard in there: what holds a terminal can also type into it
-            proc = box.start(["/bin/sh", "-c", cmd] if shell else cmd, cwd, fresh=fresh, status=tell, stdin=subprocess.DEVNULL, **pipes)
+            proc = box.start([confined.SHELL, "-c", cmd] if shell else cmd, cwd, fresh=fresh, status=tell, stdin=subprocess.DEVNULL, **pipes)
         except BaseException:
             os.close(told)
             raise
@@ -1599,10 +1599,11 @@ def _run_bounded(cmd, cwd: str, *, shell: bool = False, timeout: float | None = 
 
 
 def _goes_online(tool: str, cmd, text: str, cwd: str) -> list[str]:
+    import confined
     import net_ledger
     try:
         words = net_ledger.words()
-        return words.code(text) if tool == "run_python" else words.programs(text, cwd) if tool == "run_shell" else words.file(cmd[1] if cmd[0] in (sys.executable, "/bin/sh") else cmd[0])
+        return words.code(text) if tool == "run_python" else words.programs(text, cwd) if tool == "run_shell" else words.file(cmd[1] if cmd[0] in (sys.executable, confined.SHELL) else cmd[0])
     except Exception:  # noqa: BLE001 - only for the log: it never stops a command
         return []
 
@@ -1684,7 +1685,8 @@ def run_file(path: str, cwd: str = "", args: str = "", outside: bool = False) ->
     if p.suffix == ".py":
         cmd = [sys.executable, str(p), *extra]
     elif p.suffix in (".sh", ".bash"):
-        cmd = ["/bin/sh", str(p), *extra]
+        import confined
+        cmd = [confined.SHELL, str(p), *extra]
     else:
         cmd = [str(p), *extra]
     if not os.access(cmd[0], os.X_OK):

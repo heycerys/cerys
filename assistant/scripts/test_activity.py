@@ -397,6 +397,9 @@ def routes():
 # ---------------------------------------------------------------- the voice socket
 def voice_socket():
     from server.app import app
+    if not (MODELS_DIR / "kokoro-v1.0.onnx").exists():
+        print("skip the voice socket: the voice model isn't here (scripts/setup_server.sh gets it)")
+        return
     voice._connects.clear()
     login = settings["server"]["allowed_logins"][0]
 

@@ -16,6 +16,6 @@ What it **uses**, and gets from its own place when you install it, with the exac
 - **Her desk:** Rich, prompt_toolkit, Textual, Chroma, sentence-transformers, lxml
 - **The app:** Svelte, Vite, Tauri, CodeMirror, xterm.js
 - **The kernel and the editor:** Nim, SQLite, libsodium, nim-regex, parsetoml
-- **Beside it:** SearXNG, Ollama, Tailscale, bubblewrap, tmux, ffmpeg
+- **Beside it:** SearXNG, Ollama, Tailscale, bubblewrap, ripgrep, tmux, ffmpeg
 
 Names of other products belong to their owners. This project has no connection with them.

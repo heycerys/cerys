@@ -383,19 +383,25 @@ class Sampler(threading.Thread):
         cmd = ["systemctl"] + ([] if system else ["--user"]) + ["show", "-p", "ControlGroup", "--value", unit]
         cg = subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
         self.cg = Path("/sys/fs/cgroup" + cg) if cg else None
-        self.smi = subprocess.Popen(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits",
-                                     "-lms", "500"], stdout=subprocess.PIPE, text=True)
+        try:
+            self.smi = subprocess.Popen(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits",
+                                         "-lms", "500"], stdout=subprocess.PIPE, text=True)
+        except OSError:                 # no NVIDIA card: its memory isn't measured, the rest is
+            self.smi = None
 
     def run(self):
-        out = self.smi.stdout
-        while out and not self.stop.is_set():
-            line = out.readline()
-            if not line:
-                break
-            try:
-                self.vram_peak = max(self.vram_peak, int(line.strip().split()[0]))
-            except (ValueError, IndexError):
-                pass
+        out = self.smi.stdout if self.smi else None
+        while not self.stop.is_set():
+            if out is None:
+                self.stop.wait(0.5)
+            else:
+                line = out.readline()
+                if not line:
+                    break
+                try:
+                    self.vram_peak = max(self.vram_peak, int(line.strip().split()[0]))
+                except (ValueError, IndexError):
+                    pass
             if self.cg:
                 try:
                     self.cg_peak = max(self.cg_peak, int((self.cg / "memory.current").read_text()))
@@ -404,7 +410,8 @@ class Sampler(threading.Thread):
 
     def finish(self) -> dict:
         self.stop.set()
-        self.smi.terminate()
+        if self.smi:
+            self.smi.terminate()
         peak_since_start = None
         if self.cg:
             try:

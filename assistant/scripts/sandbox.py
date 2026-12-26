@@ -245,7 +245,8 @@ def _find(root: Path, skip: tuple[str, ...] = ()) -> list[str]:
         cmd.append(str(root))
     else:
         cmd = ["find", str(root), "-xdev", "("] + [x for d in _NOT_LOOKED_IN for x in ("-name", d, "-o")][:-1] + [")", "-prune", "-o", "-type", "f", "("]
-        cmd += [x for n in names for x in ("-iname", n, "-o")][:-1] + [")", "-print0"]
+        cmd += [x for n in names for x in ("-iname", n, "-o")] + [x for n in names if n in _WORDS for x in ("-ipath", f"*/{n}/*", "-o")]      # and what lies in a folder with such a name
+        cmd = cmd[:-1] + [")", "-print0"]
     try:
         r = subprocess.run(cmd, capture_output=True, timeout=60, stdin=subprocess.DEVNULL, cwd="/")
     except (OSError, subprocess.TimeoutExpired) as e:

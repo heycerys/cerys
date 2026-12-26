@@ -1,6 +1,7 @@
 """P0.2 — rich grep/glob and read_file quality (temp project only)."""
 
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -49,6 +50,7 @@ class SearchBase(unittest.TestCase):
         return p
 
 
+@unittest.skipUnless(shutil.which("rg"), "ripgrep isn't installed")
 class GrepTest(SearchBase):
     def test_regex_literal_and_case(self):
         out = tools.grep_files(r"def\s+foo", path="src")
@@ -170,6 +172,7 @@ class GrepTest(SearchBase):
             self.assertIn("literal", bad.lower())
 
 
+@unittest.skipUnless(shutil.which("rg"), "ripgrep isn't installed")
 class GlobTest(SearchBase):
     def test_glob_newest_first_and_skips_junk(self):
         out = tools.glob_files("*.py")

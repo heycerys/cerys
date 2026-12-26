@@ -403,7 +403,7 @@ try:
     FIREFOX = {"address": "0xabc", "class": "firefox", "title": "YouTube — Mozilla Firefox", "pid": 42}
     KITTY = {"address": "0xdef", "class": "kitty", "title": "Cerys REPL", "pid": 43}
     CERYS_APP = {"address": "0xa4d", "class": "cerys-cockpit", "title": "Cerys", "pid": 44}
-    saved = {k: getattr(hands, k) for k in ("_hypr_clients", "_run_gui", "_binary", "_spawn_detached",
+    saved = {k: getattr(hands, k) for k in ("_hypr_clients", "_hyprland_ok", "_run_gui", "_binary", "_spawn_detached",
                                              "_desktop_entries", "_wtype", "_default_browser", "GUI_WAIT_S",
                                              "CLOSE_WAIT_S", "HANDOFF_GRACE_S")}
     old_hypr_sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
@@ -416,6 +416,7 @@ try:
         hands._CHOSEN_WORKSPACE.update(name="", until=0.0)
         return desk
     hands._binary = lambda name, hint="": f"/usr/bin/{name}"
+    hands._hyprland_ok = lambda: bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))      # whether or not hyprctl is installed here
     hands._desktop_entries = lambda: entries
     hands._wtype = lambda: "/usr/bin/wtype"
     hands._default_browser = lambda: (["/usr/lib/firefox/firefox"], "Firefox", {"firefox"})
@@ -901,11 +902,15 @@ try:
         n0 = len(looked)
         check("a gone session is looked up again; nothing live = no Hyprland (not the dead signature)",
               hands._hypr_sig() == "" and len(looked) == n0 + 1, len(looked))
+        find = hands._binary
+        hands._binary = lambda name, hint="": f"/usr/bin/{name}"
         try:
             hands._hypr_clients()
             check("no Hyprland: a plain 'not logged in' error", False)
         except hands.HandsError as e:
             check("no Hyprland: a plain 'not logged in' error", "logged in" in str(e), str(e))
+        finally:
+            hands._binary = find
         check("nothing found a moment ago: not looked up again on every call", len(looked) == n0 + 1, len(looked))
     finally:
         hands.DISCOVER_DESKTOP = False

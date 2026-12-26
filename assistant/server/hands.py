@@ -1031,6 +1031,13 @@ def _binary(name: str, hint: str = "") -> str:
     return path
 
 
+def _hyprctl() -> str | None:
+    try:
+        return _binary("hyprctl")
+    except HandsError:
+        return None
+
+
 def _run_gui(argv: list[str], timeout: float = 15, input_text: str | None = None) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(argv, cwd=HOME, env=_env(), input=input_text, capture_output=True,
@@ -1132,7 +1139,7 @@ def _ws_sort_key(name: str):
 
 
 def _hypr_workspaces() -> list[dict]:
-    hyprctl = shutil.which("hyprctl", path=_env()["PATH"])
+    hyprctl = _hyprctl()
     if not hyprctl or not _hypr_sig():
         return []
     try:
@@ -2410,7 +2417,7 @@ SCREENSHOT_DIR = DATA_DIR / "screenshots"
 
 
 def _monitors() -> list[dict]:
-    hyprctl = shutil.which("hyprctl", path=_env()["PATH"])
+    hyprctl = _hyprctl()
     if not hyprctl or not _hypr_sig():
         return []
     try:
