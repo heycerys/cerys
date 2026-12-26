@@ -1,4 +1,4 @@
-## libsodium FFI shim (ADR-0002, D11: crypto is never hand-rolled).
+## libsodium FFI shim (crypto is never hand-rolled).
 ##
 ## The only cryptographic primitives the kernel may use. Array parameters are
 ## passed as opaque pointers from Nim; nothing here dereferences a raw pointer.

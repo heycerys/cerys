@@ -1,4 +1,4 @@
-"""Cerys's three model slots, for the Settings page and the Model tab's dropdown (ADR-0034).
+"""Cerys's three model slots, for the Settings page and the Model tab's dropdown.
 
   slots_get                              the slots, every model to choose from, what she runs, and a switch in progress
   slots_set {slot, name, activate?}      another model for a slot; ``activate`` allows the switch this is for the active one

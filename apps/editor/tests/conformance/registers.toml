@@ -1,4 +1,4 @@
-# Phase 3: registers ("a-"z, "A-"Z append, "0, "1-"9, "-, "_, "/). Expected
+# registers ("a-"z, "A-"Z append, "0, "1-"9, "-, "_, "/). Expected
 # results from Vim 9.2. The "+ / "* clipboard registers are tested in test_registers.py.
 
 [[case]]

@@ -114,8 +114,15 @@ Her brain as a living picture: regions light up with the kind of thing she is do
 | Sketchboard | Write and draw together. Nothing reaches her until you press Send | Ready |
 
 ### Think Tank
-Questions that deserve more than an answer. It shows every web search word for word, and waits for your yes. *The engine behind it isn't part of this repository
-yet; the demo shows how it works.*
+Questions that deserve more than an answer, on your own model. Code: `think-tank/`.
+
+| Feature | What it does | State |
+|---|---|---|
+| Ask | Any question, or a situation to get out of. It thinks in several ways, attacks its own answers and scores what survives. Never on a model somewhere else | Ready |
+| Research runs | One industry: early signs on the web, predictions, ideas, a critic, a ranked report | Ready |
+| The Council | Three or four seats argue one idea in turns. You hold the gavel, and it ends with a verdict | Ready |
+| Searches with a yes | You see every web search word for word before it goes out, and can change or refuse it | Ready |
+| It knows Cerys | Asked about her or itself, it reads the documents of this repository first | Ready |
 
 ### Model
 What her model is doing: speed, memory, requests and temperatures, read-only, for the Strata engine. See [Her models](#her-models).

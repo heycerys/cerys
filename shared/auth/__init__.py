@@ -1,4 +1,4 @@
-"""Shared local entry gate (ADR-0017)."""
+"""Shared local entry gate."""
 
 from .entry_gate import (  # noqa: F401
     AuthError,

@@ -95,7 +95,7 @@ before = "|abc foo"
 keys = "/foo<Esc>"
 after = "|abc foo"
 
-# Regression cases for the Part A.8 fixes (Phase 1)
+# Regression cases for earlier faults
 
 [[case]]
 name = "replace all with overlapping pattern"

@@ -1,5 +1,5 @@
 ## RFC3339 timestamps. The kernel emits UTC with milliseconds and accepts any
-## explicit offset on input (ADR-0004).
+## explicit offset on input.
 
 import std/[strutils, times]
 

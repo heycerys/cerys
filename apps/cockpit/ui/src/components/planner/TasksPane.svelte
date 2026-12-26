@@ -1,5 +1,5 @@
 <script>
-  // The Planner's Tasks: what Cerys's brain runs by itself (tasks_control.py, ADR-0039). Asked for only while it is on screen.
+  // The Planner's Tasks: what Cerys's brain runs by itself (tasks_control.py). Asked for only while it is on screen.
   import { onMount } from "svelte";
   import { ctx, deleteItem, deleteThing, toast } from "../../lib/contextmenu.js";
   import { last, moment, newForm, riskText, state as stateOf, summary, toForm } from "../../lib/tasks.js";

@@ -1,4 +1,4 @@
-# Phase 3: f / F / t / T, ; and , and % (matching bracket, N%).
+# f / F / t / T, ; and , and % (matching bracket, N%).
 # Expected results come from Vim 9.2 (tests/vim_oracle.py).
 
 [[case]]

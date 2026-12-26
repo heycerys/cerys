@@ -9,7 +9,7 @@ from pathlib import Path
 
 os.environ["CERYS_ACTIVITY"] = "0"
 # Never the owner's own memory, settings or voice. test_memory.py deletes the memory file before each test, and without this it was the real
-# one (2026-12-22: a run without CERYS_USER_MEMORY deleted it). So a place in their folders isn't taken from outside either.
+# one (a run without CERYS_USER_MEMORY deleted it). So a place in their folders isn't taken from outside either.
 _own = tempfile.mkdtemp(prefix="cerys-test-own-")
 for _name, _file in (("CERYS_USER_MEMORY", "mem.md"), ("CERYS_DESK_CONFIG_DIR", "cfg"), ("CERYS_VOICE_FILE", "voice.json")):
     _given = os.environ.get(_name, "")

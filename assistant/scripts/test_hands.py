@@ -62,7 +62,7 @@ try:
     readable = [H, H / "cerys-app/README.md", H / "proj/.gitignore", H / "proj/.github/workflows/ci.yml",
                 H / ".config/systemd/user/assistant.service", H / ".config/fish/fish_variables",
                 H / ".local/share/cerys/state.txt", H / ".cache/app/cache.bin",
-                H / "assistant/README.md", H / "cerys/INVENTORY.md"]
+                H / "assistant/README.md", H / "cerys/NOTES.md"]
     for p in readable:
         check(f"readable: {p}", hands.private_reason(p) is None, hands.private_reason(p))
     check("outside roots: /proc/self/environ", hands.path_status("/proc/self/environ")[0] == "outside")
@@ -679,8 +679,7 @@ try:
                 check("unknown monitor refused", "no monitor named" in str(e), str(e))
         finally:
             hands._monitors = old_mons
-        # Pointing: x/y are 0-1000 across the last screenshot (what her vision model answers in; measured on
-        # 2026-12-18), never raw screen pixels. That mismatch is why her clicks never landed.
+        # Pointing: x/y are 0-1000 across the last screenshot (what her vision model answers in), never raw screen pixels. That mismatch is why her clicks never landed.
         desk = use_desk(KITTY)
         desk.monitors = [{"name": "DP-1", "focused": True, "width": 2560, "height": 1440, "x": 0, "y": 0, "scale": 1},
                          {"name": "HDMI-A-1", "focused": False, "width": 1920, "height": 1080, "x": -1920, "y": 0,

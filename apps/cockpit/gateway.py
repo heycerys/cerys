@@ -1,4 +1,4 @@
-"""Cerys cockpit gateway (ADR-0020 scaffold).
+"""Cerys cockpit gateway.
 
 A loopback-only HTTP + Server-Sent-Events facade over ``CerysSession`` and the
 local entry gate. The packaged desktop app will speak the same command/event
@@ -137,7 +137,7 @@ CSP = (
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
-ADDONS = addon_classes()                     # what this copy of the app has besides its own tabs (ADR-0045)
+ADDONS = addon_classes()                     # what this copy of the app has besides its own tabs
 
 ALLOWED_COMMANDS = frozenset().union(*(kind.commands for kind in ADDONS.values())) | frozenset({
     "input", "cancel", "next_mode", "set_mode", "snapshot", "heartbeat",
@@ -250,21 +250,21 @@ class SessionHost:
         self.gate = gate
         # The Brain module: her live activity and voice mode (Cerys's brain_link).
         self.brain = brain or BrainController(hub)
-        # The Think Tank module: the owner's ~/think-tank, wrapped in place (its runs use Cerys's brain by default).
+        # The Think Tank module: the owner's ~/cerys/think-tank, wrapped in place (its runs use Cerys's brain by default).
         self.thinktank = thinktank or ThinkTankController(hub)
-        # The Model module: read-only Strata telemetry dashboard (local loopback only, ADR-0032).
+        # The Model module: read-only Strata telemetry dashboard (local loopback only).
         self.model = model or ModelController()
-        # The Planner module: calendar and notes as local owner-only files (ADR-0033). It keeps nothing in memory.
+        # The Planner module: calendar and notes as local owner-only files. It keeps nothing in memory.
         self.planner = planner or PlannerStore()
-        # The Settings page: a front for settings that live elsewhere (ADR-0034).
+        # The Settings page: a front for settings that live elsewhere.
         self.settings = SettingsController(self, demo=isinstance(session, FakeSession))
         # Cerys's model slots and the switch: what Settings and the Model tab's dropdown both use.
         self.slots = ModelSlots(self, hub, demo=isinstance(session, FakeSession))
-        # Her models' tests, library, settings and speed (ADR-0036): the Model tab's "Her models" page.
+        # Her models' tests, library, settings and speed: the Model tab's "Her models" page.
         self.care = ModelCare(self, hub, demo=isinstance(session, FakeSession))
-        # Agent View: every AI agent at work, from Cerys's brain (ADR-0036).
+        # Agent View: every AI agent at work, from Cerys's brain.
         self.agents = AgentView(self.brain, demo=isinstance(session, FakeSession))
-        # The Planner's Tasks: what Cerys's brain runs by itself (ADR-0039).
+        # The Planner's Tasks: what Cerys's brain runs by itself.
         self.tasks = TaskList(self.brain, demo=isinstance(session, FakeSession))
         self.telegram = TelegramControl(self.brain, demo=isinstance(session, FakeSession))
         self.skills = SkillsControl(self.brain, demo=isinstance(session, FakeSession))
@@ -386,7 +386,7 @@ class SessionHost:
             except Exception:
                 pass
 
-    # -- encrypted state (ADR-0030) --------------------------------------
+    # -- encrypted state --------------------------------------
     @staticmethod
     def state_status() -> dict:
         """``none`` (no key set up), ``locked`` or ``unlocked``."""
@@ -1278,7 +1278,7 @@ class SessionHost:
             raise ValueError(f"could not do that: {exc.strerror or type(exc).__name__}") from exc
 
     def picture(self, ident: object, action: str = "") -> dict:
-        """Something she looked at (ADR-0044): the picture itself, a copy in the downloads, or in their picture viewer. Only ever by its id."""
+        """Something she looked at: the picture itself, a copy in the downloads, or in their picture viewer. Only ever by its id."""
         fn = getattr(self.session, {"": "picture", "save": "save_picture", "open": "open_picture"}[action], None)
         if fn is None:
             raise ValueError("this Cerys can't do that yet")
@@ -1640,7 +1640,7 @@ class CerysSessionAdapter:
 # Command dispatch: one allowlist for HTTP and stdio
 # ---------------------------------------------------------------------------
 def module_surface_view() -> dict:
-    """Safe module-tab metadata from the one registry (ADR-0019).
+    """Safe module-tab metadata from the one registry.
 
     The UI gets labels, readiness and the install hint only.  Commands, working
     directories and headless entry points stay in the gateway/registry.

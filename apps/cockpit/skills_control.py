@@ -1,4 +1,4 @@
-"""Cerys's skills, in Settings (ADR-0044): a page for the ones her brain keeps, the same on the phone and in both Repls.
+"""Cerys's skills, in Settings: a page for the ones her brain keeps, the same on the phone and in both Repls.
 
   skills_list                                   every skill: name, when she uses it, whose it is, on or off
   skill_get     {name}                          with its text

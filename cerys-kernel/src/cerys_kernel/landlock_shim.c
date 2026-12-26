@@ -1,7 +1,7 @@
 /*
- * landlock_shim.c — the sandbox's file and signal confinement (ADR-0038).
+ * landlock_shim.c — the sandbox's file and signal confinement.
  *
- * Audited FFI surface #5 (ADR-0002). Applied in the child after the optional
+ * Audited FFI surface #5. Applied in the child after the optional
  * network namespace and before the seccomp baseline. The kernel ABI is spelled
  * out here (it is stable) so that a build does not depend on how new the
  * installed headers are; rights an older kernel lacks are left out.

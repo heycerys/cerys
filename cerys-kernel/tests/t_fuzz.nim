@@ -1,7 +1,7 @@
 ## Deterministic fuzz pass over the kernel's parsers and stores.
 ##
 ## Not a coverage-guided fuzzer: this is the seeded regression target CI runs so
-## every parser is exercised with hostile input on every build (ADR-0002 §5).
+## every parser is exercised with hostile input on every build.
 
 import std/[json, os, random, strutils]
 

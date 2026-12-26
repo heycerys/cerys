@@ -1,4 +1,4 @@
-"""The Settings page's commands (ADR-0034): preferences, the password change, the network log and program keys."""
+"""The Settings page's commands: preferences, the password change, the network log and program keys."""
 
 from __future__ import annotations
 

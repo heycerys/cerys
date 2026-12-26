@@ -529,7 +529,7 @@ class Generator:
                 'version       = "0.1.0"\n'
                 'author        = "Cerys"\n'
                 'description   = "Generated Cerys contract bindings"\n'
-                'license       = "proprietary"\n'
+                'license       = "Apache-2.0"\n'
                 'srcDir        = "."\n'
                 'requires      = "nim >= 2.2.14"\n'
                 'task test, "Run contract fixtures":\n'

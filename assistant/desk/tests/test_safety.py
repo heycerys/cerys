@@ -269,7 +269,7 @@ class SelfEditGrantTest(unittest.TestCase):
 
 
 class ReadOnlyRootTest(unittest.TestCase):
-    """Attachments are readable, never writable or executable (ADR-0023)."""
+    """Attachments are readable, never writable or executable."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

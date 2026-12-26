@@ -1,4 +1,4 @@
-"""The Planner store (shared/planner.py) and its gateway commands (ADR-0033)."""
+"""The Planner store (shared/planner.py) and its gateway commands."""
 
 from __future__ import annotations
 
@@ -293,7 +293,7 @@ class SealedTests(Base):
         self.assertEqual(self.days("2026-12-21", "2026-12-21"), ["2026-12-21"])
 
     def test_a_key_of_its_own_opens_only_that_store(self):
-        """The phone's unlock (ADR-0035): one store gets the key, the session stays locked."""
+        """The phone's unlock: one store gets the key, the session stays locked."""
         state_crypto.init_state_key("correct horse battery")
         raw = state_crypto.unlock_state_key("correct horse battery")
         state_crypto.lock_state()

@@ -1,4 +1,4 @@
-"""Encrypted state at rest — key lifecycle and file primitive (ADR-0030).
+"""Encrypted state at rest — key lifecycle and file primitive.
 
 This is the phase-1 foundation, not a migration of existing data:
 
@@ -11,7 +11,7 @@ This is the phase-1 foundation, not a migration of existing data:
 * nothing is deleted or rewritten until a caller explicitly asks for it.
 
 The raw runtime key is readable by a same-UID process, exactly like the entry
-gate session (ADR-0017/0028). This protects a locked disk/laptop and a locked
+gate session. This protects a locked disk/laptop and a locked
 session, not a compromised account.
 """
 

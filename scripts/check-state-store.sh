@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B3 phase-3c gate (ADR-0031): explicit sealed SQLite snapshots.
+# Checks: explicit sealed SQLite snapshots.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

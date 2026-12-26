@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f1eee5">
+  <title>AI Think Tank</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect x='1' y='1' width='34' height='34' rx='6' fill='%23171b17'/%3E%3Cpath d='M18 9l7.8 4.5v9L18 27l-7.8-4.5v-9z' fill='none' stroke='%23f4f1e8' stroke-width='1.6'/%3E%3Ccircle cx='18' cy='18' r='3.3' fill='%23e04e26'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <button type="button" class="brand" data-goto="overview" aria-label="AI Think Tank — overview">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 36 36">
+          <rect x="1" y="1" width="34" height="34" rx="6" fill="#171b17"/>
+          <g fill="none" stroke="#f4f1e8" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 9l7.8 4.5v9L18 27l-7.8-4.5v-9z"/>
+            <path d="M18 9V5M25.8 13.5l3.5-2M25.8 22.5l3.5 2M18 27v4M10.2 22.5l-3.5 2M10.2 13.5l-3.5-2"/>
+          </g>
+          <g fill="#f4f1e8">
+            <circle cx="18" cy="5" r="1.15"/><circle cx="29.3" cy="11.5" r="1.15"/><circle cx="29.3" cy="24.5" r="1.15"/>
+            <circle cx="18" cy="31" r="1.15"/><circle cx="6.7" cy="24.5" r="1.15"/><circle cx="6.7" cy="11.5" r="1.15"/>
+          </g>
+          <circle cx="18" cy="18" r="3.3" fill="#e04e26"/>
+          <circle cx="18" cy="18" r="1.05" fill="#f4f1e8"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <strong>AI Think Tank</strong>
+        <span>local-first research</span>
+      </span>
+    </button>
+
+    <div class="nav-label mono">INDEX</div>
+    <nav id="nav" aria-label="Main">
+      <button data-view="overview" class="active">
+        <span class="nav-idx">01</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M5.5 5.5l13 13M18.5 5.5l-13 13"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/></svg>
+        <span class="nav-name">Overview</span>
+      </button>
+      <button data-view="runs">
+        <span class="nav-idx">02</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h5V5h9"/><circle cx="5" cy="19" r="1.9"/><circle cx="19" cy="5" r="1.9"/></svg>
+        <span class="nav-name">Runs</span>
+      </button>
+      <button data-view="ideas">
+        <span class="nav-idx">03</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l7.4 4.3v8.9L12 20.8l-7.4-4.4V7.5z"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg>
+        <span class="nav-name">Ideas</span>
+      </button>
+      <button data-view="signals">
+        <span class="nav-idx">04</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3l2.2-6 3.6 12 2.4-8 1.4 2H21"/></svg>
+        <span class="nav-name">Signals</span>
+      </button>
+      <button data-view="predictions">
+        <span class="nav-idx">05</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></svg>
+        <span class="nav-name">Predictions</span>
+      </button>
+      <button data-view="settings">
+        <span class="nav-idx">06</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7M16 7h4M4 17h4M13 17h7"/><circle cx="13.5" cy="7" r="2.3"/><circle cx="10.5" cy="17" r="2.3"/></svg>
+        <span class="nav-name">Settings</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="foot-label mono">ENDPOINT</div>
+      <div class="provider-line"><span class="dot" id="providerDot"></span><span id="providerLabel">Loading…</span></div>
+      <div class="muted small mono" id="versionLabel"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-copy">
+        <div class="kicker mono"><span class="kicker-mark">✳</span> THINK TANK <span class="kicker-slash">/</span> SIGNAL DESK</div>
+        <h1 id="pageTitle">Overview</h1>
+        <p class="muted" id="pageSub">Spot the storm before it hits.</p>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn primary" id="newRunBtn"><span class="btn-plus" aria-hidden="true">+</span> New run</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast" role="status"></div>
+
+    <section id="view-overview" class="view active">
+      <div class="hero" id="hero">
+        <canvas id="heroTrace" aria-hidden="true"></canvas>
+        <div class="hero-inner">
+          <div class="hero-meta mono">
+            <span>FIG. 01 — SIGNAL ROUTING DESK</span>
+            <span class="hero-meta-r">7 STAGES · 5 AGENTS · 1 RUN</span>
+          </div>
+          <div class="hero-grid">
+            <div class="hero-copy">
+              <span class="eyebrow mono">RESEARCH FIRST · IDEAS SECOND</span>
+              <h2>Spot the <em>storm</em> before it hits.</h2>
+              <p>Pick an industry. Scouts gather leading signals from the web, a forecaster connects them, inventors pitch software ideas, a critic hunts real competitors, and judges rank the survivors.</p>
+            </div>
+            <form id="quickRunForm" class="run-form">
+              <label for="quickIndustry" class="mono">INDUSTRY / TARGET SECTOR</label>
+              <div class="input-row">
+                <input id="quickIndustry" list="industryList" placeholder="e.g. developer tooling" autocomplete="off" maxlength="100">
+                <datalist id="industryList"></datalist>
+                <button class="btn primary" type="submit" id="quickRunBtn">Start run</button>
+              </div>
+              <div class="chips-wrap">
+                <span class="chips-label mono">SAVED SECTORS</span>
+                <div class="chips" id="industryChips"></div>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div id="activeBanner"></div>
+
+      <div class="stat-grid" id="statGrid"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="kicker mono">LOG / LATEST</div>
+            <h3>Recent runs</h3>
+          </div>
+          <button class="btn ghost sm" data-goto="runs">View all →</button>
+        </div>
+        <div id="recentRuns"></div>
+      </div>
+
+      <div class="card pipeline-card">
+        <div class="card-head">
+          <div>
+            <div class="kicker mono">PROCESS MAP</div>
+            <h3>How a run works</h3>
+          </div>
+          <span class="mono card-note">SEVEN STAGES · ONE PASS</span>
+        </div>
+        <div class="pipeline" id="pipelineSteps"></div>
+      </div>
+    </section>
+
+    <section id="view-runs" class="view">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="kicker mono">ARCHIVE / ALL</div>
+            <h3>All runs</h3>
+          </div>
+          <button class="btn ghost sm" id="refreshRunsBtn">Refresh</button>
+        </div>
+        <div id="runsList"></div>
+      </div>
+    </section>
+
+    <section id="view-run" class="view">
+      <div id="searchAsk"></div>
+        <div id="runDetail"></div>
+    </section>
+
+    <section id="view-ideas" class="view">
+      <div class="toolbar card">
+        <input id="ideasSearch" placeholder="Search ideas…" autocomplete="off" aria-label="Search ideas">
+        <select id="ideasRunFilter" aria-label="Filter by run"><option value="all">All runs</option></select>
+        <select id="ideasStatusFilter" aria-label="Filter by status">
+          <option value="all">All statuses</option>
+          <option value="top">Top picks</option>
+          <option value="keep">Survivors</option>
+          <option value="drop">Cut by critic</option>
+        </select>
+      </div>
+      <div id="ideasList"></div>
+    </section>
+
+    <section id="view-signals" class="view">
+      <div class="toolbar card">
+        <select id="signalsKindFilter" aria-label="Filter signals">
+          <option value="all">All signals</option>
+          <option value="leading">Leading only</option>
+          <option value="lagging">Lagging only</option>
+        </select>
+        <button class="btn ghost sm" id="refreshSignalsBtn">Refresh</button>
+      </div>
+      <div id="signalsList"></div>
+    </section>
+
+    <section id="view-predictions" class="view">
+      <div class="toolbar card">
+        <span class="muted small">Predictions are logged with a check-back date so you can score them later.</span>
+        <button class="btn ghost sm" id="refreshPredictionsBtn">Refresh</button>
+      </div>
+      <div id="predictionsList"></div>
+    </section>
+
+    <section id="view-settings" class="view">
+      <form id="modelForm" class="card form-card" autocomplete="off">
+        <div class="kicker mono">SECTION 01 / MODEL ROUTING</div>
+        <div class="card-head">
+          <h3>Model provider</h3>
+        </div>
+        <p class="muted small">Use Cerys's brain (her one model, on this machine), any local Ollama model, or any OpenAI-compatible API (OpenAI, Anthropic-compatible gateway, OpenRouter). API keys are stored locally in <code>data/secrets.json</code> with owner-only permissions and are never shown again; Cerys's model key stays in its own file.</p>
+
+        <div class="segmented" id="providerToggle">
+          <label><input type="radio" name="provider" value="cerys"> <span>Cerys's brain</span></label>
+          <label><input type="radio" name="provider" value="ollama"> <span>Local Ollama</span></label>
+          <label><input type="radio" name="provider" value="api"> <span>OpenAI-compatible API</span></label>
+        </div>
+
+        <div class="grid2">
+          <div class="subcard" id="cerysCard">
+            <h4>Cerys's brain</h4>
+            <p class="muted small">Her one model through her model door. Nothing to pick: she runs whatever <code>/model</code> chose. Make the key once in <code>~/cerys/assistant</code>: <code>scripts/model_keys.py add thinktank</code>.</p>
+            <label>Model door
+              <input id="cerysBaseUrl" placeholder="http://127.0.0.1:8190/v1">
+            </label>
+            <label>Key file
+              <input id="cerysKeyFile" placeholder="~/.config/cerys/keys/thinktank.key" spellcheck="false">
+            </label>
+          </div>
+
+          <div class="subcard" id="ollamaCard">
+            <h4>Ollama</h4>
+            <label>Base URL
+              <input id="ollamaBaseUrl" placeholder="http://localhost:11434">
+            </label>
+            <label>Default model
+              <input id="ollamaDefaultModel" list="ollamaModelList" placeholder="qwen3:8b">
+            </label>
+            <datalist id="ollamaModelList"></datalist>
+            <div class="row wrap gap-sm">
+              <button type="button" class="btn ghost sm" id="refreshOllamaBtn">Refresh models</button>
+              <span id="ollamaModelsHint" class="muted small mono"></span>
+            </div>
+          </div>
+
+          <div class="subcard" id="apiCard">
+            <h4>OpenAI-compatible API</h4>
+            <label>Base URL
+              <input id="apiBaseUrl" placeholder="https://api.openai.com/v1">
+            </label>
+            <label>Default model
+              <input id="apiDefaultModel" list="apiModelList" placeholder="model name from your provider">
+            </label>
+            <datalist id="apiModelList"></datalist>
+            <label>API key
+              <input id="apiKeyInput" type="password" autocomplete="new-password" placeholder="Leave blank to keep current key">
+            </label>
+            <div class="row between">
+              <span id="apiKeyStatus" class="muted small mono"></span>
+              <button type="button" class="btn ghost sm" id="clearApiKeyBtn">Clear key</button>
+            </div>
+            <div class="grid2 tight">
+              <label>Input $ / 1M tokens
+                <input id="apiInCost" type="number" min="0" step="0.01" placeholder="0">
+              </label>
+              <label>Output $ / 1M tokens
+                <input id="apiOutCost" type="number" min="0" step="0.01" placeholder="0">
+              </label>
+            </div>
+            <div class="row wrap gap-sm">
+              <button type="button" class="btn ghost sm" id="refreshApiModelsBtn">Fetch model list</button>
+              <span id="apiModelsHint" class="muted small mono"></span>
+            </div>
+          </div>
+        </div>
+
+        <h4>Model per role <span class="normal">blank = provider default</span></h4>
+        <div class="role-grid" id="roleGrid"></div>
+
+        <div class="row wrap gap-sm form-actions">
+          <button type="submit" class="btn primary">Save model settings</button>
+          <button type="button" class="btn" id="testModelBtn">Test default route</button>
+          <span id="modelTestResult" class="muted small mono"></span>
+        </div>
+      </form>
+
+      <form id="runSettingsForm" class="card form-card" autocomplete="off">
+        <div class="kicker mono">SECTION 02 / SEARCH · BUDGETS · SCORING</div>
+        <div class="card-head">
+          <h3>Search &amp; run settings</h3>
+        </div>
+        <div class="grid3">
+          <label>Search provider
+            <select id="searchProvider"></select>
+          </label>
+          <label>Default industry
+            <input id="defaultIndustry" list="industryList" placeholder="developer tooling">
+          </label>
+          <label>Tavily API key (optional)
+            <input id="tavilyKeyInput" type="password" autocomplete="new-password" placeholder="Leave blank to keep current key">
+          </label>
+        </div>
+        <div class="row between compact">
+          <span id="tavilyKeyStatus" class="muted small mono"></span>
+          <button type="button" class="btn ghost sm" id="clearTavilyKeyBtn">Clear Tavily key</button>
+        </div>
+
+        <label class="full">Industries for rotation <span class="muted small normal">one per line</span>
+          <textarea id="industriesInput" rows="4" placeholder="developer tooling&#10;small business logistics"></textarea>
+        </label>
+
+        <div class="grid4" id="runNumbersGrid"></div>
+
+        <div class="row wrap gap-sm toggle-row">
+          <label class="checkbox"><input type="checkbox" id="includeWildcard"> <span>Include wildcard pass</span></label>
+        </div>
+
+        <h4>Scoring weights <span class="normal">normalised automatically</span></h4>
+        <div class="weights-grid" id="weightsGrid"></div>
+        <p class="muted small mono" id="weightsSum"></p>
+
+        <div class="row wrap gap-sm form-actions">
+          <button type="submit" class="btn primary">Save run settings</button>
+        </div>
+      </form>
+
+      <div class="card notice-card">
+        <div class="kicker mono">LOCAL / PRIVATE</div>
+        <h3>Privacy</h3>
+        <p class="muted small">Everything runs on this machine. There is no telemetry, analytics or phone-home. Network requests go only to your chosen model provider, your chosen search engine (or Tavily), and the pages the scouts fetch. Keys live in <code>data/secrets.json</code> (mode 0600) and can also come from <code>THINKTANK_API_KEY</code> / <code>TAVILY_API_KEY</code>. The dashboard binds to 127.0.0.1 by default.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

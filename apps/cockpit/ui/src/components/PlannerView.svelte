@@ -1,5 +1,5 @@
 <script>
-  // The Planner: calendar and notes over local files (shared/planner.py, ADR-0033), and the tasks Cerys's brain runs (ADR-0039).
+  // The Planner: calendar and notes over local files (shared/planner.py), and the tasks Cerys's brain runs.
   // A new section is one entry in PLANNER_SECTIONS and one branch below.
   import { PLANNER_SECTIONS } from "../lib/planner.js";
   import CalendarPane from "./planner/CalendarPane.svelte";

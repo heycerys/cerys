@@ -1,4 +1,4 @@
-## Cerys RPC client for the editor front end (ADR-0010).
+## Cerys RPC client for the editor front end.
 ##
 ## The editor is userland: it only speaks the kernel's NDJSON JSON-RPC over the
 ## Unix socket. This module also holds the small pieces a human client needs to
@@ -119,7 +119,7 @@ proc bodyWithoutSignature*(node: JsonNode): string =
       body[key] = value
   canonicalJson(body)
 
-# -- libsodium FFI (D11: never hand-roll crypto) --------------------------------
+# -- libsodium FFI (never hand-roll crypto) --------------------------------
 
 {.push, cdecl, dynlib: "libsodium.so".}
 proc sodium_init(): cint {.importc.}

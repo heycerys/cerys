@@ -1,4 +1,4 @@
-## Seccomp baseline suite (ADR-0007; BUILD_HANDOFF Phase 3 tail).
+## Seccomp baseline suite.
 ##
 ## Every check is a differential test: the same probe runs first unfiltered as a
 ## control, then under the sandbox. A filter is only proven when the control reached
@@ -94,7 +94,7 @@ proc runProbe(name: string) =
 
 proc probeLimits(): SandboxLimits =
   ## `processes = 0` leaves RLIMIT_NPROC alone, so a busy desktop cannot starve
-  ## the probes; t_sandbox owns the ambient-headroom semantics (O6).
+  ## the probes; t_sandbox owns the ambient-headroom semantics.
   SandboxLimits(cpuSeconds: 30, memoryMb: 512, fileSizeMb: 16,
                 processes: 0, openFiles: 256, coreSizeMb: 0)
 

@@ -1,4 +1,4 @@
-"""A tmux-backed workspace of module tabs (ADR-0019).
+"""A tmux-backed workspace of module tabs.
 
 The workspace is presentation and process supervision, not authority.  It owns
 one tmux server (``-L cerys`` by default) with one window per ready surface;

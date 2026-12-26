@@ -1,4 +1,4 @@
-## Escape-attempt suite (ADR-0007; BUILD_HANDOFF Phase 3 tail).
+## Escape-attempt suite.
 ##
 ## Asserts exactly what the sandbox claims and no more:
 ##
@@ -10,7 +10,7 @@
 ##   * seccomp mode 2 and no-new-privs survive `exec`;
 ##   * a timeout kill removes grandchildren, not just the direct child.
 ##
-## Mount boundaries are out of scope (ADR-0007): the privileged broker is
+## Mount boundaries are out of scope: the privileged broker is
 ## deferred, and the seccomp baseline denies the syscalls that would create
 ## them. The netns fallback uses an unprivileged user namespace only when the
 ## ambient policy denies a bare CLONE_NEWNET; `unshare` itself stays denied by
@@ -24,7 +24,7 @@ import ./helpers
 
 proc probeLimits(): SandboxLimits =
   ## `processes = 0` leaves RLIMIT_NPROC alone; the other suites cover the
-  ## ambient-headroom semantics (O6).
+  ## ambient-headroom semantics.
   SandboxLimits(cpuSeconds: 30, memoryMb: 512, fileSizeMb: 16,
                 processes: 0, openFiles: 256, coreSizeMb: 0)
 

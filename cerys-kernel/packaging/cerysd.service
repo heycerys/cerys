@@ -1,6 +1,6 @@
 [Unit]
 Description=Cerys kernel daemon
-Documentation=file://%h/cerys-app/README.md
+Documentation=file://%h/cerys/cerys-kernel/README.md
 After=default.target
 
 [Service]

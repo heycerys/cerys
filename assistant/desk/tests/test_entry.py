@@ -36,7 +36,7 @@ class _Terminal:
 
 class EntrySurface(unittest.TestCase):
     def test_the_command_takes_short_options(self):
-        """`cerys -p "question"`, -c and -r reached nobody until 2026-12-23: the launcher took them for a folder."""
+        """`cerys -p "question"`, -c and -r once reached nobody: the launcher took them for a folder."""
         import subprocess
         launcher = Path(__file__).resolve().parent.parent / "cerys"
         for given in (["-p", "hello there"], ["-c"], ["-r", "2"], ["--version"], ["/tmp"], []):

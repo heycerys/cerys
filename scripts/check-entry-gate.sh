@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate (ADR-0017/0018): local entry gate, Cerys session/TUI and the
+# The gate: local entry gate, Cerys session/TUI and the
 # `cerys-app` launcher. Hermetic: temporary XDG dirs, scripted LLM, no daemon,
 # no network, no audio.
 set -euo pipefail

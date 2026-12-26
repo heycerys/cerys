@@ -1,5 +1,5 @@
-# Phase 3: regex search (/ and ?), :s with ranges and flags, ex ranges.
-# Patterns are Python `re` syntax (D9) plus Vim's \< \> \c \C; cases whose
+# regex search (/ and ?), :s with ranges and flags, ex ranges.
+# Patterns are Python `re` syntax plus Vim's \< \> \c \C; cases whose
 # syntax means the same in Vim are checked against Vim, the rest are tagged.
 
 [[case]]
@@ -237,7 +237,7 @@ after = """
 x
 |ab
 aab"""
-vim = "Python regex syntax (D9): Vim reads this pattern differently"
+vim = "Python regex syntax: Vim reads this pattern differently"
 
 [[case]]
 name = "alternation"
@@ -250,7 +250,7 @@ after = """
 x
 |cat
 dog"""
-vim = "Python regex syntax (D9): Vim reads this pattern differently"
+vim = "Python regex syntax: Vim reads this pattern differently"
 
 [[case]]
 name = "group in pattern"
@@ -261,7 +261,7 @@ keys = "/(ab)+<CR>"
 after = """
 x
 |abab"""
-vim = "Python regex syntax (D9): Vim reads this pattern differently"
+vim = "Python regex syntax: Vim reads this pattern differently"
 
 [[case]]
 name = "escape cancels and restores the cursor"
@@ -292,7 +292,7 @@ keys = "/fo(<CR>"
 after = """
 |x
 foo"""
-vim = "Python regex syntax (D9): Vim reads this pattern differently"
+vim = "Python regex syntax: Vim reads this pattern differently"
 
 [[case]]
 name = ":s replaces the first match on the line"
@@ -383,7 +383,7 @@ name = ":s with regex and group reference"
 before = "|foo123"
 keys = ":s/(\\d+)/<lt>\\1>/<CR>"
 after = "|foo<123>"
-vim = "Python regex syntax (D9): Vim reads this pattern differently"
+vim = "Python regex syntax: Vim reads this pattern differently"
 
 [[case]]
 name = ":s with \\0 for the whole match"

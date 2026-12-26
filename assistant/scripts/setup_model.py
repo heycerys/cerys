@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set up a model she has never used, with Strata's own setup (the app's Settings, "Set up"; Cerys ADR-0034).
+"""Set up a model she has never used, with Strata's own setup (the app's Settings, "Set up").
 
     scripts/setup_model.py --json plan <id>                what it is, what would be chosen, and what stands in the way
     scripts/setup_model.py --json run <id> [--name NAME] [--download]

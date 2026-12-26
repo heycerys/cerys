@@ -1,4 +1,4 @@
-"""Parts of the app that are not in every copy of it (ADR-0045).
+"""Parts of the app that are not in every copy of it.
 
 Everything in ``addons/<name>/`` belongs to one add-on, and the rest of the app never names one: it asks this module what is there.
 The public copy is the same code without that folder. An add-on is its ``addon.json``::

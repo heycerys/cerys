@@ -496,7 +496,7 @@ def extras():
 
 
 def menu():
-    """The conversations in the menu: whole rows that scroll, however little room is left (they were squashed on a Samsung, 2026-12-23)."""
+    """The conversations in the menu: whole rows that scroll, however little room is left (they were squashed on a small phone)."""
     for n in range(9):
         cid = db.new_conversation(f"Say gypsy jumping quay number {n} " + "and a long title " * (n % 3))
         db.add_message(cid, "user", f"a quay, {n}")

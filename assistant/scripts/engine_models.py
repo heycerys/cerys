@@ -10,7 +10,7 @@ its model_name and follow it, with no restart.
 
 Where the models come from: the owner's Strata Terminal, which this file reads and never changes or starts. (One thing
 does write there: scripts/setup_model.py runs Strata's own setup for a new model, only when the owner taps "Set up" in the app's
-Settings, ADR-0034. A switch still only reads.) Every model the
+Settings. A switch still only reads.) Every model the
 Terminal has set up (run once: it fetched the model's engine and prepared the model) has a run config,
 <strata_root>/install/strata-<model>.json, naming its engine, its files and the flags the Terminal tuned for this PC. A
 switch:

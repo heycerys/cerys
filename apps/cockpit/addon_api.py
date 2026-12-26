@@ -1,4 +1,4 @@
-"""What an add-on gives the cockpit: ``addons/<name>/cockpit.py`` with a class ``Addon`` (shared/addons.py, ADR-0045)."""
+"""What an add-on gives the cockpit: ``addons/<name>/cockpit.py`` with a class ``Addon`` (shared/addons.py)."""
 
 from __future__ import annotations
 

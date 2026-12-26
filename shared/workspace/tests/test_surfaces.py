@@ -1,4 +1,4 @@
-"""The shared surface registry (ADR-0019)."""
+"""The shared surface registry."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B3 phase-3a/3b gate (ADR-0031): sealed bus, audit trail, approvals, the entity graph and
+# Checks: sealed bus, audit trail, approvals, the entity graph and
 # artifact metadata, plus the explicit dry-run/apply/rollback migration.
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -1,4 +1,4 @@
-## The 2026-12-22 audit (ADR-0038): what was open then, tried again. The daemon
+## The 2026-12-22 audit: what was open then, tried again. The daemon
 ## parts run over the real socket, as another program would.
 
 import std/[base64, json, net, os, osproc, posix, strutils, times]
@@ -101,7 +101,7 @@ block:
         database.scalarInt("SELECT COUNT(*) AS n FROM audit") == 3)
   database.closeDb()
 
-# -- a store from before the columns of phase 3 opens and is brought up to date ----
+# -- a store from before the newest columns opens and is brought up to date ----
 
 block:
   let database = openDb(dir / "older.db")

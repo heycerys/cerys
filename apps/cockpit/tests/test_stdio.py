@@ -1,4 +1,4 @@
-"""Hermetic tests for the cockpit stdio transport (ADR-0020)."""
+"""Hermetic tests for the cockpit stdio transport."""
 
 from __future__ import annotations
 

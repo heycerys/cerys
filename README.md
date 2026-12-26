@@ -13,6 +13,7 @@
   <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-c9b6f0">
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-9ccfd8">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-93d9b8">
+  <img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/licence-Apache%202.0-9ccfd8">
   <img alt="Models: your own" src="https://img.shields.io/badge/models-your%20own-e8c07d">
 </p>
 
@@ -72,6 +73,7 @@ The short version. **[The full list, module by module](docs/FEATURES.md)**, says
 | [Phone](docs/FEATURES.md#phone) | A web app for iPhone and Android, an Android app with widgets, notifications, Telegram |
 | [Terminal](docs/FEATURES.md#terminal) | A coding and research agent with plan, build, research and auto modes |
 | [The app](docs/FEATURES.md#the-app) | Home, Brain, Think Tank, Model, Planner, Agents, Editor, Repl and Settings in one window |
+| [Think Tank](docs/FEATURES.md#think-tank) | Hard questions, research and a council that argues, on your own model, with every search shown first |
 | [Editor](docs/FEATURES.md#terminal-editor) | A terminal editor with Vim's keys, where her changes wait for your yes |
 | [Coding jobs](docs/FEATURES.md#coding-jobs) | Work that goes on without you, in a copy of the project, by Cerys, Claude Code or OpenCode |
 | [Her models](docs/FEATURES.md#her-models) | Your own server, three slots to switch between, and a test that shows whether a model really uses her tools |
@@ -97,7 +99,7 @@ The real thing takes longer: [docs/INSTALL.md](docs/INSTALL.md).
 | | |
 |---|---|
 | **Stays here** | Your conversations, memory, voice, photos, notes and calendar. The model, speech recognition and her voice run locally |
-| **Leaves, when you use it** | Web searches, pages she opens, the weather for a place you shared, notifications (encrypted), Telegram, coding jobs by other companies' agents |
+| **Leaves, when you use it** | Web searches (the Think Tank asks before each one), pages she opens, the weather for a place you shared, notifications (encrypted), Telegram, coding jobs by other companies' agents |
 | **Off until you turn it on** | A model somewhere else, Telegram, notifications, scheduled tasks |
 | **Never** | Telemetry, accounts, update checks |
 
@@ -124,6 +126,7 @@ More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Folder | What is in it |
 |---|---|
 | [`assistant/`](assistant/README.md) | Cerys: her brain, her terminal half, the phone's web app, the Android app, her skills |
+| [`think-tank/`](think-tank/README.md) | The engine behind the Think Tank: Ask, research runs and the Council |
 | [`apps/cockpit/`](apps/cockpit/README.md) | The desktop app (Python, Svelte, Tauri) |
 | [`apps/editor/`](apps/editor/README.md) | The terminal editor (Nim) |
 | [`cerys-kernel/`](cerys-kernel/README.md) | Approvals, sandbox, message bus, vault and audit trail (Nim) |
@@ -146,5 +149,5 @@ They use throwaway folders and no model. [CONTRIBUTING.md](CONTRIBUTING.md) has 
 
 - Questions, bugs and ideas: open an issue. Before you write code, read [CONTRIBUTING.md](CONTRIBUTING.md).
 - Found a hole? Please report it in private: [SECURITY.md](SECURITY.md).
-- **Licence:** not chosen yet. Until there is one, all rights are reserved: you may read this code, but not use, copy or change it. The editor
-  in `apps/editor` is under [Apache 2.0](apps/editor/LICENSE.txt). Other people's work in here is listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+- **Licence:** [Apache 2.0](LICENSE). You may use, change and share it, also in something you sell, if you keep the notices. Other people's work in here keeps its own
+  licence: [THIRD_PARTY.md](THIRD_PARTY.md).

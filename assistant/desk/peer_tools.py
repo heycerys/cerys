@@ -1,4 +1,4 @@
-"""Cerys's local peer mailbox tools (ADR-0021).
+"""Cerys's local peer mailbox tools.
 
 Messages are text-only, asynchronous and owner-local.  They are not shell
 commands, module runs, policy decisions or receipts.  Secrets are redacted

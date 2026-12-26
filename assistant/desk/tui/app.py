@@ -1,4 +1,4 @@
-"""Cerys's Textual TUI REPL (ADR-0018).
+"""Cerys's Textual TUI REPL.
 
 The TUI is one frontend over ``session.CerysSession``: the same agent loop,
 modes, tools, plans, scratchpad, subagents and voice as the CLI. It does not

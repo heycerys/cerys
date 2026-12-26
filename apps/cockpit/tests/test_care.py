@@ -1,4 +1,4 @@
-"""The Model tab's "Her models" page (ADR-0036). A stand-in for her desk: nothing real is loaded, tested or switched."""
+"""The Model tab's "Her models" page. A stand-in for her desk: nothing real is loaded, tested or switched."""
 
 from __future__ import annotations
 

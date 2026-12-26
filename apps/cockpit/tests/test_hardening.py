@@ -1,4 +1,4 @@
-"""What the audit of 2026-12-22 found in the launcher, the shared modules and the cockpit, tried again (ADR-0038)."""
+"""What an audit found in the launcher, the shared modules and the cockpit, tried again."""
 
 from __future__ import annotations
 
@@ -304,7 +304,7 @@ class ThinkTankLog(Sandbox):
             return {"scout": {"provider": self.provider, "model": "m"}, "judge": {"provider": "cerys", "model": "cerys"}}
 
     def rows(self, provider, stages, status="completed", said=None, ask_first=True):
-        """``said``: what the owner answered to the run's searches (ADR-0041); None: it never asked."""
+        """``said``: what the owner answered to the run's searches; None: it never asked."""
         tank = thinktank_control.ThinkTankController(EventHub(), self.Data(provider), report=lambda _e: None)
         tank._live.update(running=True, status="running")
         tank._run_hosts, tank._ask_first = tank._hosts(tank.data.routes), ask_first

@@ -1,5 +1,5 @@
 <script>
-  // What she looked at (ADR-0044): small pictures in a row, a click shows one whole. The window only knows their ids; her desk gives the picture.
+  // What she looked at: small pictures in a row, a click shows one whole. The window only knows their ids; her desk gives the picture.
   import { ctx } from "../lib/contextmenu.js";
 
   let { shots = [], onCommand = async () => ({}), onSave = () => {}, onOpen = () => {} } = $props();

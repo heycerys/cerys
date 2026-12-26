@@ -1,4 +1,4 @@
-"""Phone ↔ desktop Cerys messages through the local peer mailbox (ADR-0021).
+"""Phone ↔ desktop Cerys messages through the local peer mailbox.
 
 Sending is a local write, so it runs without a confirmation tap. The message is
 text only and carries no authority: desktop Cerys still decides what to do with

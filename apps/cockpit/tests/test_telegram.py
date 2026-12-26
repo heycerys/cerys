@@ -1,4 +1,4 @@
-"""Cerys's Telegram in the cockpit's Settings (ADR-0040). The brain is a stand-in; the real thing is tested in Cerys's scripts/test_telegram.py."""
+"""Cerys's Telegram in the cockpit's Settings. The brain is a stand-in; the real thing is tested in Cerys's scripts/test_telegram.py."""
 
 from __future__ import annotations
 

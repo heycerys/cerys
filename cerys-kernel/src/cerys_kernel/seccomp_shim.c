@@ -1,7 +1,7 @@
 /*
- * seccomp_shim.c — the sandbox's mandatory seccomp-BPF baseline (ADR-0007).
+ * seccomp_shim.c — the sandbox's mandatory seccomp-BPF baseline.
  *
- * Audited FFI surface #4 (ADR-0002). This file is the only place the BPF
+ * Audited FFI surface #4. This file is the only place the BPF
  * program and the `struct sock_fprog` pointer exist. The sandbox installs this filter
  * in the child after rlimits, no-new-privs and the optional network namespace,
  * and before umask/chdir/exec. Failure to install is fatal (exit 125); there is
@@ -33,7 +33,7 @@
 #include "seccomp_shim.h"
 
 #if !defined(__x86_64__)
-#error "The sandbox's seccomp baseline targets x86_64 only (ADR-0007)"
+#error "The sandbox's seccomp baseline targets x86_64 only"
 #endif
 
 /* x32 shares the x86_64 audit arch but sets bit 30 in every syscall number. */

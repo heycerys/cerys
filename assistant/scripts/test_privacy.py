@@ -682,7 +682,7 @@ def desk_cache() -> None:
               f"{len(stores())} of {n + 2}")
     finally:
         PRIVACY.update(keep)
-    (cache / "myproject").write_text(json.dumps({"conversation": [{"role": "user", "content": "private"}]}, indent=2))      # /save myproject, before 2026-12-22
+    (cache / "myproject").write_text(json.dumps({"conversation": [{"role": "user", "content": "private"}]}, indent=2))      # /save myproject, in an older format
     (cache / "tool.json").write_text('{"version": 1}')
     retention.forget_desk(cache=cache)
     check(stores() == ["tool.json"], "Forget everything clears every store of the Repls, and a chat saved under any name", str(stores()))

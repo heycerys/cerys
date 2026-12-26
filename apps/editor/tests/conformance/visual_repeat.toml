@@ -1,4 +1,4 @@
-# Phase 3: "." after a visual operator repeats it on an area of the same size. From Vim 9.2.
+# "." after a visual operator repeats it on an area of the same size. From Vim 9.2.
 
 [[case]]
 name = "dot repeats visual delete of chars"

@@ -1,9 +1,9 @@
-"""The Think Tank tab's gateway side: the owner's AI Think Tank (``~/think-tank``), wrapped in place.
+"""The Think Tank tab's gateway side: the owner's AI Think Tank (``~/cerys/think-tank``), wrapped in place.
 
 The cockpit owns no think-tank logic and keeps no copy of it:
 
 - **Reads and edits** go through the think-tank's own ``store`` and ``config`` modules (standard library only),
-  imported from ``CERYS_APP_THINKTANK_ROOT`` (default ``~/think-tank``). The tab, the think-tank's own dashboard and its
+  imported from ``CERYS_APP_THINKTANK_ROOT`` (default ``~/cerys/think-tank``). The tab, the think-tank's own dashboard and its
   ``run.py`` see the same runs, ideas, signals, predictions, feedback and settings.
 - **A run** is the think-tank's ``run.py --events`` in its own venv, as a child process in its own session. It can't
   take the cockpit down, it holds the think-tank's run lock (one run at a time across the dashboard, the command
@@ -125,7 +125,7 @@ COUNCIL_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-c[0-9a-f]{4}$")
 
 
 def thinktank_root() -> Path:
-    return Path(os.environ.get("CERYS_APP_THINKTANK_ROOT") or Path.home() / "think-tank").expanduser()
+    return Path(os.environ.get("CERYS_APP_THINKTANK_ROOT") or Path(__file__).resolve().parents[2] / "think-tank").expanduser()
 
 
 def clean_industry(value: object) -> str:
@@ -330,7 +330,7 @@ class ThinkTankData:
         store = self.mods()["store"]
         fn = getattr(store, f"delete_{what}", None)
         if fn is None:
-            raise ValueError("this think-tank can't delete yet (update ~/think-tank)")
+            raise ValueError("this think-tank can't delete yet (update ~/cerys/think-tank)")
         out = fn(item_id)
         deleted = out.get("deleted") if isinstance(out, dict) else bool(out)
         if not deleted:
@@ -369,7 +369,7 @@ class ThinkTankData:
         try:
             return importlib.import_module("thinktank.council_meta")
         except Exception as exc:                   # noqa: BLE001 - an older think-tank
-            raise ValueError("this think-tank has no council yet (update ~/think-tank)") from exc
+            raise ValueError("this think-tank has no council yet (update ~/cerys/think-tank)") from exc
 
     def council_meta(self) -> dict:
         meta = self._meta()

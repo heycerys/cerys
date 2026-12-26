@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sandbox gate: build the runner (ADR-0007). An add-on may have more to prove about it.
+# Sandbox gate: build the runner. An add-on may have more to prove about it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

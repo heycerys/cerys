@@ -1,4 +1,4 @@
-## Long-poll subscriptions and the socket status file (ADR-0011).
+## Long-poll subscriptions and the socket status file.
 ##
 ## One connection holds `bus.poll` open while another publishes; the daemon
 ## must serve both, return the message with a resumable cursor, time out

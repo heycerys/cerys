@@ -1,4 +1,4 @@
-# Cerys kernel build profile (ADR-0002).
+# Cerys kernel build profile.
 #
 # Nim is pinned to 2.2.14 in cerys_kernel.nimble. `-d:danger` and pointer casts are
 # forbidden; see scripts/check-nim-profile.sh.

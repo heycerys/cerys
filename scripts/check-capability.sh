@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR-0013: a locally minted net.outbound token is accepted by the kernel, and
+# a locally minted net.outbound token is accepted by the kernel, and
 # the owner seed never leaves the minting process.
 #
 # Starts a throwaway cerysd with a throwaway owner identity, mints one token

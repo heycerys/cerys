@@ -1,4 +1,4 @@
-## Content-addressed artifact store (ADR-0004, ADR-0009).
+## Content-addressed artifact store.
 ##
 ## Artifacts are addressed by `sha256:<hex>` and stored under the state
 ## directory, never as paths in a contract. Content is written 0600 into a 0700
@@ -55,7 +55,7 @@ proc openArtifacts*(db: Db, root: string, audit: AuditLog,
   createDir(root)
   setFilePermissions(root, {fpUserRead, fpUserWrite, fpUserExec})
   db.exec(Schema)
-  # Additive migration for stores created before B3 phase 2b. A duplicate
+  # Additive migration for stores created before that. A duplicate
   # column is the expected "already migrated" case.
   for statement in [
     "ALTER TABLE artifacts ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0",
@@ -131,7 +131,7 @@ proc put*(store: Artifacts, content, mime, sensitivity: string,
   ## Store `content` and return the schema-valid `Artifact`. Writing the same
   ## bytes twice is idempotent: the id is the content hash. With an unlocked
   ## B3 state key the stored bytes are sealed; the id stays the SHA-256 of the
-  ## plaintext (the ADR-0030 artifact decision).
+  ## plaintext (the artifact decision).
   if content.len > store.maxBytes:
     raise newException(ArtifactError, "artifact exceeds the size limit")
   if origin == nil or origin.kind != JObject:

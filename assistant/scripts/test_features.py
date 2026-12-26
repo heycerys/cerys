@@ -1,4 +1,4 @@
-"""Tests for the Phase 2 additions: memory, reminders/Web Push, weather, notes/files screen and
+"""Tests for memory, reminders/Web Push, weather, notes/files screen and
 coding jobs. Throwaway data/workspace, no network, fake agents.
 
     .venv/bin/python scripts/test_features.py
@@ -201,7 +201,7 @@ def _test_scheduler_logic() -> None:
 
 
 def _test_scheduler_runs(due, last) -> None:
-    """What was wrong until 2026-12-22: limits that didn't count, a switch that came too late, one-offs that vanished."""
+    """What was once wrong: limits that didn't count, a switch that came too late, one-offs that vanished."""
     from server import hands, llm, scheduled
     day = {"repeat": "daily", "time": "08:00"}
     # the task's own time limit counts, not the hands' 30 s
@@ -484,7 +484,7 @@ def test_peer_messages() -> None:
 
 
 def test_peer_sealed() -> None:
-    """The app's encrypted state (ADR-0030): sealed both ways, refused while locked, nothing lost."""
+    """The app's encrypted state: sealed both ways, refused while locked, nothing lost."""
     from server import cerys_app_link
     if not (Path(__file__).resolve().parents[2] / "shared" / "state_crypto.py").exists():
         check(True, "sealed peer messages (skipped: ~/cerys-app not present)")

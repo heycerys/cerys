@@ -1,5 +1,5 @@
 <script>
-  // Her skills (ADR-0044, skills_control.py): the same list as on the phone and behind / in the Repl.
+  // Her skills (skills_control.py): the same list as on the phone and behind / in the Repl.
   let { onCommand } = $props();
 
   let info = $state(null);

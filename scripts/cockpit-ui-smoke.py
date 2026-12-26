@@ -352,7 +352,7 @@ def main() -> int:
         modes = {oct(p.stat().st_mode & 0o777) for p in planner_root.rglob("*") if p.is_file()}
         check(modes == {"0o600"}, f"Planner files are owner-only: {modes}")
 
-        # Scheduled tasks (ADR-0039), on the demo's made-up brain: nothing is ever run.
+        # Scheduled tasks, on the demo's made-up brain: nothing is ever run.
         def task(name: str) -> str:
             return ("[...document.querySelectorAll('.tasks .task')].find(t => t.querySelector('strong').textContent === " + json.dumps(name) + ")")
 
@@ -927,7 +927,7 @@ def main() -> int:
         driver.js("[...document.querySelectorAll('.made-file button')].find(b=>b.textContent==='Save').click(); return true;")
         driver.wait("document.body.innerText.includes('Saved as /tmp/downloads/books & more.csv')", 5)
         check(True, "Save says where it went")
-        # What she looked at (ADR-0044), and the menu for what they type.
+        # What she looked at, and the menu for what they type.
         typed = ("const t=document.querySelector('.composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,%s);"
                  "t.focus(); t.setSelectionRange(t.value.length,t.value.length); t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
         press = "document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'%s',bubbles:true,cancelable:true})); return true;"
@@ -1028,7 +1028,7 @@ def main() -> int:
         check(not driver.js("return !!document.querySelector('.unlock-data')"),
               "without a state key nothing asks for a second password")
 
-        # Agent View (ADR-0036): who is at work, live; a project can be hidden; it can be switched off.
+        # Agent View: who is at work, live; a project can be hidden; it can be switched off.
         driver.click_tab("Agents")
         driver.wait("document.querySelectorAll('.agents-view .agent').length === 4", 6)
         def agents_text(where: str = ".agents-view") -> str:
@@ -1051,7 +1051,7 @@ def main() -> int:
         check(not driver.js("return !!document.querySelector('.agents-view .agent')"), "off shows nobody")
         driver.click("#ag-on")
 
-        # Settings (ADR-0034): the gear, every section, a change that is really saved, and a refused password.
+        # Settings: the gear, every section, a change that is really saved, and a refused password.
         def settings_text() -> str:
             return driver.js("return document.querySelector('.settings-view')?.innerText || ''")
 
@@ -1085,7 +1085,7 @@ def main() -> int:
             time.sleep(0.4)
             check(needle in settings_text(), f"Settings · {label}")
             shot(label.lower().replace(" ", "-"))
-        # Her Telegram (ADR-0040), on the demo's made-up one: nobody is asked anything.
+        # Her Telegram, on the demo's made-up one: nobody is asked anything.
         settings_section("Skills")
         driver.wait("document.querySelectorAll('.skill-row').length === 2", 5)
         driver.js("[...document.querySelectorAll('.scan-card button')].find(b=>b.textContent.trim()==='New skill').click(); true")
@@ -1274,7 +1274,7 @@ def main() -> int:
         driver.click("button[type=submit]")
         driver.wait("!!document.querySelector('.tab')")
 
-        # Encrypted state with its own password (ADR-0030): login works, then the cockpit asks for the data password.
+        # Encrypted state with its own password: login works, then the cockpit asks for the data password.
         from shared import state_crypto
         state_crypto.init_state_key(PASSWORD + "-data")
         driver.js("document.querySelector('button[aria-label=\"Lock session\"]').click(); true")

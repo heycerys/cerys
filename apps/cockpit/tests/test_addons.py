@@ -1,4 +1,4 @@
-"""Parts that aren't in every copy of the app (shared/addons.py, ADR-0045): found by their folder, left out when broken, and never needed."""
+"""Parts that aren't in every copy of the app (shared/addons.py): found by their folder, left out when broken, and never needed."""
 
 from __future__ import annotations
 

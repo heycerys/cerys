@@ -1,4 +1,4 @@
-"""Rows in the app's network log (shared/egress.py, ADR-0029) for what the brain sends out. The desk's twin is desk/net_ledger.py.
+"""Rows in the app's network log (shared/egress.py) for what the brain sends out. The desk's twin is desk/net_ledger.py.
 
 A row says where, what for, how many bytes and whether it worked: never the words, never an address in full. It is written
 after the attempt, never for an address that was refused, and it never breaks a request. Without the app on this computer there

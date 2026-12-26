@@ -1,4 +1,4 @@
-"""The owner's calendar and notes (the app's Planner, ADR-0033), by voice in the app and on the phone.
+"""The owner's calendar and notes (the app's Planner), by voice in the app and on the phone.
 
 The logic is the desk's own (desk/planner_tools.py): the same five tools, time phrases, checks and questions over the
 same store. That file is loaded here as a second instance with this side's hooks, so there is one copy to keep right.

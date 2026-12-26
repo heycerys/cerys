@@ -1,5 +1,5 @@
 <script>
-  // Shown after a login whose password does not open the encrypted data (ADR-0030). The password goes to the typed
+  // Shown after a login whose password does not open the encrypted data. The password goes to the typed
   // `state_unlock` command and is dropped here either way.
   let { onUnlock } = $props();
   let password = $state("");

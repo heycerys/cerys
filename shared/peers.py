@@ -1,11 +1,11 @@
-"""A local, owner-only peer mailbox for the human's agents (ADR-0021).
+"""A local, owner-only peer mailbox for the human's agents.
 
 This is intentionally not a network service and not a policy channel.  It is a
 small asynchronous inbox under the state directory: one immutable JSON file per
 message, one read cursor per peer, no daemon, no socket, no telemetry.
 
 When the B3 state key is unlocked, message bodies are stored as
-``inbox/<id>.enc`` (ADR-0030); legacy ``.json`` messages are readable and can
+``inbox/<id>.enc``; legacy ``.json`` messages are readable and can
 be migrated explicitly with ``cerys-app state migrate-mailbox``. A keyfile that is
 present but locked refuses private mailbox content instead of falling back to
 plaintext.

@@ -1,4 +1,4 @@
-"""running.json: what the phone's Overview may know about what an add-on runs (ADR-0035)."""
+"""running.json: what the phone's Overview may know about what an add-on runs."""
 
 from __future__ import annotations
 

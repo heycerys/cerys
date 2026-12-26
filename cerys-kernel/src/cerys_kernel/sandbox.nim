@@ -1,13 +1,9 @@
-## The sandbox: contained execution for untrusted app/plugin commands (ADR-0007).
+## The sandbox: contained execution for untrusted app/plugin commands.
 ##
 ## One command per child process, denied network by default. Resource limits,
 ## `PR_SET_NO_NEW_PRIVS`, a private session/process group, sanitised environment
 ## and bounded output are applied before `exec`. Setup failures exit `125`; a
 ## missing network namespace exits `126`; a missing command exits `127`.
-##
-## The Python original (not in every copy of the app) is the oracle until
-## `scripts/sandbox-parity.py` is green (ADR-0007). Intentional deviations are
-## listed there and in the ADR.
 
 import std/[json, os, posix, strutils, tempfiles, times]
 
@@ -155,7 +151,7 @@ proc sweepStale*(base: string, now = epochTime()) =
       discard
 
 # --------------------------------------------------------------------------
-# Process count (O6)
+# Process count
 # --------------------------------------------------------------------------
 
 proc ambientTaskCount*(): int =
@@ -199,7 +195,7 @@ proc processLimitFor*(configured: int): int =
   ## Effective `RLIMIT_NPROC` for a run that asked for `configured` processes.
   ##
   ## The configured value is headroom the run may add on top of what the UID
-  ## already uses (O6). `0` means "do not set the limit".
+  ## already uses. `0` means "do not set the limit".
   ##
   ## Clamped to the inherited hard limit: an unprivileged process cannot raise
   ## it, and asking to would make the child fail setup with `125`.
@@ -328,13 +324,13 @@ proc childSetup(command: seq[string]; envPairs: seq[(string, string)];
       childWrite("sandbox: network isolation unavailable: " & network.detail & "\n")
       childExit(ExitNetnsUnavailable)
 
-  # Files, signals and abstract sockets (ADR-0038). A kernel without Landlock
+  # Files, signals and abstract sockets. A kernel without Landlock
   # runs on and the result says so; one that has it must apply it.
   if applyLandlock(rules.cstring) != 0:
     childWrite("sandbox: file confinement failed: [Errno " & $errno & "] landlock\n")
     childExit(ExitSetupFailed)
 
-  # Mandatory seccomp baseline (ADR-0007). Must follow unshare: the filter
+  # Mandatory seccomp baseline. Must follow unshare: the filter
   # denies it. Fail closed — never continue unfiltered.
   if installBaseline() != 0:
     childWrite("sandbox: seccomp baseline unavailable: [Errno " & $errno &
@@ -482,7 +478,7 @@ proc start*(command: seq[string];
   let rules = if abi >= 1: confinementRules(privatePlaces(private), [runDir, workdir])
               else: ""
 
-  # RLIMIT_NPROC is per UID (O6): the configured count is headroom this run may
+  # RLIMIT_NPROC is per UID: the configured count is headroom this run may
   # add, not an absolute task count. The result keeps the configured value;
   # only the child sees the adjusted limit.
   var childLimits = limits

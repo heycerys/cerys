@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless gate for the Phase 4 userland (ADR-0010).
+# Headless gate for the Phase 4 userland.
 #
 # Starts a throwaway cerysd and identity, runs the redaction bus adapter,
 # drives the editor's real `:handoff` module (whole buffer) with the test human,

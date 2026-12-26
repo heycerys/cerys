@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage B gate (ADR-0019): the shared module registry, the tmux workspace
+# Stage B gate: the shared module registry, the tmux workspace
 # backend and Cerys's module.* tools.  Hermetic: a private tmux server in a
 # throwaway TMUX_TMPDIR, synthetic surfaces, no modules and no network.
 set -euo pipefail

@@ -1,4 +1,4 @@
-"""What this cockpit's add-ons are running, for the phone's Overview (ADR-0035, ADR-0045).
+"""What this cockpit's add-ons are running, for the phone's Overview.
 
 They live in this process or its child, so nothing outside can see them. (A Think Tank run is visible by its own lock.) While
 the cockpit is open, ``running.json`` in the app's runtime folder (0600, in memory, gone after a reboot) says for each one its

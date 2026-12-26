@@ -1,4 +1,4 @@
-# Phase 3: insert/append commands, C D s S X Y r J gJ ~, counted p, auto-indent
+# insert/append commands, C D s S X Y r J gJ ~, counted p, auto-indent
 # on o / O, Vim-correct normal-mode cursor. Expected results come from Vim 9.2
 # (tests/vim_oracle.py; 'autoindent', shiftwidth 4).
 

@@ -1,4 +1,4 @@
-"""Local attachment staging for the cockpit REPL (ADR-0023).
+"""Local attachment staging for the cockpit REPL.
 
 A browser/desktop ``File`` is read in the webview, sent as base64 to the
 gateway, and written into an owner-only staging store.  Cerys then reads the

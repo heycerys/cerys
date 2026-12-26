@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The gate (ADR-0016): one catalog, WCAG AA in both runtimes, and one
+# The gate: one catalog, WCAG AA in both runtimes, and one
 # Ctrl+T event reaching a second subscriber and a fresh start.
 #
 # Hermetic: a throwaway cerysd, throwaway XDG state and config, no network.

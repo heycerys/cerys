@@ -1,4 +1,4 @@
-"""Hermetic tests for the local attachment staging store (ADR-0023)."""
+"""Hermetic tests for the local attachment staging store."""
 
 from __future__ import annotations
 

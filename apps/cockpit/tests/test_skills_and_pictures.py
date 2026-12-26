@@ -1,4 +1,4 @@
-"""Her skills in Settings, the pictures she looked at, the typing menu, pasted pictures and an approval that lasts (ADR-0044)."""
+"""Her skills in Settings, the pictures she looked at, the typing menu, pasted pictures and an approval that lasts."""
 
 from __future__ import annotations
 

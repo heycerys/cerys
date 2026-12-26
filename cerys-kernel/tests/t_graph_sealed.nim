@@ -1,4 +1,4 @@
-## B3 phase-3b: sealed entity labels (ADR-0031).
+## Sealed entity labels.
 ##
 ## Entity ids, kinds and edges stay plaintext handles; the free-text label is
 ## sealed. Counts and graph shape remain visible while locked; labels refuse.

@@ -1,4 +1,4 @@
-"""The idle-lock guardian (ADR-0017/0019), with fake tmux and gate."""
+"""The idle-lock guardian, with fake tmux and gate."""
 
 from __future__ import annotations
 

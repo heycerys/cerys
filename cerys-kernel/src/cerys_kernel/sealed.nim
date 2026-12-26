@@ -1,8 +1,8 @@
-## Row-level sealed text for SQLite columns (ADR-0031).
+## Row-level sealed text for SQLite columns.
 ##
 ## A sealed text value is ``SEAL1:`` followed by lowercase hex of
 ## ``nonce(24) || secretbox ciphertext``. It is the same primitive as the
-## authenticated file format in ADR-0030; only the wrapper differs so a value
+## authenticated file format; only the wrapper differs so a value
 ## can live in a SQLite TEXT column. Legacy plaintext values stay readable.
 
 import std/[os, strutils]

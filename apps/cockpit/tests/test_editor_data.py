@@ -1,4 +1,4 @@
-"""Hermetic tests for the cockpit editor's root-confined file API (ADR-0022)."""
+"""Hermetic tests for the cockpit editor's root-confined file API."""
 
 from __future__ import annotations
 

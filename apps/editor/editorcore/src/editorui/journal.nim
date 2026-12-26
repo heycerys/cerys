@@ -2,8 +2,7 @@
 ## happen. The port of `editor/core/swap.py`, which is the spec; the file
 ## format and names are the same, so either build recovers the other's.
 ##
-## Controlled by `swap_journal` (on by default, like Vim's swap files: the
-## owner's choice, 2026-11-26). Privacy rules:
+## Controlled by `swap_journal` (on by default, like Vim's swap files). Privacy rules:
 ## * One owner-only file (0600) per edited file in `$XDG_STATE_HOME/cerys-edit/swap/`
 ##   (0700), named by a hash so the directory listing doesn't show paths.
 ## * Created at the first unsaved edit, deleted when the buffer is saved,

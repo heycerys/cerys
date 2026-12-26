@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# B3 phase-1 gate (ADR-0030): crypto primitives + key lifecycle + CLI smoke.
+# Checks: crypto primitives + key lifecycle + CLI smoke.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

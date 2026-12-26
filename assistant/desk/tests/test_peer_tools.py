@@ -1,4 +1,4 @@
-"""Local peer mailbox and Cerys peer tools (ADR-0021). Hermetic, no network."""
+"""Local peer mailbox and Cerys peer tools. Hermetic, no network."""
 
 from __future__ import annotations
 

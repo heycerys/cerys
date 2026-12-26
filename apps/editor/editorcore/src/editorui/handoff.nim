@@ -1,6 +1,6 @@
 ## `:handoff` — send a selection to the redaction tool, with one human approval.
 ##
-## The editor is a client (ADR-0010): it asks the kernel for an approval bound to
+## The editor is a client: it asks the kernel for an approval bound to
 ## the exact plugin-runner argv, has the human accept or reject it, signs the
 ## receipt locally, publishes a bus request, and waits for the
 ## adapter's response. The result replaces the captured selection in one undo

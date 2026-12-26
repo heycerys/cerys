@@ -1,4 +1,4 @@
-## Approval receipts (ADR-0005, ADR-0009).
+## Approval receipts.
 ##
 ## An agent may *request* a human decision, but only a registered `human:*`
 ## identity can sign the receipt. The kernel stores both sides, verifies the
@@ -88,7 +88,7 @@ proc execResource*(command: seq[string], env: JsonNode = nil,
   ## derives it, and the kernel recomputes it before running, so the command a
   ## human saw and the receipt cannot diverge. The sandbox's own fixed environment
   ## (PATH, private HOME/TMPDIR, locale, PYTHON*) is not part of this hash.
-  ## `cwd` and the input's hash are part of it when they are used (ADR-0038).
+  ## `cwd` and the input's hash are part of it when they are used.
   let environment = if env != nil and env.kind == JObject: env else: newJObject()
   "exec:sha256:" & sha256Hex(canonicalJson(boundInput(
     %*{"command": command, "env": environment}, cwd, stdinHash)))
@@ -98,7 +98,7 @@ proc openApprovals*(db: Db, policy: Policy, audit: AuditLog,
                     requestTtlSeconds = 3600'i64,
                     stateKeyPath = "", keyfilePath = ""): Approvals =
   db.exec(Schema)
-  # Additive migration for stores created before B3 phase 3.
+  # Additive migration for stores created before that.
   for statement in [
     "ALTER TABLE approval_request ADD COLUMN resource_hash TEXT",
     "ALTER TABLE approval_request ADD COLUMN sealed INTEGER NOT NULL DEFAULT 0",
@@ -225,7 +225,7 @@ proc request*(approvals: Approvals, task, action, resource, requestedBy: string,
               auditDetail: JsonNode = nil): JsonNode =
   ## Record a pending request. Signing is the human's job, never the kernel's.
   ## The audit trail gets hashes: the note, the command and its environment can hold
-  ## names and keys (ADR-0028). The human reads them in the owner-only request.
+  ## names and keys. The human reads them in the owner-only request.
   ## `auditDetail` adds what a caller knows to be safe there.
   if not isValidUlid(task):
     raise newException(ApprovalError, "task must be a ULID")

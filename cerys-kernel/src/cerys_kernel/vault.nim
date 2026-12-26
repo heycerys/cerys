@@ -1,4 +1,4 @@
-## Vault: libsodium secretbox over a single owner-only file (ADR-0004, D11).
+## Vault: libsodium secretbox over a single owner-only file.
 ##
 ## Secrets never leave this module in plaintext; callers exchange SecretRef ids
 ## and the vault resolves them on demand.

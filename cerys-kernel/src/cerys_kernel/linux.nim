@@ -1,4 +1,4 @@
-## Linux syscall shims for the sandbox (ADR-0002, audited FFI exception).
+## Linux syscall shims for the sandbox (audited FFI exception).
 ##
 ## Only integer arguments cross this boundary; no pointer is declared or
 ## returned. Everything here is a thin `importc` wrapper around libc so the

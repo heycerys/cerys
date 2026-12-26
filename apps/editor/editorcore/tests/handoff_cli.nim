@@ -1,4 +1,4 @@
-## Headless driver for the Phase 4 userland demo (not part of `nimble test`).
+## Headless driver for the hand-off's demo (not part of `nimble test`).
 ##
 ## It uses the same `editorui/handoff` module as the editor: ask for an approval
 ## bound to the plugin argv, sign it as the test human (only with `--approve`),

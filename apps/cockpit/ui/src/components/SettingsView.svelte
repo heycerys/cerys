@@ -1,5 +1,5 @@
 <script>
-  // Settings: one page over settings that live in many places (ADR-0034, settings_control.py). Each change is saved at
+  // Settings: one page over settings that live in many places (settings_control.py). Each change is saved at
   // once by the command that owns it, and what the page shows afterwards is what that command answered.
   import { SETTINGS_SECTIONS, SHORTCUTS, START_TABS, THEMES, THINK_LABELS } from "../lib/settings.js";
   import { ADDONS } from "../lib/addons.js";

@@ -1,4 +1,4 @@
-"""Owner-only egress ledger (ADR-0029).
+"""Owner-only egress ledger.
 
 Every outbound network action that carries user content writes **one row**:
 timestamp, destination, purpose, data class, bytes, task/receipt ids and
@@ -7,7 +7,7 @@ a DNS name in a filename or a credential. A denial never writes a row, because
 the connection did not happen.
 
 The row is metadata, not authority: the kernel receipt/token is still the
-permission (ADR-0005/0013). This module is deliberately stdlib-only and safe to
+permission. This module is deliberately stdlib-only and safe to
 import from apps, scripts and tests.
 
 Storage::
@@ -15,7 +15,7 @@ Storage::
     $XDG_STATE_HOME/cerys-app/egress/YYYY-MM-DD.jsonl   (0700 dir, 0600 file)
 
 Each line is one JSON row. When a state key is unlocked, the line is the same
-JSON sealed as ``SEAL1:<base64>`` (ADR-0031); legacy plaintext lines
+JSON sealed as ``SEAL1:<base64>``; legacy plaintext lines
 remain readable until an explicit migration. Set ``CERYS_APP_EGRESS_DIR`` to
 isolate a test; the launcher, kernel and cockpit all read ``XDG_STATE_HOME``
 the same way.

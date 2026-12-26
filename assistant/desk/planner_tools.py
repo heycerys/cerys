@@ -1,4 +1,4 @@
-"""Cerys's Planner tools: the owner's calendar and notes in the app (Cerys ADR-0033).
+"""Cerys's Planner tools: the owner's calendar and notes in the app.
 
 The owner's rules: she reads and adds freely, asks before every change or delete, and nothing from the
 Planner goes to a cloud model.

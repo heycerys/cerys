@@ -3,7 +3,7 @@
 version       = "0.1.0"
 author        = "Cerys"
 description   = "Cerys kernel: bus, audit, policy, sandbox, RPC"
-license       = "proprietary"
+license       = "Apache-2.0"
 srcDir        = "src"
 bin           = @["cerysd"]
 installExt    = @["nim", "c", "h"]

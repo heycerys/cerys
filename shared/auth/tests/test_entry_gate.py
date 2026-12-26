@@ -1,4 +1,4 @@
-"""Tests for the local entry gate (ADR-0017). Hermetic, no network."""
+"""Tests for the local entry gate. Hermetic, no network."""
 
 from __future__ import annotations
 

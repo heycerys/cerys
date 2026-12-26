@@ -1,4 +1,4 @@
-"""Encrypted state through a lock and a normal login, on both transports (ADR-0030)."""
+"""Encrypted state through a lock and a normal login, on both transports."""
 
 from __future__ import annotations
 
