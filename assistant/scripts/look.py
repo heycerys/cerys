@@ -545,7 +545,11 @@ def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int 
             still(0.15)
         if wait > 0:
             time.sleep(min(float(wait), max(0.0, end - time.monotonic())))
-        dead, code, whole = (tmux("display-message", "-p", "-t", "0", "#{pane_dead}|#{pane_dead_status}|#{alternate_on}").strip() + "||").split("|")[:3]
+        for _ in range(20):                                           # its window can be gone a moment before its exit code is known
+            dead, code, whole = (tmux("display-message", "-p", "-t", "0", "#{pane_dead}|#{pane_dead_status}|#{alternate_on}").strip() + "||").split("|")[:3]
+            if dead != "1" or code:
+                break
+            time.sleep(0.05)
         reach = [] if whole == "1" else ["-S", "-90"]               # an ordinary program: also what has scrolled by
         screen = tmux("capture-pane", "-e", "-N", "-p", *reach, "-t", "0").rstrip("\n")
         plain = tmux("capture-pane", "-p", *reach, "-t", "0").rstrip()
