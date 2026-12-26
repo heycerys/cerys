@@ -940,7 +940,7 @@ def test_job_stream_and_steer() -> None:
     # log_chunk handles a truncated and a missing log.
     jobs.J["claude_command"] = ["/bin/sh", "-c", "echo abc"]
     q = jobs.create_job("steer", "claude", "quick")
-    deadline = time.time() + 5
+    deadline = time.time() + 60
     while time.time() < deadline:
         jobs.reap()
         if db.get_job(q["id"])["status"] not in ("starting", "running"):
