@@ -164,6 +164,7 @@ class GeneratedSourceTests(unittest.TestCase):
         pairs = [
             (ROOT / "contracts/runtime/python/validator.py", ROOT / "bindings/python/cerys_contracts/validator.py"),
             (ROOT / "contracts/runtime/nim/validator.nim", ROOT / "bindings/nim/cerys_contracts/validator.nim"),
+            (ROOT / "contracts/runtime/nim/patterns.nim", ROOT / "bindings/nim/cerys_contracts/patterns.nim"),
         ]
         for source, copy in pairs:
             self.assertEqual(source.read_text(encoding="utf-8"), copy.read_text(encoding="utf-8"), str(copy))

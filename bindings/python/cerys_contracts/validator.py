@@ -53,6 +53,16 @@ def canonical_json(value: Any) -> bytes:
     ).encode("utf-8")
 
 
+_DOLLAR = re.compile(rb"\\.|\[(?:\\.|[^\]])*\]|(\$)")
+
+
+def _matches(pattern: str, value: str) -> bool:
+    """The whole value, as the Nim runtime reads it (patterns.nim): byte by byte, \\d is 0 to 9, and $ is the very end. Python's own $ lets a
+    line break after the value through."""
+    strict = _DOLLAR.sub(lambda m: rb"\Z" if m[1] else m[0], pattern.encode("utf-8"))
+    return re.search(strict, value.encode("utf-8", "surrogatepass")) is not None
+
+
 def _repo_contracts_dir() -> Path:
     return Path(__file__).resolve().parents[3] / "contracts" / "v0"
 
@@ -212,7 +222,7 @@ class _Validator:
             self.fail(path, f"shorter than minLength {schema['minLength']}")
         if "maxLength" in schema and len(value) > schema["maxLength"]:
             self.fail(path, f"longer than maxLength {schema['maxLength']}")
-        if "pattern" in schema and re.search(schema["pattern"], value) is None:
+        if "pattern" in schema and not _matches(schema["pattern"], value):
             self.fail(path, f"does not match pattern {schema['pattern']}")
 
     def _check_number(self, value: float, schema: dict, path: str) -> None:

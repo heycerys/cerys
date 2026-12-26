@@ -658,15 +658,16 @@ class Voice(unittest.TestCase):
         self.assertTrue(wait_for(lambda: self.states()[-1] == "listening" and len(self.brain.said) >= 3), self.states())
         self.assertEqual(self.brain.chats[0], {"text": "what's the weather in town", "continue_after": None,
                                                "conversation_id": None, "voice": True})
-        self.assertIn(self.brain.said[0], bl.FILLERS)
-        self.assertEqual(self.brain.said[1:], ["It's sunny and warm in town today, friend.", "Grab sunglasses."])
+        spoken = [text for _, text in vc.speaker._said]      # as they were played; two at a time are asked for, in any order
+        self.assertIn(spoken[0], bl.FILLERS)
+        self.assertEqual(spoken[1:], ["It's sunny and warm in town today, friend.", "Grab sunglasses."])
         clips = [e for e in self.events if e.get("event") == "clip"]
         self.assertTrue(clips[0]["filler"] and not clips[1]["filler"])
         self.assertTrue(all(c["env"] and c["step_ms"] == 40 for c in clips))
         blob = json.dumps(self.events)
         for words in ("weather", "sunny", "sunglasses"):
             self.assertNotIn(words, blob)       # never the transcript or her reply
-        self.assertEqual(self.ws.types()[-1], "resume")
+        self.assertTrue(wait_for(lambda: [t for t in self.ws.types()[n_sent:] if t != "bytes"][-1] == "resume"), "she listens again, and sound may follow at once")
         kinds = [e.get("kind") for e in self.events if e.get("event") == "earcon"]
         self.assertEqual(kinds[:2], ["on", "heard"])
 

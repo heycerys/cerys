@@ -512,6 +512,7 @@ class Generator:
             PY_PKG / "validator.py": (RUNTIME / "python" / "validator.py").read_text(encoding="utf-8"),
             NIM_DIR / "cerys_contracts.nim": self.emit_nim(),
             NIM_DIR / "validator.nim": (RUNTIME / "nim" / "validator.nim").read_text(encoding="utf-8"),
+            NIM_DIR / "patterns.nim": (RUNTIME / "nim" / "patterns.nim").read_text(encoding="utf-8"),
             PY_PKG / "__init__.py": (
                 f'"""{HEADER}"""\n\n'
                 "from .generated import *  # noqa: F401,F403\n"
