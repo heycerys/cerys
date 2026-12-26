@@ -28,6 +28,7 @@ fi
 chmod 600 config/secrets.toml
 
 # 2. SearXNG on 127.0.0.1:8888 only, JSON output enabled, no limiter (local use).
+install -d -m 700 "$HOME/.local/share/cerys"      # nobody else on this computer looks in, whatever the umask is
 mkdir -p "$SEARXNG_DIR"
 if [ ! -f "$SEARXNG_DIR/settings.yml" ]; then
   key=$(python3 -c 'import secrets;print(secrets.token_hex(32))')

@@ -1,0 +1,3 @@
+# Only for searching a project's files and her memory by meaning (rag_index, codebase_search). About 5 GB, most of it PyTorch.
+chromadb
+sentence-transformers

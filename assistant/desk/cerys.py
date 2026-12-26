@@ -3154,7 +3154,7 @@ def _short_path(path: str) -> str:
 
 def banner(project_context: str) -> None:
     provider, _ = _refresh_model()
-    engine = (f"Strata · {'this PC' if config.engine_is_here(_cfg) else 'your main PC'} · /model" if provider == "cerys"
+    engine = (f"{'Ollama' if config.on_ollama(_cfg) else 'Strata'} · {'this PC' if config.engine_is_here(_cfg) else 'your main PC'} · /model" if provider == "cerys"
               else f"{'this PC' if llm.is_local(MODEL) else 'leaves this PC'} · /model" if provider == "api"
               else f"Ollama · {_short_path(_cfg['ollama_url'])}")
     voice_state = ("off" if not VOICE.enabled

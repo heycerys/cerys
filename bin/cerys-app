@@ -243,6 +243,19 @@ def install_path(*, bin_dir: str | None = None, force: bool = False,
     return 0
 
 
+def sandbox_state() -> tuple[bool, str, str]:
+    """Can commands be shut in here? bubblewrap may be there and still be refused by the system (Ubuntu 24.04)."""
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        return False, "sandbox", "install bubblewrap: without it commands run with all your rights"
+    try:
+        r = subprocess.run([bwrap, "--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "true"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, "sandbox", f"commands run with all your rights: {exc}"
+    why = (r.stderr.strip().splitlines() or ["refused"])[-1]
+    return r.returncode == 0, "sandbox", bwrap if r.returncode == 0 else f"commands run with all your rights: {why}"
+
+
 def doctor() -> int:
     """Readiness report for the launcher, daemon and every surface."""
     problems = 0
@@ -259,6 +272,7 @@ def doctor() -> int:
     modules = missing_modules(("rich", "prompt_toolkit", "requests", "textual"))
     line(not modules, "python modules",
          "all present" if not modules else "install: " + " ".join(modules))
+    line(*sandbox_state())
     sodium = ctypes.util.find_library("sodium")
     line(bool(sodium), "libsodium", sodium or "not found")
     line(CERYSD.exists(), "cerysd",
@@ -778,8 +792,13 @@ def cmd_cockpit(argv: list[str]) -> int:
             print("cockpit: npm is required to build the desktop shell",
                   file=sys.stderr)
             return 2
-        print("cockpit: building the debug desktop shell (this takes a while)…")
         try:
+            if not (ROOT / "apps/cockpit/node_modules/.bin/tauri").exists():      # the build tool, in the version of the lock file
+                print("cockpit: getting the build tool (npm ci)…")
+                got = subprocess.run([npm, "--prefix", "apps/cockpit", "ci"], cwd=str(ROOT))
+                if got.returncode != 0:
+                    return got.returncode
+            print("cockpit: building the debug desktop shell (this takes a while)…")
             result = subprocess.run([npm, *COCKPIT_BUILD_ARGS], cwd=str(ROOT))
         except OSError as exc:
             print(f"cockpit: build failed: {exc}", file=sys.stderr)

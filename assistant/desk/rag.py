@@ -69,6 +69,9 @@ class RagError(ValueError):
     """A safe-to-show RAG error."""
 
 
+NOT_INSTALLED = "searching by meaning isn't installed here (desk/requirements-docs.txt, about 5 GB). Use grep_files instead."
+
+
 def _cache_root() -> Path:
     override = os.environ.get("CERYS_CACHE_DIR")
     return Path(override).expanduser() if override else Path.home() / ".cache" / "cerys"
@@ -100,8 +103,11 @@ def _get_embed_model():
     """Lazy-load the embedding model."""
     global _embed_model
     if _embed_model is None:
+        try:
+            from sentence_transformers import SentenceTransformer
+        except ImportError as e:
+            raise RagError(NOT_INSTALLED) from e
         console.print("[dim]Loading embedding model (first time only)...[/dim]")
-        from sentence_transformers import SentenceTransformer
         try:
             _embed_model = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)      # no request to huggingface.co on every start
         except Exception:  # noqa: BLE001 - not on this computer yet: fetched once
@@ -121,8 +127,11 @@ def _get_collection():
     """Lazy-load ChromaDB client and collection."""
     global _client, _collection
     if _collection is None:
-        import chromadb
-        from chromadb.config import Settings
+        try:
+            import chromadb
+            from chromadb.config import Settings
+        except ImportError as e:
+            raise RagError(NOT_INSTALLED) from e
         d = _owner_dir(chroma_dir())
         # Privacy first: Chroma's anonymized telemetry is opt-out; never send it.
         settings = Settings(anonymized_telemetry=False)

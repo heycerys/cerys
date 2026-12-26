@@ -3,8 +3,8 @@
 There is no installer yet, so this is done by hand, one part at a time. Each part works without the ones after it.
 
 > [!IMPORTANT]
-> These steps are written down from a computer where Cerys runs every day. Nobody has walked through them on a clean machine yet. If one
-> doesn't work for you, that is a bug: please open an issue.
+> Parts 1 to 5 and taking it off again were tried on 2026-12-26 on fresh installs of Ubuntu 26.04 and 24.04, without a
+> graphics card. The phone, voice at the desk and other systems were not. If a step doesn't work for you, that is a bug: please open an issue.
 
 **Contents:** [What you need](#what-you-need) · [1. The code](#1-the-code) · [2. A model](#2-a-model) · [3. Her brain](#3-her-brain) · [4. The terminal](#4-the-terminal) ·
 [5. The app](#5-the-app) · [6. Your phone](#6-your-phone) · [Voice](#voice) · [Taking it off again](#taking-it-off-again)
@@ -15,6 +15,36 @@ There is no installer yet, so this is done by hand, one part at a time. Each par
 - **A model server** with an OpenAI-compatible address, and a model that is good at calling tools. For the pleasant kind of speed that means a graphics card.
 - `git`, [`uv`](https://docs.astral.sh/uv/), Python 3.13 or newer, Node 22 or newer, libsodium, sqlite, `ffmpeg`, `bubblewrap`, `ripgrep` and `tmux`.
 - To read PDFs: `pdftotext` (poppler). For web search: Docker (for SearXNG). For the app as a window of its own: Rust and WebKitGTK 4.1. For the kernel and the editor: Nim 2.2.14.
+
+### On Ubuntu
+
+```bash
+sudo apt update
+sudo apt install git curl nodejs npm ffmpeg bubblewrap ripgrep tmux sqlite3 libsodium23 poppler-utils docker.io \
+  python3-textual python3-prompt-toolkit python3-rich python3-requests
+sudo usermod -aG docker $USER                                    # for web search; log out and in again after it
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Whoever is in the `docker` group can become root on this computer. If you don't want that, leave Docker out: she works without web search.
+
+For the window (part 5), also:
+
+```bash
+sudo apt install build-essential libwebkit2gtk-4.1-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+**Ubuntu 24.04 needs two more things.** Its Node is too old: take version 22 from [nodejs.org](https://nodejs.org/en/download). And it doesn't let ordinary programs make a
+sandbox, so her commands would run **with all your rights**. This is Ubuntu's own rule for allowing it to `bubblewrap` alone:
+
+```bash
+sudo apt install apparmor-profiles
+sudo ln -s /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+`/sandbox` in the terminal (part 4) and `cerys-app doctor` (part 5) say whether there is a sandbox.
 
 ## 1. The code
 
@@ -33,8 +63,16 @@ Cerys talks to one server, for everything. With [Ollama](https://ollama.com):
 ollama pull qwen3:14b
 ```
 
-Her instructions and tools take about 20,000 tokens, so give the model a window of at least 32,000. For Ollama, set `OLLAMA_CONTEXT_LENGTH=32768` where the server is
-started. With another server, or another model, change this in `assistant/config/settings.toml`:
+Her instructions and tools take about 20,000 tokens, so give the model a window of at least 32,000. Where Ollama runs as a system service, as its installer sets it up:
+
+```bash
+sudo mkdir -p /etc/systemd/system/ollama.service.d
+printf '[Service]\nEnvironment=OLLAMA_CONTEXT_LENGTH=32768\n' | sudo tee /etc/systemd/system/ollama.service.d/window.conf
+sudo systemctl daemon-reload && sudo systemctl restart ollama
+```
+
+Without a graphics card this works, but slowly: the first answer of a very small model took a minute and a half on eight processor cores. With another server, or another
+model, change this in `assistant/config/settings.toml`:
 
 ```toml
 [model]
@@ -59,21 +97,31 @@ GitHub). `ASSISTANT_LOGIN` is the name you log in to Tailscale with; without Tai
 
 ```bash
 mkdir -p ~/.config/systemd/user
-cp systemd/cerys.service ~/.config/systemd/user/
+cp ~/cerys/assistant/systemd/cerys.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now cerys
 systemctl --user status cerys
 ```
 
-She listens on `127.0.0.1:8190`, for this computer only.
+She listens on `127.0.0.1:8190`, for this computer only. Opened in a browser here, that address says "forbidden": her pages want to know from Tailscale who you are
+([part 6](#6-your-phone)). The terminal and the app don't need it.
+
+The first start downloads a speech model (about 460 MB, from Hugging Face), so that she understands you when you talk to her. It is a row in the network log.
 
 ## 4. The terminal
 
 ```bash
-uv venv ~/.local/share/cerys/desk-venv
+uv venv --python 3.13 ~/.local/share/cerys/desk-venv
 uv pip install --python ~/.local/share/cerys/desk-venv -r ~/cerys/assistant/desk/requirements.txt
 ln -s ~/cerys/assistant/desk/cerys ~/.local/bin/cerys
-cd some/project && cerys
+```
+
+Then type `cerys` in the folder of a project.
+
+She can also search a project by meaning instead of by words. That takes about 5 GB more, most of it PyTorch:
+
+```bash
+uv pip install --python ~/.local/share/cerys/desk-venv -r ~/cerys/assistant/desk/requirements-docs.txt
 ```
 
 `/help` lists everything. By default she asks before she changes something; `"trust": true` in `~/.config/cerys/desk/config.json` turns that off for what can be undone, and
@@ -91,7 +139,8 @@ cerys-app cockpit --build                     # the window; Rust compiles for a 
 cerys-app cockpit
 ```
 
-`cerys-app doctor` says what is still missing. For approvals, the sandbox for plugins and the audit trail, build the kernel:
+`cerys-app doctor` says what is still missing. For approvals, the sandbox for plugins and the audit trail, build the kernel. It needs [Nim 2.2.14](https://nim-lang.org/install_unix.html),
+and `libsodium-dev`, `libsqlite3-dev` and `libpcre3` on Ubuntu. **It doesn't start on Ubuntu 26.04 yet**, which has no `libpcre3` any more:
 
 ```bash
 cd ~/cerys/cerys-kernel && nim c -d:release -o:bin/cerysd src/cerysd.nim
@@ -115,13 +164,15 @@ the page to the home screen. The Android app is in [assistant/android](../assist
 ## Voice
 
 Talking to her on the phone needs nothing more. At your desk, the terminal's `/listen` and `/voice` use your microphone and speakers; `assistant/systemd/cerys-wake.service` listens
-for her name, and is off until you enable it. The first use downloads a small speech model from Hugging Face.
+for her name, and is off until you enable it. These two need packages and models of their own (`onnx-asr` and `kokoro-onnx`)
+and haven't been tried on a clean machine yet.
 
 ## Taking it off again
 
 ```bash
 systemctl --user disable --now cerys
 rm ~/.config/systemd/user/cerys.service ~/.local/bin/cerys
+cerys-app cockpit --stop; pkill -x cerysd              # the window and the kernel, if they run
 docker rm -f cerys-searxng
 cerys-app install --uninstall
 ```

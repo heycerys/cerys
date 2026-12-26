@@ -26,7 +26,7 @@
 
 <div class="login">
   <form class="login-card" onsubmit={submit}>
-    <div class="mark" aria-hidden="true">M</div>
+    <div class="mark" aria-hidden="true">C</div>
     <h1>Cerys cockpit</h1>
     <p>Unlock the local session, and your encrypted data if it has the same password.</p>
     <label for="password">Password</label>
