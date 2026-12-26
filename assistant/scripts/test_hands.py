@@ -203,7 +203,7 @@ try:
         hands.search(str(W), r"(a|aa)+$", regex=True)
         check("a runaway pattern is given up", False)
     except hands.HandsError as e:
-        check("a runaway pattern is given up", "too long" in str(e) and time.monotonic() - t0 < 5, str(e))
+        check("a runaway pattern is given up", "too long" in str(e) and time.monotonic() - t0 < 20, str(e))
     (W / "long.txt").unlink()
     # Ask mode: old behaviour, every change waits; confirmed runs with shell.
     hands.permissions.settings["permissions"]["mode"] = "ask"

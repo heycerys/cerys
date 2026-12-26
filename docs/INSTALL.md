@@ -14,7 +14,7 @@ There is no installer yet, so this is done by hand, one part at a time. Each par
 - **Linux** with systemd. Windows, clicks and screenshots also need Hyprland on Wayland; everything else works on any desktop.
 - **A model server** with an OpenAI-compatible address, and a model that is good at calling tools. For the pleasant kind of speed that means a graphics card.
 - `git`, [`uv`](https://docs.astral.sh/uv/), Python 3.13 or newer, Node 22 or newer, libsodium, sqlite, `ffmpeg`, `bubblewrap`, `ripgrep` and `tmux`.
-- For web search: Docker (for SearXNG). For the app as a window of its own: Rust and WebKitGTK 4.1. For the kernel and the editor: Nim 2.2.14.
+- To read PDFs: `pdftotext` (poppler). For web search: Docker (for SearXNG). For the app as a window of its own: Rust and WebKitGTK 4.1. For the kernel and the editor: Nim 2.2.14.
 
 ## 1. The code
 

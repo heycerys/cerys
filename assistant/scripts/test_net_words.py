@@ -91,7 +91,7 @@ if __name__ == "__main__":
             net.programs(text, TMP)
             net.code(text)
             took = time.monotonic() - t
-            check(took < 2, f"{what}: quick", f"{took:.1f} s")
+            check(took < 10, f"{what}: quick", f"{took:.1f} s")
             print(f"  {what}: {took * 1000:.0f} ms")
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

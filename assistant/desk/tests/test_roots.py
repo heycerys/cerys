@@ -74,6 +74,8 @@ class GrantSafetyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.grant_root(self.f)
         home_ssh = Path.home() / ".ssh"
+        if not home_ssh.is_dir():
+            self.skipTest("there is no .ssh folder here")
         s.grant_root(home_ssh)
         # sensitive locations still ask at the hard floor even under a trust-mode grant
         verdict, reason = s.check("chat", "write_file",
