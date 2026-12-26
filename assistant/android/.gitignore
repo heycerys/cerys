@@ -1,0 +1,7 @@
+# built things, and this computer's own details (her address, where the signing key is)
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab

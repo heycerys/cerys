@@ -1,0 +1,11 @@
+{
+  "displayName": "No name plugin",
+  "role": "data",
+  "version": "0.1.0",
+  "abi": 0,
+  "language": "python",
+  "entrypoint": "plugins.bad:run",
+  "inputs": [],
+  "outputs": [],
+  "capabilities": []
+}

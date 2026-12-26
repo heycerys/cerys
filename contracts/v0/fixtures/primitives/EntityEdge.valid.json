@@ -1,0 +1,7 @@
+{
+  "from": "domain:example.com",
+  "relation": "has_host",
+  "to": "host:www.example.com",
+  "confidence": 0.9,
+  "sources": ["sha256:f808daa33ebda664843ea7da964f841b88b3bdca87d9542773df3e4c8af5869d"]
+}

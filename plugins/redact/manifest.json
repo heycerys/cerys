@@ -1,0 +1,25 @@
+{
+  "name": "redact",
+  "displayName": "Redactor",
+  "role": "core",
+  "version": "0.1.0",
+  "abi": 0,
+  "language": "python",
+  "entrypoint": "redact.tool:run",
+  "inputs": ["artifact/text"],
+  "outputs": ["artifact/text"],
+  "capabilities": ["exec:$WORKSPACE"],
+  "network": {
+    "egress": [],
+    "deny": true,
+    "rate_limit": "10/min"
+  },
+  "permissions": {
+    "max_runtime_s": 30,
+    "max_memory_mb": 128,
+    "max_cpu_s": 30,
+    "max_fds": 64,
+    "max_processes": 16
+  },
+  "signature": null
+}

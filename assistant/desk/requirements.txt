@@ -1,0 +1,9 @@
+requests
+rich
+prompt_toolkit
+duckduckgo-search
+chromadb
+sentence-transformers
+lxml
+textual>=0.80
+pillow

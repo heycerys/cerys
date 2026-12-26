@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cerys-app:contracts:v0:bus",
+  "title": "Cerys Bus Envelope v0",
+  "description": "One envelope per bus message. Append-only, hash-chained by the audit trail. Payload shape is fixed by kind.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "ts", "from", "to", "kind", "task", "payload"],
+  "properties": {
+    "id": { "$ref": "#/$defs/Ulid" },
+    "ts": { "$ref": "#/$defs/Timestamp" },
+    "from": { "$ref": "#/$defs/Actor" },
+    "to": {
+      "type": "string",
+      "pattern": "^((?!(?:human|agent|plugin|broadcast)$)[a-z][a-z0-9-]{1,31}|plugin:[a-z0-9][a-z0-9-]*|agent:[a-z0-9][a-z0-9-]*|broadcast)$"
+    },
+    "kind": { "type": "string", "enum": ["request", "response", "event", "artifact"] },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "parent"],
+      "properties": {
+        "id": { "$ref": "#/$defs/Ulid" },
+        "parent": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        }
+      }
+    },
+    "capability": {
+      "type": ["string", "null"],
+      "pattern": "^cap_[0-9A-HJKMNP-TV-Z]{26}$",
+      "description": "Required for any message that authorises a side effect."
+    },
+    "payload": { "type": "object" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "request" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method"],
+            "properties": {
+              "method": { "type": "string", "pattern": "^[a-z][a-z0-9]*/[a-z][a-z0-9/]*$" },
+              "params": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "response" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ok"],
+            "properties": {
+              "ok": { "type": "boolean" },
+              "result": { "type": "object" },
+              "error": { "$ref": "#/$defs/BusError" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "event" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["topic", "data"],
+            "properties": {
+              "topic": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9]+)*$" },
+              "data": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "artifact" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "payload": { "$ref": "primitives.schema.json#/$defs/Artifact" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "Ulid": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "Actor": {
+      "type": "string",
+      "pattern": "^((?!(?:human|agent|plugin|broadcast)$)[a-z][a-z0-9-]{1,31}|plugin:[a-z0-9][a-z0-9-]*|agent:[a-z0-9][a-z0-9-]*|human:.+)$"
+    },
+    "BusError": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "retryable": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

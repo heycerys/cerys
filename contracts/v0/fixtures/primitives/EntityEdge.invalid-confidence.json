@@ -1,0 +1,6 @@
+{
+  "from": "domain:example.com",
+  "relation": "has_host",
+  "to": "host:www.example.com",
+  "confidence": 1.5
+}

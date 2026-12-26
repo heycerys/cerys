@@ -1,0 +1,1162 @@
+#!/usr/bin/env python3
+"""`cerys-app` — the single human entry point (ADR-0018/0019).
+
+Boots or attaches to the Cerys daemon, passes the local login gate, shows
+health and opens the module workspace: one tab per surface, with Repl first.
+It is a launcher, not a second kernel: policy stays in `cerysd` and each app
+keeps its own surface.
+
+    cerys-app                  the desktop cockpit (GUI) in a graphical session; the
+                          workspace tabs over SSH or on a bare console
+    cerys-app --menu          Textual launcher menu (no tmux)
+    cerys-app workspace       attach/reconcile the workspace
+    cerys-app workspace --status|--list|--stop|--respawn MODULE|--no-attach|--control|--kitty
+    cerys-app peer            local peer mailbox (--list, --send, --read)
+    cerys-app bus forget      take the content of old messages out of the kernel's database
+    cerys-app egress          local egress ledger (rows, --summary, --json, --prune)
+    cerys-app cockpit         open the desktop cockpit detached from the terminal
+                            (--fullscreen, --demo, --status, --stop, --build, --log)
+    cerys-app --cli           plain line menu
+    cerys-app --health        daemon + surface health (still gated)
+    cerys-app doctor          readiness report (not gated)
+    cerys-app install         symlink into ~/.local/bin and check PATH
+    cerys-app approve         list pending approvals (read-only stub)
+    cerys-app auth status     local login state
+    cerys-app auth set-password
+    cerys-app planner reminders [on|off] [--titles show|hide]
+                         event reminders on this desktop (off by default)
+    cerys-app state           encrypted-state key lifecycle (init/unlock/lock/status)
+    cerys-app state store     seal/unseal one stopped app SQLite database
+    cerys-app state store-run unseal -> run one command -> reseal a SQLite database
+    cerys-app lock            forget the current unlock and detach the workspace
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes.util
+import importlib.util
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from shared.auth import AuthError, EntryGate, prompt_login  # noqa: E402
+from shared import addons, daemon as kernel  # noqa: E402
+from shared import egress as egress_ledger  # noqa: E402
+from shared import state_crypto  # noqa: E402
+from shared.peers import PeerMailbox  # noqa: E402
+from shared.surfaces import (  # noqa: E402
+    Surface,
+    get_surface,
+    surfaces as registry_surfaces,
+)
+from shared.workspace import TmuxWorkspace, WorkspaceError  # noqa: E402
+
+# Cerys (assistant/desk) runs inside the app: everything started from here (the Cockpit, the Repl
+# tab, headless tasks) inherits these unless they are already set.
+CERYS_VENV = Path.home() / ".local" / "share" / "cerys" / "desk-venv" / "bin" / "python"
+if CERYS_VENV.exists():
+    os.environ.setdefault("CERYS_APP_PYTHON", str(CERYS_VENV))
+    os.environ.setdefault("CERYS_APP_DESK_DIR", str(ROOT / "assistant" / "desk"))
+    os.environ.setdefault("CERYS_APP_DESK", str(ROOT / "assistant" / "desk" / "cerys"))
+CERYSD = kernel.CERYSD
+runtime_home, state_home = kernel.runtime_home, kernel.state_home
+default_socket, daemon_status, ensure_daemon = kernel.default_socket, kernel.status, kernel.ensure
+_ensure_private_dir = kernel.private_dir
+
+
+def _guard_pid_path() -> Path:
+    return runtime_home() / "workspace.guard.pid"
+
+
+def _read_guard_pid() -> int:
+    try:
+        return int(_guard_pid_path().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def _guardian_runs(pid: int) -> bool:
+    return kernel.pid_runs(pid, Path(__file__).resolve(), "cerys-app")
+
+
+def start_guardian() -> None:
+    """Start the idle-lock guardian once; it inherits this XDG environment."""
+    pid = _read_guard_pid()
+    if _guardian_runs(pid):
+        return
+    parent = _ensure_private_dir(runtime_home())
+    log = parent / "workspace-guard.log"
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        proc = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()),
+             "workspace", "--guard"],
+            stdin=subprocess.DEVNULL, stdout=fd, stderr=fd,
+            start_new_session=True, cwd=str(ROOT),
+        )
+    finally:
+        os.close(fd)
+    pid_file = _guard_pid_path()
+    pid_fd = os.open(pid_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(pid_fd, 0o600)
+        os.write(pid_fd, f"{proc.pid}\n".encode())
+    finally:
+        os.close(pid_fd)
+
+
+def stop_guardian() -> None:
+    pid = _read_guard_pid()
+    if _guardian_runs(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    try:
+        _guard_pid_path().unlink()
+    except OSError:
+        pass
+
+
+def missing_modules(modules: tuple[str, ...]) -> list[str]:
+    missing = []
+    for name in modules:
+        try:
+            if importlib.util.find_spec(name) is None:
+                missing.append(name)
+        except (ImportError, ValueError):              # a broken install
+            missing.append(name)
+    return missing
+
+
+def surfaces() -> list[Surface]:
+    """The surfaces from the shared registry (ADR-0019)."""
+    return registry_surfaces()
+
+
+def health() -> dict:
+    status = daemon_status()
+    rows = []
+    for row in surfaces():
+        rows.append({"id": row.id, "label": row.label,
+                     "ready": bool(row.ready),
+                     "hint": "" if row.ready else row.hint})
+    gate = EntryGate()
+    session = gate.check_session(touch=False)
+    return {
+        "daemon": status,
+        "daemon_running": status is not None,
+        "surfaces": rows,
+        "unlocked": session is not None,
+    }
+
+
+def print_health(data: dict) -> None:
+    daemon = data.get("daemon")
+    if daemon:
+        print(f"daemon: running · pid {daemon.get('pid')} · "
+              f"{daemon.get('socket')}")
+    else:
+        print("daemon: not running")
+    for row in data.get("surfaces", []):
+        mark = "ok" if row["ready"] else "not available"
+        line = f"  {row['label']:<14} {mark}"
+        if row.get("hint"):
+            line += f"  ({row['hint']})"
+        print(line)
+
+
+def _bin_dir() -> Path:
+    override = os.environ.get("XDG_BIN_HOME")
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".local" / "bin"
+
+
+def _path_has(directory: Path) -> bool:
+    target = str(directory.resolve())
+    return any(str(Path(p).expanduser().resolve()) == target
+               for p in os.environ.get("PATH", "").split(os.pathsep) if p)
+
+
+def install_path(*, bin_dir: str | None = None, force: bool = False,
+                 uninstall: bool = False) -> int:
+    """Symlink `cerys-app` into a user bin directory and report PATH state."""
+    directory = Path(bin_dir).expanduser() if bin_dir else _bin_dir()
+    target = directory / "cerys-app"
+    source = ROOT / "bin" / "cerys-app"
+
+    if uninstall:
+        if target.is_symlink() and target.resolve() == source.resolve():
+            target.unlink()
+            print(f"removed {target}")
+            return 0
+        print(f"not installed by this checkout: {target}", file=sys.stderr)
+        return 1
+
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(source, 0o755)
+    except OSError as exc:
+        print(f"cannot prepare {directory}: {exc}", file=sys.stderr)
+        return 1
+
+    if target.exists() or target.is_symlink():
+        same = target.is_symlink() and target.resolve() == source.resolve()
+        if same:
+            print(f"already installed: {target} -> {source}")
+        elif not force:
+            print(f"{target} already exists (use --force to replace it)",
+                  file=sys.stderr)
+            return 1
+        else:
+            try:
+                target.unlink()
+            except OSError as exc:
+                print(f"cannot replace {target}: {exc}", file=sys.stderr)
+                return 1
+
+    if not (target.is_symlink() and target.resolve() == source.resolve()):
+        try:
+            target.symlink_to(source)
+        except OSError as exc:
+            print(f"cannot create {target}: {exc}", file=sys.stderr)
+            return 1
+        print(f"installed: {target} -> {source}")
+
+    if _path_has(directory):
+        print(f"`cerys-app` is on PATH via {directory}")
+    else:
+        print(f"{directory} is not on PATH. Add it, for example:")
+        print(f'  export PATH="{directory}:$PATH"')
+    return 0
+
+
+def doctor() -> int:
+    """Readiness report for the launcher, daemon and every surface."""
+    problems = 0
+
+    def line(ok: bool, name: str, detail: str = "") -> None:
+        nonlocal problems
+        mark = "ok  " if ok else "miss"
+        if not ok:
+            problems += 1
+        print(f"  {mark}  {name}" + (f"  ·  {detail}" if detail else ""))
+
+    py_ok = sys.version_info >= (3, 11)
+    line(py_ok, "python", f"{sys.version.split()[0]}")
+    modules = missing_modules(("rich", "prompt_toolkit", "requests", "textual"))
+    line(not modules, "python modules",
+         "all present" if not modules else "install: " + " ".join(modules))
+    sodium = ctypes.util.find_library("sodium")
+    line(bool(sodium), "libsodium", sodium or "not found")
+    line(CERYSD.exists(), "cerysd",
+         str(CERYSD) if CERYSD.exists() else
+         "build: nim c -d:release cerys-kernel/src/cerysd.nim")
+    tmux = shutil.which("tmux")
+    line(bool(tmux), "tmux",
+         tmux or "install tmux for the workspace tabs (or use --menu)")
+
+    binary = cockpit_binary()
+    cockpit_pid = running_cockpit()
+    cockpit_detail = (str(binary) if binary else
+                      "not built (run `cerys-app cockpit --build`)")
+    if cockpit_pid:
+        cockpit_detail += f" · running pid {cockpit_pid}"
+    line(binary is not None, "cockpit desktop", cockpit_detail)
+
+    status = daemon_status()
+    line(status is not None, "daemon",
+         f"pid {status.get('pid')}" if status else "not running (starts on launch)")
+
+    gate = EntryGate()
+    try:
+        has_login = gate.has_credential()
+    except AuthError as exc:
+        has_login = False
+        line(False, "local login", str(exc))
+    else:
+        line(has_login, "local login",
+             "configured" if has_login else "run `cerys-app` once to enrol")
+    session = gate.check_session(touch=False)
+    line(True, "session", f"unlocked as {session.username}" if session else "locked")
+
+    # The workspace keeps the app names; the cockpit uses the technical tab
+    # names. Show both so `cerys-app doctor` matches whichever surface the human is
+    # about to launch (and the entry gate can check for Repl).
+    cockpit_names = {
+        "cerys": "Repl",
+        "editor": "Editor",
+        **{row["tab"]: row["label"] for row in addons.found()},
+    }
+    for row in surfaces():
+        label = row.label
+        if row.id in cockpit_names:
+            label = f"{row.label} · {cockpit_names[row.id]}"
+        line(row.ready, label, "" if row.ready else row.hint)
+
+    on_path = _path_has(ROOT / "bin") or _path_has(_bin_dir())
+    line(on_path, "PATH",
+         f"{_bin_dir()} is on PATH" if on_path else
+         "run `cerys-app install` or add bin/ to PATH")
+    return 0 if py_ok else 1
+
+
+def cmd_approve(args: list[str]) -> int:
+    """Stub: list pending approval requests; signing stays on a human surface."""
+    if not _gate_cli():
+        return 1
+    status = daemon_status()
+    if status is None:
+        print("approval: cerysd is not running (start `cerys-app` first)",
+              file=sys.stderr)
+        return 2
+
+    client = kernel._client()
+    socket = str(status.get("socket") or default_socket())
+    try:
+        if args:
+            data = client.call(socket, "approval.get", {"id": args[0]})
+            print(json.dumps(data, indent=2, sort_keys=True))
+            print("\nGranting from this stub is not wired: a receipt must be "
+                  "signed by the human surface (the editor's :handoff or a plugin "
+                  "runner). This command only inspects state.")
+            return 2
+        data = client.call(socket, "approval.list", {"limit": 50})
+        requests = data.get("requests") or []
+        if not requests:
+            print("approval: no requests.")
+            return 0
+        print(f"approval: {len(requests)} request(s)")
+        for row in requests:
+            if isinstance(row, dict):
+                print(f"  {row.get('id', '?')}  {row.get('state', '?')}  "
+                      f"{row.get('action', '?')}  {row.get('resource', '?')}")
+        print("\nThis is a read-only stub; signing is done on a human surface.")
+        return 0
+    except Exception as exc:
+        print(f"approval: {exc}", file=sys.stderr)
+        return 2
+
+
+def _gate_cli() -> bool:
+    gate = EntryGate()
+    if gate.check_session() is not None:
+        return True
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("locked: a local login is required (run `cerys-app` in a terminal)",
+              file=sys.stderr)
+        return False
+    try:
+        prompt_login(gate)
+        return True
+    except AuthError as exc:
+        print(f"Login refused: {exc}", file=sys.stderr)
+        return False
+
+
+def run_cli() -> int:
+    if not _gate_cli():
+        return 1
+    _, message = ensure_daemon()
+    rows = surfaces()
+    while True:
+        if EntryGate().check_session(touch=False) is None:
+            state_crypto.lock_state()
+            print("Locked (session expired). Reopen `cerys-app` to unlock.",
+                  file=sys.stderr)
+            return 1
+        EntryGate().check_session()          # activity keeps the idle clock fresh
+        data = health()
+        print()
+        print(f"cerys-app · {message}")
+        print_health(data)
+        print()
+        for i, row in enumerate(rows, 1):
+            mark = "" if row.ready else "  [unavailable]"
+            print(f"  {i}. {row.label} — {row.detail}{mark}")
+        print("  r. refresh   l. lock   q. quit")
+        try:
+            choice = input("launch › ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 0
+        if choice in ("q", "quit", "exit", ""):
+            return 0
+        if choice == "r":
+            continue
+        if choice == "l":
+            EntryGate().lock()
+            state_crypto.lock_state()
+            print("Locked.")
+            return 0
+        if choice.isdigit() and 1 <= int(choice) <= len(rows):
+            row = rows[int(choice) - 1]
+            if not row.ready:
+                print(row.hint, file=sys.stderr)
+                continue
+            subprocess.run(row.cmd, cwd=str(row.cwd), check=False)
+            continue
+        print("Unknown choice.", file=sys.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Local peer mailbox (ADR-0021)
+# ---------------------------------------------------------------------------
+def cmd_peer(argv: list[str]) -> int:
+    """Read or write the owner-only local peer mailbox."""
+    ap = argparse.ArgumentParser(prog="cerys-app peer")
+    ap.add_argument("--as", dest="peer",
+                    default=(os.environ.get("CERYS_APP_PEER_NAME") or "owner"),
+                    help="peer name (default: $CERYS_APP_PEER_NAME or owner)")
+    ap.add_argument("--send", metavar="BODY", help="send a text message")
+    ap.add_argument("--to", default="*", help="recipient or * for broadcast")
+    ap.add_argument("--topic", default="note", help="message topic")
+    ap.add_argument("--reply-to", default="", help="previous message id")
+    ap.add_argument("--read", metavar="ID", help="read and mark one message")
+    ap.add_argument("--unread", action="store_true",
+                    help="only messages after this peer's cursor")
+    ap.add_argument("--limit", type=int, default=20)
+    args = ap.parse_args(argv)
+
+    if not _gate_cli():
+        return 1
+    box = PeerMailbox()
+    try:
+        if args.send:
+            message = box.send(args.peer, to=args.to, topic=args.topic,
+                               body=args.send, reply_to=args.reply_to)
+            print(f"{message['id']}\t{message['from']} -> {message['to']}\t"
+                  f"{message['topic']}")
+            return 0
+        if args.read:
+            message = box.read(args.peer, args.read)
+            print(f"from {message.get('from')} · {message.get('topic')} · "
+                  f"{message.get('ts')}")
+            print(message.get("body") or "")
+            return 0
+        rows = box.list(args.peer, limit=args.limit, unread=args.unread)
+        if box.damaged:
+            print(f"peer: {len(box.damaged)} damaged message(s) can't be read; left in {box.inbox}", file=sys.stderr)
+        if not rows:
+            print("peer: no messages")
+            return 0
+        for row in rows:
+            print(f"{row['id']}\t{row['from']}\t{row['topic']}\t"
+                  f"{row['preview']}")
+        return 0
+    except KeyError as exc:
+        print(f"peer: {exc}", file=sys.stderr)
+        return 2
+    except (ValueError, OSError) as exc:
+        print(f"peer: {exc}", file=sys.stderr)
+        return 2
+
+
+def cmd_bus(argv: list[str]) -> int:
+    """The kernel bus keeps every message. This takes out what was said, and keeps who, when and what kind."""
+    ap = argparse.ArgumentParser(prog="cerys-app bus")
+    ap.add_argument("action", choices=["forget"])
+    which = ap.add_mutually_exclusive_group(required=True)
+    which.add_argument("--days", type=int, help="messages older than this many days")
+    which.add_argument("--all", action="store_true", help="every message")
+    which.add_argument("--task", default="", help="one task's messages")
+    which.add_argument("--id", default="", help="one message")
+    args = ap.parse_args(argv)
+    if args.days is not None and args.days < 1:
+        ap.error("--days starts at 1; use --all for everything")
+    if not _gate_cli():
+        return 1
+    live, message = ensure_daemon()
+    if live is None:
+        print(f"bus: {message}", file=sys.stderr)
+        return 2
+    what = {"id": args.id} if args.id else {"task": args.task} if args.task else \
+        {"all": True} if args.all else {"older_than_days": args.days}
+    client = kernel._client()
+    try:
+        done = client.call(live["socket"], "bus.forget", what)
+    except (OSError, client.RpcError) as exc:
+        print(f"bus: {exc}", file=sys.stderr)
+        return 2
+    print(f"bus: the content of {done['forgotten']} message(s) is gone")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Egress ledger (ADR-0029)
+# ---------------------------------------------------------------------------
+def cmd_egress(argv: list[str]) -> int:
+    """Read the local append-only egress ledger; never prints a payload."""
+    ap = argparse.ArgumentParser(prog="cerys-app egress")
+    ap.add_argument("--days", type=int, default=7,
+                    help="newest ledger segments to read (default: 7)")
+    ap.add_argument("--limit", type=int, default=50,
+                    help="maximum rows (default: 50)")
+    ap.add_argument("--summary", action="store_true",
+                    help="counts by class, purpose and outcome")
+    ap.add_argument("--prune", action="store_true",
+                    help="remove segments older than --days")
+    ap.add_argument("--keep", type=int, default=egress_ledger.MAX_FILES,
+                    help=f"segments to keep when pruning (default: {egress_ledger.MAX_FILES})")
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    args = ap.parse_args(argv)
+    try:
+        if args.prune:
+            removed = egress_ledger.prune(days=args.days, keep=args.keep)
+            print(f"egress: removed {removed} segment(s)")
+            return 0
+        if args.summary:
+            data = egress_ledger.summary(days=args.days)
+            if args.json:
+                print(json.dumps(data, indent=2, sort_keys=True))
+                return 0
+            print(f"egress · last {data['days']} segment(s) · {data['count']} row(s) · "
+                  f"{data['bytes']} byte(s)")
+            if data["missed"]:
+                print(f"not recorded while locked: {data['missed']}")
+            classes = ", ".join(f"{name} {count}"
+                                for name, count in data["classes"].items())
+            print(f"  classes: {classes}")
+            outcomes = ", ".join(f"{name} {count}"
+                                 for name, count in data["outcomes"].items() if count)
+            print(f"  outcomes: {outcomes or 'none'}")
+            for row in data["purposes"]:
+                print(f"  purpose {row['purpose']}: {row['count']}")
+            for row in data["destinations"]:
+                print(f"  destination {row['destination']}: {row['count']}")
+            return 0
+        rows = egress_ledger.read_events(days=args.days, limit=args.limit)
+        if args.json:
+            print(json.dumps(rows, indent=2, sort_keys=True))
+            return 0
+        if not rows:
+            print("egress: no rows")
+            return 0
+        for row in rows:
+            print(f"{row['ts']}\t{row['destination']}\t{row['purpose']}\t"
+                  f"{row['data_class']}\t{row['outcome']}\t{row['bytes']}\t"
+                  f"{row['task'] or '-'}")
+        return 0
+    except (ValueError, OSError) as exc:
+        print(f"egress: {exc}", file=sys.stderr)
+        return 2
+
+
+# ---------------------------------------------------------------------------
+# Workspace (tmux tabs, ADR-0019)
+# ---------------------------------------------------------------------------
+def cmd_workspace(argv: list[str]) -> int:
+    """Open, inspect or stop the module workspace."""
+    ap = argparse.ArgumentParser(prog="cerys-app workspace")
+    ap.add_argument("--status", action="store_true", help="print the session state")
+    ap.add_argument("--list", action="store_true", help="list open windows")
+    ap.add_argument("--stop", action="store_true", help="kill the workspace server")
+    ap.add_argument("--respawn", metavar="MODULE",
+                    help="restart one exited module tab in place")
+    ap.add_argument("--no-attach", action="store_true",
+                    help="create/reconcile the session without attaching")
+    ap.add_argument("--control", action="store_true",
+                    help="attach in tmux control mode (-CC; Ghostty/iTerm2)")
+    ap.add_argument("--kitty", action="store_true",
+                    help="open native kitty tabs over grouped tmux sessions")
+    ap.add_argument("--guard", action="store_true", help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+
+    if args.guard:
+        from shared.workspace import Guardian
+        try:
+            interval = max(0.5, float(os.environ.get("CERYS_APP_GUARD_INTERVAL", "15")))
+        except ValueError:
+            interval = 15.0
+        return Guardian(TmuxWorkspace(), EntryGate(), interval=interval,
+                        on_lock=state_crypto.lock_state).run()
+
+    ws = TmuxWorkspace()
+    if args.stop:
+        stop_guardian()
+        try:
+            ws.stop()
+        except WorkspaceError as exc:
+            print(f"workspace: {exc}", file=sys.stderr)
+            return 2
+        print("workspace stopped.")
+        return 0
+
+    if not _gate_cli():
+        return 1
+    if not ws.available():
+        print("workspace: tmux is not installed (use `cerys-app --menu`)",
+              file=sys.stderr)
+        return 2
+
+    if args.status:
+        print(json.dumps(ws.status(), indent=2, sort_keys=True))
+        return 0
+    if args.list:
+        for window in ws.windows():
+            mark = "*" if window["active"] else " "
+            suffix = " [dead]" if window.get("dead") else ""
+            print(f"{mark} {window['index']}\t{window['name']}{suffix}")
+        return 0
+    if args.respawn:
+        surface = get_surface(args.respawn)
+        if surface is None:
+            print(f"workspace: unknown module: {args.respawn}", file=sys.stderr)
+            return 2
+        if not surface.ready:
+            print(f"workspace: {surface.label} is unavailable: {surface.hint}",
+                  file=sys.stderr)
+            return 2
+        try:
+            ws.respawn(surface)
+        except WorkspaceError as exc:
+            print(f"workspace: {exc}", file=sys.stderr)
+            return 2
+        print(f"workspace: respawned {surface.label}")
+        return 0
+
+    _, message = ensure_daemon()
+    rows = [row for row in surfaces() if row.ready]
+    try:
+        ws.ensure(rows)
+    except WorkspaceError as exc:
+        print(f"workspace: {exc}", file=sys.stderr)
+        return 2
+
+    if args.kitty:
+        from shared.workspace import KittyPresenter
+        try:
+            count = KittyPresenter(ws).open(rows)
+        except WorkspaceError as exc:
+            print(f"workspace: {exc}", file=sys.stderr)
+            return 2
+        print(f"workspace · {message} · opened {count} kitty tabs "
+              "over the same tmux server")
+        return 0
+
+    names = ", ".join(window["name"] for window in ws.windows())
+    print(f"workspace · {message} · windows: {names}")
+    print("Alt+1..9 switch tabs · Ctrl+B d detach · `cerys-app workspace --stop` ends it")
+    if args.no_attach or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return 0
+    start_guardian()
+    try:
+        code = ws.attach(control=args.control)
+    except WorkspaceError as exc:
+        print(f"workspace: {exc}", file=sys.stderr)
+        return 2
+    print("detached · the modules keep running; `cerys-app workspace` reattaches")
+    return code
+
+
+# ---------------------------------------------------------------------------
+# Desktop cockpit (ADR-0020)
+# ---------------------------------------------------------------------------
+COCKPIT_TARGET = ROOT / "apps" / "cockpit" / "src-tauri" / "target"
+COCKPIT_BUILD_ARGS = ["--prefix", "apps/cockpit", "run", "tauri", "--",
+                      "build", "--debug", "--no-bundle"]
+
+
+def cockpit_binary() -> Path | None:
+    """The built desktop shell: env override, release, then debug."""
+    candidates: list[Path] = []
+    override = os.environ.get("CERYS_APP_COCKPIT_BIN", "").strip()
+    if override:
+        candidates.append(Path(override).expanduser())
+    candidates.extend([
+        COCKPIT_TARGET / "release" / "cerys-cockpit",
+        COCKPIT_TARGET / "debug" / "cerys-cockpit",
+    ])
+    for path in candidates:
+        if path.is_file() and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def _cockpit_pid_path() -> Path:
+    return state_home() / "cockpit.pid"
+
+
+def _cockpit_log_path() -> Path:
+    return state_home() / "cockpit.log"
+
+
+def _read_cockpit_pid() -> int:
+    try:
+        return int(_cockpit_pid_path().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def running_cockpit() -> int:
+    """The cockpit's pid, or 0. The file can be from before a restart: the number alone proves nothing."""
+    pid = _read_cockpit_pid()
+    return pid if kernel.pid_runs(pid, cockpit_binary() or "cerys-cockpit", "cerys-cockpit") else 0
+
+
+def stop_cockpit() -> bool:
+    """Stop the detached desktop shell and remove its pid file."""
+    pid = running_cockpit()
+    stopped = False
+    if pid:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            stopped = True
+        except OSError:
+            pass
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and running_cockpit():
+            time.sleep(0.05)
+        if running_cockpit():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    try:
+        _cockpit_pid_path().unlink()
+    except OSError:
+        pass
+    return stopped
+
+
+def cmd_cockpit(argv: list[str]) -> int:
+    """Open the packaged desktop cockpit, detached from the terminal."""
+    ap = argparse.ArgumentParser(prog="cerys-app cockpit")
+    ap.add_argument("--status", action="store_true",
+                    help="report whether the desktop shell is running")
+    ap.add_argument("--stop", action="store_true",
+                    help="stop the detached desktop shell")
+    ap.add_argument("--fullscreen", action="store_true",
+                    help="start in fullscreen (F11 toggles it afterwards)")
+    ap.add_argument("--demo", action="store_true",
+                    help="use the deterministic demo session")
+    ap.add_argument("--build", action="store_true",
+                    help="build the debug desktop shell first")
+    ap.add_argument("--foreground", action="store_true",
+                    help="run in this terminal instead of detaching")
+    ap.add_argument("--log", action="store_true",
+                    help="print the cockpit log")
+    args = ap.parse_args(argv)
+
+    if args.log:
+        try:
+            print(_cockpit_log_path().read_text(encoding="utf-8"), end="")
+        except OSError as exc:
+            print(f"cockpit: no log yet ({exc})", file=sys.stderr)
+            return 2
+        return 0
+
+    if args.stop:
+        print("cockpit stopped." if stop_cockpit() else "cockpit is not running.")
+        return 0
+
+    if args.status:
+        pid = running_cockpit()
+        print(f"cockpit · running · pid {pid}" if pid else "cockpit · not running")
+        if pid:
+            print(f"log · {_cockpit_log_path()}")
+        binary = cockpit_binary()
+        print(f"binary · {binary}" if binary else
+              "binary · not built (run `cerys-app cockpit --build`)")
+        return 0
+
+    if args.build:
+        npm = shutil.which("npm")
+        if not npm:
+            print("cockpit: npm is required to build the desktop shell",
+                  file=sys.stderr)
+            return 2
+        print("cockpit: building the debug desktop shell (this takes a while)…")
+        try:
+            result = subprocess.run([npm, *COCKPIT_BUILD_ARGS], cwd=str(ROOT))
+        except OSError as exc:
+            print(f"cockpit: build failed: {exc}", file=sys.stderr)
+            return 2
+        if result.returncode != 0:
+            return result.returncode
+
+    binary = cockpit_binary()
+    if binary is None:
+        print("cockpit: the desktop binary is not built.", file=sys.stderr)
+        print("  build it with: cerys-app cockpit --build", file=sys.stderr)
+        return 2
+
+    # The desktop shell has its own Cerys login screen (Login.svelte + the
+    # gateway gate). Never ask for the password in the terminal here: the
+    # cockpit starts locked and unlocks on its own login card. Only the very
+    # first run on a machine (no local credential yet) enrols in the terminal.
+    try:
+        has_login = EntryGate().has_credential()
+    except AuthError:
+        has_login = False
+    if not has_login and not _gate_cli():
+        return 1
+
+    pid = running_cockpit()
+    if pid:
+        print(f"cockpit · already running · pid {pid}")
+        print(f"log · {_cockpit_log_path()}")
+        return 0
+
+    # Launch in the folder the human opened `cerys-app` from, not the Cerys repo, so
+    # Cerys's tools, the editor and the shell start there.
+    launch_cwd = Path.cwd().resolve()
+    env = os.environ.copy()
+    env.setdefault("CERYS_APP_WORKDIR", str(launch_cwd))
+    if args.fullscreen:
+        env["CERYS_APP_COCKPIT_FULLSCREEN"] = "1"
+    if args.demo:
+        env["CERYS_APP_COCKPIT_DEMO"] = "1"
+
+    if args.foreground:
+        try:
+            return subprocess.run([str(binary)], cwd=str(launch_cwd),
+                                  env=env).returncode
+        except OSError as exc:
+            print(f"cockpit: cannot start: {exc}", file=sys.stderr)
+            return 2
+
+    state = _ensure_private_dir(state_home())
+    log = _cockpit_log_path()
+    # One run per log: it can't grow forever, and nothing old stays in it.
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        proc = subprocess.Popen(
+            [str(binary)], stdin=subprocess.DEVNULL, stdout=fd, stderr=fd,
+            start_new_session=True, cwd=str(launch_cwd), env=env,
+        )
+    finally:
+        os.close(fd)
+
+    pid_file = _cockpit_pid_path()
+    pid_fd = os.open(pid_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(pid_fd, 0o600)
+        os.write(pid_fd, f"{proc.pid}\n".encode())
+    finally:
+        os.close(pid_fd)
+
+    time.sleep(0.4)
+    if proc.poll() is not None:
+        try:
+            pid_file.unlink()
+        except OSError:
+            pass
+        print(f"cockpit: the desktop shell exited ({proc.returncode}); "
+              f"see {log}", file=sys.stderr)
+        return 2
+
+    print(f"cockpit · running in the background · pid {proc.pid}")
+    print(f"fullscreen · {'on at start' if args.fullscreen else 'F11 toggles'}"
+          f" · log · {log}")
+    print("stop · `cerys-app cockpit --stop` · status · `cerys-app cockpit --status`")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Textual launcher
+# ---------------------------------------------------------------------------
+def _launcher_app():
+    from textual.app import App, ComposeResult
+    from textual.binding import Binding
+    from textual.containers import Horizontal
+    from textual.widgets import Button, Footer, Header, Label, ListItem, ListView, Static
+
+    from shared.auth.screen import GateScreen
+
+    class LauncherApp(App):
+        TITLE = "Cerys"
+        SUB_TITLE = "local-first ecosystem"
+        CSS = """
+        Screen { layout: vertical; }
+        #banner { padding: 1 2 0 2; color: $text-muted; }
+        #health { height: auto; padding: 0 2; }
+        #menu { height: 1fr; margin: 1 2; border: round $panel; }
+        #menu ListItem { padding: 0 1; }
+        #status { height: 1; padding: 0 2; background: $panel; color: $text-muted; }
+        #actions { height: auto; padding: 0 2 1 2; }
+        #actions Button { margin-right: 1; }
+        """
+        BINDINGS = [
+            Binding("ctrl+q", "quit", "Quit", priority=True),
+            Binding("r", "refresh", "Refresh"),
+            Binding("l", "lock", "Lock"),
+        ]
+
+        def __init__(self):
+            super().__init__()
+            self.gate = EntryGate()
+            self.rows: list[dict] = surfaces()
+            self.daemon_msg = "starting…"
+            self._last_touch = time.monotonic()
+            self._unlocked = False
+
+        def compose(self) -> ComposeResult:
+            yield Header(show_clock=True)
+            yield Static("Cerys — daemon, login, surfaces. "
+                         "Policy stays in the kernel; this is a launcher.",
+                         id="banner")
+            yield Static("starting…", id="health")
+            with ListView(id="menu"):
+                for row in self.rows:
+                    mark = "" if row.ready else "  · unavailable"
+                    yield ListItem(Label(f"{row.label} — {row.detail}{mark}"),
+                                   id=f"surface-{row.id}")
+            with Horizontal(id="actions"):
+                yield Button("Refresh", id="refresh")
+                yield Button("Lock", id="lock")
+                yield Button("Quit", id="quit", variant="error")
+            yield Static("", id="status")
+            yield Footer()
+
+        def on_mount(self) -> None:
+            if self.gate.check_session() is None:
+                self.push_screen(GateScreen(self.gate, title="Cerys"),
+                                 self._after_gate)
+                return
+            self._start()
+
+        def _after_gate(self, ok: bool) -> None:
+            if ok:
+                self._start()
+            else:
+                self.exit()
+
+        def _start(self) -> None:
+            self._unlocked = True
+            self._set_status(f"unlocked as {self.gate.username()}")
+            self.set_interval(15, self._watch_lock)
+            self.run_worker(self._boot, thread=True, exit_on_error=False)
+
+        def _touch(self, *, force: bool = False) -> None:
+            """Keep the idle clock fresh without writing on every keystroke."""
+            if not self._unlocked:
+                return
+            now = time.monotonic()
+            if not force and now - self._last_touch < 30:
+                return
+            self._last_touch = now
+            if self.gate.check_session() is None:
+                self._locked("Locked (session expired). Reopen cerys-app.")
+
+        def _locked(self, message: str) -> None:
+            state_crypto.lock_state()
+            self._set_status(message)
+            self.exit()
+
+        def _watch_lock(self) -> None:
+            session = self.gate.check_session(touch=False)
+            if session is None:
+                self._locked("Locked (idle). Reopen cerys-app to unlock.")
+                return
+            left = int(session.idle_expires_at - time.time())
+            if left <= 60:
+                self._set_status(f"session locks in {max(0, left)}s "
+                                 "· press a key to stay unlocked")
+
+        def on_key(self, event) -> None:
+            self._touch()
+
+        def _boot(self) -> None:
+            _, message = ensure_daemon()
+            self.call_from_thread(self._show_health, message)
+
+        def _show_health(self, message: str) -> None:
+            self.daemon_msg = message
+            data = health()
+            daemon = data.get("daemon")
+            if daemon:
+                text = (f"daemon · running · pid {daemon.get('pid')} · "
+                        f"{daemon.get('version', '?')} · {daemon.get('socket')}")
+            else:
+                text = f"daemon · {message}"
+                if "not built" in message:
+                    text = "daemon · not built (build cerys-kernel/bin/cerysd)"
+            self.query_one("#health", Static).update(text)
+            self._set_status(f"unlocked as {self.gate.username()} · {message}")
+
+        def _set_status(self, text: str) -> None:
+            self.query_one("#status", Static).update(text)
+
+        def on_button_pressed(self, event: Button.Pressed) -> None:
+            self._touch(force=True)
+            if event.button.id == "quit":
+                self.exit()
+            elif event.button.id == "lock":
+                self.action_lock()
+            elif event.button.id == "refresh":
+                self.action_refresh()
+
+        def on_list_view_selected(self, event: ListView.Selected) -> None:
+            self._touch(force=True)
+            index = self.query_one("#menu", ListView).index
+            if index is None or not (0 <= index < len(self.rows)):
+                return
+            self._launch(self.rows[index])
+
+        def _launch(self, row: dict) -> None:
+            if self.gate.check_session(touch=False) is None:
+                self._locked("Locked (session expired). Reopen cerys-app.")
+                return
+            if not row.ready:
+                self._set_status(row.hint)
+                return
+            self.gate.check_session()
+            self._last_touch = time.monotonic()
+            self._set_status(f"launching {row.label}…")
+            try:
+                with self.suspend():
+                    subprocess.run(row.cmd, cwd=str(row.cwd), check=False)
+            except Exception as exc:                   # pragma: no cover - launch
+                self._set_status(f"{row.label} failed: {exc}")
+                return
+            if self.gate.check_session(touch=False) is None:
+                self._locked("Locked (session expired). Reopen cerys-app.")
+                return
+            self.gate.check_session()
+            self._last_touch = time.monotonic()
+            self._set_status(f"back from {row.label} · {self.daemon_msg}")
+
+        def action_refresh(self) -> None:
+            self._touch(force=True)
+            self.run_worker(self._boot, thread=True, exit_on_error=False)
+
+        def action_lock(self) -> None:
+            self.gate.lock()
+            state_crypto.lock_state()
+            self.exit()
+
+    return LauncherApp()
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # `workspace` is a subcommand with its own parser, so its flags never
+    # collide with the launcher's (--list means two different things).
+    if raw and raw[0] == "workspace":
+        return cmd_workspace(raw[1:])
+    if raw and raw[0] == "cockpit":
+        return cmd_cockpit(raw[1:])
+    if raw and raw[0] == "peer":
+        return cmd_peer(raw[1:])
+    if raw and raw[0] == "bus":
+        return cmd_bus(raw[1:])
+    if raw and raw[0] == "egress":
+        return cmd_egress(raw[1:])
+    if raw and raw[0] == "planner":
+        from shared.planner_remind import main as planner_main
+        return planner_main(raw[1:])
+    if raw and raw[0] == "state":
+        from shared.state_cli import main as state_main
+        return state_main(raw[1:])
+
+    ap = argparse.ArgumentParser(prog="cerys-app",
+                                 description="Cerys launcher and workspace (ADR-0018/0019)")
+    ap.add_argument("--cli", action="store_true", help="plain line menu")
+    ap.add_argument("--menu", action="store_true",
+                    help="Textual launcher menu instead of the workspace tabs")
+    ap.add_argument("--health", action="store_true", help="daemon/surface health")
+    ap.add_argument("--list", action="store_true", help="list surfaces")
+    ap.add_argument("--version", action="store_true")
+    ap.add_argument("--bin-dir", default=None,
+                    help="install: directory to link into (default: ~/.local/bin)")
+    ap.add_argument("--force", action="store_true",
+                    help="install: replace an existing cerys-app entry")
+    ap.add_argument("--uninstall", action="store_true",
+                    help="install: remove the launcher symlink")
+    ap.add_argument("rest", nargs="*", help="auth subcommand or surface id")
+    args = ap.parse_args(argv)
+
+    if args.version:
+        print("cerys-app launcher 0.3")
+        return 0
+
+    if args.rest and args.rest[0] == "doctor":
+        return doctor()
+
+    if args.rest and args.rest[0] == "install":
+        return install_path(bin_dir=args.bin_dir, force=args.force,
+                            uninstall=args.uninstall)
+
+    if args.rest and args.rest[0] == "approve":
+        return cmd_approve(args.rest[1:])
+
+    if args.rest and args.rest[0] == "auth":
+        from shared.auth.cli import main as auth_main
+        return auth_main(args.rest[1:])
+
+    if args.rest and args.rest[0] == "lock":
+        EntryGate().lock()
+        state_crypto.lock_state()
+        stop_guardian()
+        TmuxWorkspace().detach_clients()
+        stop_cockpit()
+        print("Locked.")
+        return 0
+
+    if args.health or args.list:
+        if not _gate_cli():
+            return 1
+        data = health()
+        if args.list:
+            for row in data["surfaces"]:
+                print(f"{row['id']}\t{row['label']}\t"
+                      f"{'ready' if row['ready'] else 'unavailable'}")
+        else:
+            ensure_daemon()
+            print_health(health())
+        return 0
+
+    if args.rest:
+        target = args.rest[0]
+        if not _gate_cli():
+            return 1
+        ensure_daemon()
+        for row in surfaces():
+            if row.id == target:
+                if not row.ready:
+                    print(row.hint, file=sys.stderr)
+                    return 1
+                return subprocess.run(row.cmd, cwd=str(row.cwd),
+                                      check=False).returncode
+        print(f"unknown surface: {target}", file=sys.stderr)
+        return 2
+
+    if args.cli or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return run_cli()
+
+    if args.menu:
+        app = _launcher_app()
+        app.run()
+        return 0
+
+    # Default: the desktop cockpit when there is
+    # a graphical session to show it in and it is built; `cerys-app workspace` still
+    # opens the module workspace (tmux tabs), which is also the default over SSH
+    # or on a bare console. Fall back to the launcher menu when tmux is
+    # unavailable so a fresh host still has one entry point.
+    if (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")) and cockpit_binary() is not None:
+        return cmd_cockpit([])
+    if TmuxWorkspace().available():
+        return cmd_workspace([])
+
+    app = _launcher_app()
+    app.run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

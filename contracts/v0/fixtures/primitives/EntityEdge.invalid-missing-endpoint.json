@@ -1,0 +1,4 @@
+{
+  "from": "domain:example.com",
+  "relation": "has_host"
+}

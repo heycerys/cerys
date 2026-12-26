@@ -1,0 +1,12 @@
+{
+  "id": "cap_6TM0DYNHB6HM3H9AARDV72W64T",
+  "subject": "cerys",
+  "action": "net.outbound",
+  "resource": "api.github.com:443",
+  "constraints": { "expires": "2026-12-01T00:00:00Z", "uses": 5, "rate": "10/min" },
+  "issued_by": "human:owner",
+  "issued_at": "2026-11-30T12:00:00Z",
+  "requested_by": "cerys",
+  "revoked_at": null,
+  "signature": "ed25519:ZmFrZS1zaWduYXR1cmU="
+}

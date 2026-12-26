@@ -1,0 +1,43 @@
+[Unit]
+Description=Cerys: her model engine, a pinned Strata copy in a private network (docs/ENGINE.md)
+Requires=cerys-engine.socket
+After=cerys-engine.socket
+Before=cerys.service
+
+[Service]
+Type=simple
+# Made by scripts/setup_engine.py: the run config (paths into the pinned copy) and the API key (0600, not in git).
+EnvironmentFile=%h/.config/cerys/engine.env
+WorkingDirectory=%h/.local/share/cerys/engines/strata-0.1.84/terminal
+# Strata's own state goes to a private home inside the pinned copy, never the owner's or the Strata Terminal's.
+Environment=HOME=%h/.local/share/cerys/engines/strata-0.1.84/home
+Environment=STRATA_STATE_DIR=%h/.local/share/cerys/engines/strata-0.1.84/state
+Environment=STRATA_RUNTIME_DIR=%t/cerys-engine
+Environment=PYTHONDONTWRITEBYTECODE=1
+# --offline: no remote image URLs, no MCP/tool subprocesses. It listens on 8192 inside its own network namespace;
+# cerys-engine.socket hands it 127.0.0.1:8191 and scripts/engine-start.sh forwards that one door in. The key is required.
+ExecStart=/bin/sh %h/cerys/assistant/scripts/engine-start.sh %h/.local/share/cerys/engines/strata-0.1.84/terminal/python/bin/python3.12 -m serve.server --engine strata --config %h/.config/cerys/engine.json --host 127.0.0.1 --port 8192 --offline --shutdown-timeout 20
+RuntimeDirectory=cerys-engine
+RuntimeDirectoryMode=0700
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=45
+
+# Sandbox. The engine binary has no network code at all (docs/ENGINE.md); these keep the Python server in line too.
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/cerys/engines/strata-0.1.84/home %h/.local/share/cerys/engines/strata-0.1.84/state
+PrivateTmp=yes
+# No network at all: its own namespace with only a loopback interface, so it has no route anywhere. (IPAddressDeny=
+# is not enforced in a user unit: systemd says so and ignores it. PrivateNetwork is enforced, via a user namespace.)
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=default.target

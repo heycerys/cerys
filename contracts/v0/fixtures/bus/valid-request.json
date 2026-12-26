@@ -1,0 +1,13 @@
+{
+  "id": "1DFYDNQ164H4Q8TK8BHQAFSYKW",
+  "ts": "2026-11-30T12:00:00Z",
+  "from": "cerys",
+  "to": "plugin:example",
+  "kind": "request",
+  "task": { "id": "M7TRNVN4TE2CJR3GMXQEJGVXJV", "parent": null },
+  "capability": "cap_6TM0DYNHB6HM3H9AARDV72W64T",
+  "payload": {
+    "method": "tool/run",
+    "params": { "target": "example.com", "ports": "443" }
+  }
+}

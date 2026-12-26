@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:theme-catalog:v1",
+  "title": "Theme Catalog v1",
+  "description": "One semantic palette catalog shared by every app. Stable ids are machine keys; labels are display text and may change. The kernel does not read this file: it only carries theme.changed events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "default", "order", "themes"],
+  "properties": {
+    "schema": {
+      "const": 1,
+      "description": "Catalog format version. Bump only with a migration."
+    },
+    "default": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "Theme id used when no explicit choice or persisted state exists."
+    },
+    "order": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "description": "Ctrl+T cycle order. Every id must exist in themes."
+    },
+    "aliases": {
+      "type": "object",
+      "default": {},
+      "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "description": "Old id -> current id. Lets a rename keep saved state and config working."
+    },
+    "themes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/Theme" }
+    }
+  },
+  "$defs": {
+    "Hex": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "Theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "dark", "colors", "roles"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "Stable machine key. Persisted and sent on the bus; does not follow the display label."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display text only. Safe to rename at any time."
+        },
+        "dark": { "type": "boolean" },
+        "colors": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "void", "base", "raised", "overlay", "line", "line_strong",
+            "ink", "ink_muted", "ink_faint", "ink_ghost",
+            "silk", "silk_bright", "mint", "mint_dim", "ice",
+            "amber", "sand", "rose", "crit"
+          ],
+          "properties": {
+            "void": { "$ref": "#/$defs/Hex" },
+            "base": { "$ref": "#/$defs/Hex" },
+            "raised": { "$ref": "#/$defs/Hex" },
+            "overlay": { "$ref": "#/$defs/Hex" },
+            "line": { "$ref": "#/$defs/Hex" },
+            "line_strong": { "$ref": "#/$defs/Hex" },
+            "ink": { "$ref": "#/$defs/Hex" },
+            "ink_muted": { "$ref": "#/$defs/Hex" },
+            "ink_faint": { "$ref": "#/$defs/Hex" },
+            "ink_ghost": { "$ref": "#/$defs/Hex" },
+            "silk": { "$ref": "#/$defs/Hex" },
+            "silk_bright": { "$ref": "#/$defs/Hex" },
+            "mint": { "$ref": "#/$defs/Hex" },
+            "mint_dim": { "$ref": "#/$defs/Hex" },
+            "ice": { "$ref": "#/$defs/Hex" },
+            "amber": { "$ref": "#/$defs/Hex" },
+            "sand": { "$ref": "#/$defs/Hex" },
+            "rose": { "$ref": "#/$defs/Hex" },
+            "crit": { "$ref": "#/$defs/Hex" }
+          }
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/Hex" },
+          "description": "Optional identity colours keyed by role name. Missing roles fall back to the app's defaults."
+        }
+      }
+    }
+  }
+}

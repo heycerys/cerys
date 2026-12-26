@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# cerys: Cerys in a terminal.
+#
+#   cerys [dir]            REPL/TUI in a project folder (default: current dir)
+#   cerys --version        banner line
+#   cerys --task "..." --root DIR --result-json out.json      headless (coding jobs)
+#
+# Her model is the brain's engine (127.0.0.1:8191), her memory the brain's memory.md, her persona the brain's.
+# Any of these can be overridden from the environment.
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+DESK="$(dirname "$SELF")"
+PY="${CERYS_PYTHON:-$HOME/.local/share/cerys/desk-venv/bin/python}"
+if [ ! -x "$PY" ]; then
+    echo "Error: cerys's Python not found at $PY" >&2
+    exit 1
+fi
+if [ -n "$1" ] && [[ "$1" != -* && ! -d "$1" ]]; then
+    echo "Error: Directory not found: $1" >&2
+    exit 1
+fi
+export CERYS_DESK_CONFIG_DIR="${CERYS_DESK_CONFIG_DIR:-$HOME/.config/cerys/desk}"
+export CERYS_VOICE_FILE="${CERYS_VOICE_FILE:-$HOME/.config/cerys/desk/voice.json}"
+export CERYS_APP_ROOT="${CERYS_APP_ROOT:-$(dirname "$(dirname "$DESK")")}"
+export CERYS_APP_PEER_NAME="${CERYS_APP_PEER_NAME:-cerys}"
+export CERYS_APP_PEER_DIR="${CERYS_APP_PEER_DIR:-$HOME/.local/share/cerys/peers}"
+export CERYS_APP_TMUX_SERVER="${CERYS_APP_TMUX_SERVER:-cerys}"
+umask 077
+exec env PYTHONPATH="$DESK${PYTHONPATH:+:$PYTHONPATH}" "$PY" "$DESK/cerys.py" "$@"

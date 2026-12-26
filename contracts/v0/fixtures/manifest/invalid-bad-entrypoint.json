@@ -1,0 +1,12 @@
+{
+  "name": "bad-entrypoint",
+  "displayName": "Bad entrypoint",
+  "role": "code",
+  "version": "0.1.0",
+  "abi": 0,
+  "language": "python",
+  "entrypoint": "python plugins/bad.py",
+  "inputs": [],
+  "outputs": [],
+  "capabilities": []
+}
