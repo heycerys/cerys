@@ -30,7 +30,10 @@ echo "== state kernel: CLI migration =="
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/cerys-app-state-kernel.XXXXXX")
 PID=""
 cleanup() {
-  if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; fi
+  if [ -n "$PID" ]; then
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true      # it still writes while it stops
+  fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
