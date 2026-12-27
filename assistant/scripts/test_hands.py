@@ -65,6 +65,14 @@ try:
                 H / "assistant/README.md", H / "cerys/NOTES.md"]
     for p in readable:
         check(f"readable: {p}", hands.private_reason(p) is None, hands.private_reason(p))
+    kept, hands.H["not_private"] = hands.H["not_private"], ["~/my-private"]
+    try:
+        for p, open_ in ((H / "my-private", True), (H / "my-private/docs/README.md", True), (H / "my-private/.env", False),
+                         (H / "my-private/docs/private_notes.md", False), (H / "my-private/my-private/a.md", False), (H / "my-private/.ssh/config", False),
+                         (H / "my-private-2/a.md", False), (H / "Documents/my-private/a.md", False), (H / "private/a.md", False)):
+            check(f"not_private opens only the folder itself: {p}", (hands.private_reason(p) is None) == open_, hands.private_reason(p))
+    finally:
+        hands.H["not_private"] = kept
     check("outside roots: /proc/self/environ", hands.path_status("/proc/self/environ")[0] == "outside")
     check("inside roots: /etc/hostname", hands.path_status("/etc/hostname")[0] == "ok")
     check("~ expands", hands.expand("~/cerys-app") == H / "cerys-app")
