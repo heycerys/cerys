@@ -57,7 +57,7 @@ android {
     }
 }
 
-// Her icon is drawn by scripts/make_icons.py with the web app's and copied at build time, so there is one picture to change.
+// Her icon is the web app's, copied at build time, so there is one picture to change.
 abstract class IconTask : DefaultTask() {
     @get:InputFile abstract val from: RegularFileProperty
     @get:OutputDirectory abstract val out: DirectoryProperty

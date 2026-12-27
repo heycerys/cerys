@@ -222,7 +222,7 @@ class SessionTest(unittest.TestCase):
             self.assertIn(f"2  {b}  (1 edit)", out)
             out, _ = self._typed("/diff 1")
             self.assertIn("+a2", out)
-            self.assertNotIn("b1", out)
+            self.assertNotIn("+b1", out)                    # with its "+": the temporary folder's name can have a "b1" in it
 
             _, asked = self._typed("/revert 1")
             self.assertEqual((a.read_text(), asked), ("a1\n", []))

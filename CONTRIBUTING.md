@@ -39,7 +39,7 @@ The tests use throwaway folders and never a real model, account or network. Keep
 1. **A test** that fails without it.
 2. **The privacy question, answered** in the pull request: does it store something new, send something new, or show something to a model it didn't see before? If yes: owner-only, with a
    limit, cleaned up, and off by default.
-3. **A row in the network log** for every new request that can leave the computer.
+3. **A row in the network log** for every new request that can leave the computer. `scripts/check-egress.sh` counts the calls, and fails until a new one has been looked at.
 4. **Its page brought up to date**, when somebody would notice the change.
 
 ## Style

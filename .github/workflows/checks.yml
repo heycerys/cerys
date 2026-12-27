@@ -141,6 +141,8 @@ jobs:
         run: scripts/check-kernel.sh
       - name: Hand-off, encryption and themes, with the kernel running
         run: scripts/check-handoff.sh && scripts/check-state-kernel.sh && scripts/check-themes.sh
+      - name: Every network call has its row in the log
+        run: scripts/check-egress.sh
       - name: The editor, and 558 cases of Vim
         working-directory: apps/editor/editorcore
         run: |
