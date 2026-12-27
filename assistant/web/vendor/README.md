@@ -13,4 +13,4 @@ core at the first code block and a language when a block names it; `files.js` sa
 
 Downloaded on 2026-12-21, each package checked against npm's own sum, files unchanged. They are kept here so that the phone never asks a stranger's server
 for them (that would report each use). `SHA256SUMS` lists every file; `scripts/test_words.mjs` checks them. To update: `scripts/update_highlight.mjs`.
-Arda gets the same version from its `package.json`.
+The app gets the same version from its `package.json`.
