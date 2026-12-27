@@ -78,4 +78,5 @@ log and the sketchboard. The phone can open them for a while with the same passw
 - `ls -laR ~/.local/state/cerys-app ~/.local/share/cerys` shows what is there and who may read it.
 - `ss -tlnp` shows what listens: only addresses on `127.0.0.1`.
 - `assistant/scripts/test_privacy.py`, `test_net_log.py` and `test_voice.py` are the promises above, as tests.
+- `scripts/check-egress.sh` counts every place in the code that opens a connection. A new one fails until it has a row in the network log.
 - `python3 -I assistant/scripts/check_private.py --tree` looks for secrets and private strings in the repository itself.
