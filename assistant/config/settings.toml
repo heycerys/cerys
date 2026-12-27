@@ -219,6 +219,9 @@ hidden_allow = [".config", ".local", ".cache", ".bashrc", ".profile", ".zshrc", 
                 ".gitconfig", ".gitignore", ".xinitrc", ".Xresources", ".xsession", ".inputrc",
                 ".vimrc", ".tmux.conf", ".editorconfig", ".cargo", ".rustup", ".nvm", ".bun", ".deno",
                 ".icons", ".themes", ".fonts"]
+# Names that sound like a secret are off limits, folders too ("*private*", "*wallet*"). If a folder of yours only sounds like one, such as
+# "~/private-lessons", name it here by its exact path. Keys and secrets inside it stay off limits.
+not_private = []
 # Folders she can't read at all. The calendar and notes have tools of their own (server/tools/planner.py), so she doesn't need the files.
 deny_paths = ["~/.local/state/cerys-app/planner"]
 command_timeout_s = 30

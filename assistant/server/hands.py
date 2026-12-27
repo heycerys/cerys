@@ -65,6 +65,8 @@ DEFAULTS = {
                        "*sshkey*", "*ssh_key*", "*ssh-key*", "*token.txt", "*tokens.txt", "*.token",
                        "*.gpg", "*.asc", "*.age", "*.ovpn", "*.jks", "*.keystore", "*wallet*", "*mnemonic*",
                        "*private*", "*.db", "*.db-wal", "*.db-shm", "*.db-journal", "*.sqlite", "*.sqlite3"],
+    # Folders whose own name only sounds like a secret, by their exact path. What is in them is checked as everywhere.
+    "not_private": [],
     "deny_paths": [],            # more private folders, absolute or ~/...
     "read_max_lines": 400,
     "read_max_chars": 60000,
@@ -157,10 +159,10 @@ def private_reason(p: Path) -> str | None:
         rel = p.relative_to(HOME)
         if rel.parts[0].startswith(".") and not any(_under(rel, Path(a)) for a in H["hidden_allow"]):
             return "hidden folders in the home folder hold keys, tokens and history"
-    for part in p.parts[1:]:
+    for i, part in enumerate(p.parts[1:], 2):
         if part in H["secret_dirs"]:
             return f"'{part}' holds keys"
-        if _excluded(part):
+        if _excluded(part) and Path(*p.parts[:i]) not in [_norm(d) for d in H["not_private"]]:
             return f"'{part}' looks like it holds secrets (privacy exclusion list)"
     return None
 
