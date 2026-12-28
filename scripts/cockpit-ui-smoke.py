@@ -523,9 +523,9 @@ def main() -> int:
         driver.wait("!document.querySelector('.ctx-menu')", 3)
 
         # the sketchboard: write, draw, saved owner-only, Send, her answer on the board
-        # The saved one is slow to arrive here: what is written before it does has to stay, and so has what was there.
+        # The saved one is held back here until something is written: that has to stay, and so has what was there.
         driver.js("window.realFetch = window.fetch; window.saved = window.fetch('/api/command', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({type: 'brain_board_save', text: 'from before'})}).then(() => { window.boardSaved = true; });"
-                  " window.fetch = async (u, o) => { const r = await window.realFetch(u, o); if (String(o?.body || '').includes('\"brain_board\"')) await new Promise((done) => setTimeout(done, 2500)); return r; }; return true")
+                  " window.fetch = async (u, o) => { const r = await window.realFetch(u, o); if (String(o?.body || '').includes('\"brain_board\"') && !window.letIn) await new Promise((done) => { (window.held ??= []).push(done); }); return r; }; return true")
         driver.wait("window.boardSaved === true", 10)
         driver.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'b', bubbles: true})); true")
         driver.wait("!!document.querySelector('.board:not(.hidden) .board-canvas')", 5)
@@ -535,6 +535,10 @@ def main() -> int:
         alpha = float(glass[0].rsplit(",", 1)[-1].strip(" )")) if glass[0].startswith("rgba") else 1.0
         check(alpha < 0.8 and "blur" in glass[1], f"the board is semi-translucent glass ({glass})")
         driver.type(".board-text", "smoke: a triangle")
+        driver.wait("window.held?.length > 0", 10)
+        check(driver.js("return document.querySelector('.board-text').value") == "smoke: a triangle", "the board can be written on before the saved one is there")
+        driver.js("window.letIn = true; window.held.forEach((done) => done()); return true")
+        driver.wait("document.querySelector('.board-text').value.startsWith('from before')", 10)
         driver.js(
             "const c=document.querySelector('.board-canvas'); const r=c.getBoundingClientRect();"
             "const ev=(t,x,y)=>c.dispatchEvent(new PointerEvent(t,{bubbles:true,button:0,pointerId:7,"
