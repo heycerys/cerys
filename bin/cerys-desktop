@@ -19,7 +19,8 @@ keeps its own surface.
     cerys-desktop --cli           plain line menu
     cerys-desktop --health        daemon + surface health (still gated)
     cerys-desktop doctor          readiness report (not gated)
-    cerys-desktop install         symlink into ~/.local/bin and check PATH
+    cerys-desktop install         symlink into ~/.local/bin and check PATH, and an entry in the desktop's menu
+    cerys-desktop menu [--remove]  only that entry, with its icon
     cerys-desktop approve         list pending approvals (read-only stub)
     cerys-desktop auth status     local login state
     cerys-desktop auth set-password
@@ -188,6 +189,46 @@ def _path_has(directory: Path) -> bool:
     target = str(directory.resolve())
     return any(str(Path(p).expanduser().resolve()) == target
                for p in os.environ.get("PATH", "").split(os.pathsep) if p)
+
+
+APP_ID = "com.heycerys.app"
+MENU_ICONS = {"16x16.png": 16, "24x24.png": 24, "32x32.png": 32, "48x48.png": 48, "64x64.png": 64, "128x128.png": 128, "128x128@2x.png": 256, "icon.png": 512}
+
+
+def menu_entry(*, remove: bool = False, run: str = "", terminal: bool = False, force: bool = False) -> int:
+    """Cerys Desktop in the menu of the desktop, for this user only: a .desktop file and the icon in the sizes a menu asks for."""
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    entry = data / "applications" / f"{APP_ID}.desktop"
+    icons = [(ROOT / "apps/cockpit/src-tauri/icons" / name, data / "icons/hicolor" / f"{n}x{n}" / "apps" / f"{APP_ID}.png") for name, n in MENU_ICONS.items()]
+    try:
+        ours = f"X-Cerys-Folder={ROOT}\n" in entry.read_text(encoding="utf-8")
+    except OSError:
+        ours = not entry.exists()
+    if not ours and not force:
+        print(f"{entry} belongs to another copy of Cerys; --force takes it over", file=sys.stderr)
+        return 1
+    if remove:
+        for path in (entry, *(icon for _, icon in icons)):
+            path.unlink(missing_ok=True)
+        print("Cerys Desktop is off the menu.")
+        return 0
+    command = run or f'"{ROOT / "bin" / "cerys-desktop"}" cockpit'
+    if "\n" in command:
+        print("the command has to be one line", file=sys.stderr)
+        return 1
+    try:
+        for source, icon in icons:
+            icon.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, icon)
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.write_text("[Desktop Entry]\nType=Application\nName=Cerys Desktop\nGenericName=Private assistant\nComment=Your own assistant, on your own computer\n"
+                         f"Exec={command}\nIcon={APP_ID}\nTerminal={'true' if terminal else 'false'}\nCategories=Utility;\n"
+                         f"Keywords=Cerys;assistant;AI;planner;calendar;notes;\nStartupWMClass=cerys-cockpit\nX-Cerys-Folder={ROOT}\n", encoding="utf-8")
+    except OSError as exc:
+        print(f"no menu entry: {exc}", file=sys.stderr)
+        return 1
+    print("Cerys Desktop is in your menu.")
+    return 0
 
 
 def install_path(*, bin_dir: str | None = None, force: bool = False,
@@ -1096,6 +1137,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="install: replace an existing cerys-desktop entry")
     ap.add_argument("--uninstall", action="store_true",
                     help="install: remove the launcher symlink")
+    ap.add_argument("--remove", action="store_true", help="menu: take the entry and its icon away")
+    ap.add_argument("--exec", default="", dest="run", help="menu: what the entry starts (default: this command)")
+    ap.add_argument("--terminal", action="store_true", help="menu: start it in a terminal")
     ap.add_argument("rest", nargs="*", help="auth subcommand or surface id")
     args = ap.parse_args(argv)
 
@@ -1107,8 +1151,12 @@ def main(argv: list[str] | None = None) -> int:
         return doctor()
 
     if args.rest and args.rest[0] == "install":
-        return install_path(bin_dir=args.bin_dir, force=args.force,
+        done = install_path(bin_dir=args.bin_dir, force=args.force,
                             uninstall=args.uninstall)
+        return done if done or args.bin_dir else menu_entry(remove=args.uninstall, force=args.force)
+
+    if args.rest and args.rest[0] == "menu":
+        return menu_entry(remove=args.remove, run=args.run, terminal=args.terminal, force=args.force)
 
     if args.rest and args.rest[0] == "approve":
         return cmd_approve(args.rest[1:])
