@@ -225,7 +225,7 @@ class RunLockTests(TempProjectMixin, unittest.TestCase):
 
 
 class EventsCliTests(unittest.TestCase):
-    """`run.py --events` in a throwaway data folder (Cerys's Think Tank tab runs this)."""
+    """`run.py --events` in a throwaway data folder (Cerys Desktop's Think Tank tab runs this)."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -263,7 +263,7 @@ class EventsCliTests(unittest.TestCase):
                                   text=True)
         try:
             self.assertEqual(holder.stdout.readline().strip(), "held")
-            rc, events = self.run_cli("--industry", "farming", "--events", "--origin", "Cerys")
+            rc, events = self.run_cli("--industry", "farming", "--events", "--origin", "Cerys Desktop")
         finally:
             holder.kill()
             holder.wait()

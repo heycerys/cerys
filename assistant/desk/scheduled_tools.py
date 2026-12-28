@@ -1,6 +1,6 @@
 """Scheduled tasks in both Repls: /tasks, and her tools schedule_task and list_scheduled_tasks.
 
-Her brain keeps the tasks, runs them and decides what is allowed (../server/scheduled.py), so the Planner in the app, the phone and this
+Her brain keeps the tasks, runs them and decides what is allowed (../server/scheduled.py), so the Planner in Cerys Desktop, the phone and this
 show the same. Nothing is stored here. The owner is asked before she sets one up, in every mode (safety.py PLANNER_ASK), and only for
 exactly what they were shown. One that can delete files or send data out then still waits, paused, for `/tasks approve`: that is a
 command the owner types, and she has no tool for it.
@@ -14,7 +14,7 @@ from datetime import datetime
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 REPEATS = ("once", "hourly", "daily", "weekday", "weekly")
 HELP = ("/tasks: what runs by itself.  /tasks on|off (all of them) · /tasks show|run|pause|resume|approve|delete <n>.  "
-        "New ones: ask her, or Planner → Tasks in the app or on the phone.")
+        "New ones: ask her, or Planner → Tasks in Cerys Desktop or on the phone.")
 headless = lambda: False                  # noqa: E731 - bound by cerys.py
 _shown: set[str] = set()                  # what the owner was asked, so nothing else can be set up
 

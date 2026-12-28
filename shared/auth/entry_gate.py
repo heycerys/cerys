@@ -1,6 +1,6 @@
-"""Local entry gate for the app.
+"""Local entry gate for Cerys Desktop.
 
-One small, dependency-free module used by the ``cerys-app`` launcher and the Cerys agent.
+One small, dependency-free module used by the ``cerys-desktop`` launcher and the Cerys agent.
 It answers exactly one question: *has the owner unlocked this local session?*
 
 - Password hashes are Argon2id, produced and verified by libsodium through
@@ -152,8 +152,8 @@ def state_root(root: Path | None = None) -> Path:
         return Path(root)
     base = os.environ.get("XDG_STATE_HOME")
     if base:
-        return Path(base) / "cerys-app" / "auth"
-    return Path.home() / ".local" / "state" / "cerys-app" / "auth"
+        return Path(base) / "cerys-desktop" / "auth"
+    return Path.home() / ".local" / "state" / "cerys-desktop" / "auth"
 
 
 def runtime_root(root: Path | None = None) -> Path:
@@ -161,7 +161,7 @@ def runtime_root(root: Path | None = None) -> Path:
         return Path(root)
     base = os.environ.get("XDG_RUNTIME_DIR")
     if base:
-        return Path(base) / "cerys-app" / "auth"
+        return Path(base) / "cerys-desktop" / "auth"
     return state_root()
 
 
@@ -260,7 +260,7 @@ class EntryGate:
         except FileNotFoundError:
             return False
         except json.JSONDecodeError as exc:
-            raise AuthError("local login file is corrupt; run `cerys-app auth reset`") from exc
+            raise AuthError("local login file is corrupt; run `cerys-desktop auth reset`") from exc
         return bool(data.get("hash"))
 
     def username(self) -> str:
@@ -482,7 +482,7 @@ def prompt_login(gate: EntryGate | None = None, *,
         return live
 
     if not gate.has_credential():
-        print("Cerys — first run: set the local login.", file=out)
+        print("Cerys Desktop — first run: set the local login.", file=out)
         username = input_fn("Name [owner]: ").strip() or "owner"
         while True:
             first = read_secret("Password: ")

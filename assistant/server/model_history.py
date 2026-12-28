@@ -1,4 +1,4 @@
-"""The speed history (off by default; /model history on, or the app's Model tab): how much and how fast her engine worked, per day.
+"""The speed history (off by default; /model history on, or Cerys Desktop's Model tab): how much and how fast her engine worked, per day.
 
 Every SAMPLE_S this reads her engine's own running totals (GET /metrics on this computer) and adds what is new to today's row in
 ~/.config/cerys/model_history.json (scripts/model_store.py: owner-only, 90 days). Totals only: numbers of requests and

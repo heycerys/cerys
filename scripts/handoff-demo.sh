@@ -46,8 +46,8 @@ if [ ! -x apps/editor/editorcore/bin/cerys-edit ]; then
 fi
 
 echo "== identity =="
-if ! python3 scripts/cerys-app-identity.py show --json > "$WORK/id.json" 2>/dev/null; then
-  python3 scripts/cerys-app-identity.py init --json > "$WORK/id.json"
+if ! python3 scripts/cerys-desktop-identity.py show --json > "$WORK/id.json" 2>/dev/null; then
+  python3 scripts/cerys-desktop-identity.py init --json > "$WORK/id.json"
 fi
 HUMAN=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["human"])' "$WORK/id.json")
 PUB=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["public"])' "$WORK/id.json")

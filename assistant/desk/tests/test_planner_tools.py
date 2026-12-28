@@ -138,7 +138,7 @@ class AskTests(Base):
     def test_reminders_are_added_freely_and_changed_with_a_question(self):
         out = self.call("planner_add", kind="event", title="Call", start="2027-01-05 09:00", remind="10 minutes before")
         self.assertIn("reminder 10 minutes before", out)
-        self.assertIn("turned off in the app's Planner", out)
+        self.assertIn("turned off in Cerys Desktop's Planner", out)
         self.assertIn("reminder 10 minutes before", self.call("planner_agenda", start="2027-01-05"))
         self.assertEqual(self.asked, [])
         row = self.store.events("2027-01-05", "2027-01-05")["events"][0]
@@ -255,7 +255,7 @@ class DirectFileTests(Base):
                            ("move_file", {"path": str(month), "destination": "x"}),
                            ("run_shell", {"command": f"rm {month}"}), ("run_shell", {"command": f"rm -r {root.parent}"}),
                            ("run_shell", {"command": f"mv {root.parent} /tmp/x"}),
-                           ("run_shell", {"command": "sed -i s/a/b/ $XDG_STATE_HOME/cerys-app/planner/notes/x.md"}),
+                           ("run_shell", {"command": "sed -i s/a/b/ $XDG_STATE_HOME/cerys-desktop/planner/notes/x.md"}),
                            ("run_python", {"code": f"open({str(month)!r}, 'w')"})):
             for mode in ("chat", "auto"):
                 self.assertEqual(self.safety.check(mode, name, args)[0], "confirm", (name, args))

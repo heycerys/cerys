@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Her model: list the models on this computer that she can run, and switch the one brain to another (docs/ENGINE.md). One brain, one model: a switch here switches her everywhere (the phone, the app, the REPL). The REPL's and the
+"""Her model: list the models on this computer that she can run, and switch the one brain to another (docs/ENGINE.md). One brain, one model: a switch here switches her everywhere (the phone, Cerys Desktop, the REPL). The REPL's and the
 Cockpit's /model run this.
 
     .venv/bin/python scripts/use_model.py                  # list
@@ -11,8 +11,8 @@ Cockpit's /model run this.
     .venv/bin/python scripts/use_model.py --all            # every model the Terminal has, to pick one for a slot
     .venv/bin/python scripts/use_model.py --set-slot 2 <name> [--activate]     # another model for slot 2
     .venv/bin/python scripts/use_model.py --clear-slot 2                       # nothing in slot 2
-    .venv/bin/python scripts/use_model.py --slots          # the slots and every model (--json: what the app's page shows)
-The list (and its numbers) is exactly her slots, in order: "model 1", "model 2". They are chosen in the app's Settings.
+    .venv/bin/python scripts/use_model.py --slots          # the slots and every model (--json: what Cerys Desktop's page shows)
+The list (and its numbers) is exactly her slots, in order: "model 1", "model 2". They are chosen in Cerys Desktop's Settings.
 Changing a slot leaves her engine alone, unless it is the slot of the model she runs; that takes --activate.
     add --json for the desk: progress goes to stderr, one JSON result to stdout
 
@@ -42,7 +42,7 @@ def show_all(entries: list[dict]) -> None:
 
 
 def show(entries: list[dict]) -> None:
-    print("Her model. One brain, one model: a switch here switches the phone and the app too.")
+    print("Her model. One brain, one model: a switch here switches the phone and Cerys Desktop too.")
     for i, en in enumerate(entries, 1):
         if en["status"] == "not_set_up":
             continue
@@ -79,7 +79,7 @@ def _brief(rows: list[dict]) -> list[dict]:
 
 
 def _stopped(*_a) -> None:
-    """Asked to stop (the brain or the app is closing): leave through switch()'s own way back, never half-way."""
+    """Asked to stop (the brain or Cerys Desktop is closing): leave through switch()'s own way back, never half-way."""
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise SystemExit(143)
 

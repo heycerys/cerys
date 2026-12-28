@@ -15,7 +15,7 @@ TMP = Path(tempfile.mkdtemp(prefix="cerys-planner-"))
 os.environ["ASSISTANT_DATA_DIR"] = str(TMP / "data")
 os.environ["ASSISTANT_WORKSPACE"] = str(TMP / "workspace")
 os.environ["CERYS_APP_PEER_DIR"] = str(TMP / "peers")
-os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never the app's real state: its key, Planner or mailbox
+os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never Cerys Desktop's real state: its key, Planner or mailbox
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")  # never the owner's slots, API models or their keys
 os.environ["XDG_RUNTIME_DIR"] = str(TMP / "run")
 os.environ["XDG_CONFIG_HOME"] = str(TMP / "config")
@@ -41,7 +41,7 @@ def main():
     from server.security import TOKEN
     from server.tools import planner as tool_module
     if not (Path(__file__).resolve().parents[2] / "shared" / "planner.py").exists():
-        check("the Planner's tools (skipped: ~/cerys-app not present)", True)
+        check("the Planner's tools (skipped: ~/cerys-desktop not present)", True)
         return
     PlannerStore = cerys_app_link.shared("planner").PlannerStore
     store = PlannerStore()
@@ -138,7 +138,7 @@ def main():
         ok, out, _, pid = run("planner_delete", item=item)
         check("also for a delete, with no card", not ok and not pid, out)
     check("her file tools stay out of the Planner's folder",
-          "~/.local/state/cerys-app/planner" in settings["hands"]["deny_paths"], settings["hands"]["deny_paths"])
+          "~/.local/state/cerys-desktop/planner" in settings["hands"]["deny_paths"], settings["hands"]["deny_paths"])
     crypto = cerys_app_link.shared("state_crypto")
     crypto.init_state_key("planner voice test")
     ok, out, *_ = run("planner_agenda")

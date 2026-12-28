@@ -12,7 +12,7 @@
 
   const KINDS = [["auto", "Let it decide"], ["ideas", "Give me ideas"], ["scenario", "Get me out of this"]];
   const STARTS = [
-    ["About the app", "What should Cerys get next that no other assistant has? Something I'd use every day."],
+    ["About Cerys Desktop", "What should Cerys Desktop get next that no other assistant has? Something I'd use every day."],
     ["About the think tank", "Where do you, the think tank, give me weak ideas, and what would make you better at it?"],
     ["A niche", "How could a beekeeper on a windy island bring hives through the winter without buying anything?"],
     ["A situation", "I promised two people the same weekend and both think they are the only one. How do I come out of it without losing either?"],
@@ -40,8 +40,8 @@
   <input class="input" bind:value={limits} maxlength="1000" disabled={busy} aria-label="Limits" placeholder="Limits it must respect (optional): no money, not before Friday, nobody may know…">
   <div class="ask-opts">
     <select class="input" bind:value={kind} disabled={busy} aria-label="Kind">{#each KINDS as [id, label]}<option value={id}>{label}</option>{/each}</select>
-    <select class="input" bind:value={aboutApp} disabled={busy} aria-label="Knows about the app" title="It can read the app's own documents first">
-      <option value="auto">The app: when I mention it</option><option value="yes">The app: read up on it first</option><option value="no">The app: leave it out</option></select>
+    <select class="input" bind:value={aboutApp} disabled={busy} aria-label="Knows about Cerys Desktop" title="It can read Cerys Desktop's own documents first">
+      <option value="auto">Cerys Desktop: when I mention it</option><option value="yes">Cerys Desktop: read up on it first</option><option value="no">Cerys Desktop: leave it out</option></select>
     <label><input type="checkbox" bind:checked={debate} disabled={busy}> Then let the council debate the best ones</label>
     <span class="spacer"></span>
     <button class="btn primary" onclick={ask} disabled={busy || starting || question.trim().length < 8 || !!elsewhere}>{starting ? "Starting…" : busy ? "Busy…" : "Ask"}</button>

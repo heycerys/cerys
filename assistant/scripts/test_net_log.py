@@ -1,4 +1,4 @@
-"""What the brain sends out is in the app's network log (server/net_log.py): one row per site it reached, none for what it refused or for this
+"""What the brain sends out is in Cerys Desktop's network log (server/net_log.py): one row per site it reached, none for what it refused or for this
 computer, and never a word of what was asked. Throwaway folders, a fake transport, no network:
     .venv/bin/python scripts/test_net_log.py
 """
@@ -28,11 +28,11 @@ from server.tools import ToolError, pictures, weather, web  # noqa: E402
 try:
     egress = cerys_app_link.shared("egress")
 except ImportError:
-    print("skipped: the app isn't installed here, so there is no log")
+    print("skipped: Cerys Desktop isn't installed here, so there is no log")
     sys.exit(0)
 
 results: list[bool] = []
-LOG = TMP / "state" / "cerys-app" / "egress"
+LOG = TMP / "state" / "cerys-desktop" / "egress"
 RealAsync, RealClient, real_gai = httpx.AsyncClient, httpx.Client, socket.getaddrinfo
 
 
@@ -228,7 +228,7 @@ def never() -> None:
         net_log.request("https://x.example/", "cerys.web_fetch", 1, True)
         net_log.search("http://127.0.0.1:8888", "cerys.web_search", 1, True)
         got = run(page, lambda: web.fetch_url("https://news.example/"))
-    check("hello" in str(got), "without the app she still reads pages")
+    check("hello" in str(got), "without Cerys Desktop she still reads pages")
 
 
 if __name__ == "__main__":

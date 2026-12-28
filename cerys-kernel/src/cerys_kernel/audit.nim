@@ -188,7 +188,7 @@ proc record*(log: AuditLog, actor, action, resource, decision: string,
              capabilityId = "", taskId = "", detail = newJObject()): JsonNode =
   if log.locked():
     raise newException(AuditError,
-      "audit trail is encrypted and the state is locked; run `cerys-app state unlock` first")
+      "audit trail is encrypted and the state is locked; run `cerys-desktop state unlock` first")
   if log.segmentSize >= log.maxSegmentBytes:
     inc log.segment
     log.segmentPath = log.dir / segmentName(log.segment)
@@ -416,7 +416,7 @@ proc migrateSealed*(log: AuditLog, apply = false): JsonNode =
   let key = log.activeKey()
   if key.len == 0:
     raise newException(AuditError,
-      "audit trail state is locked; run `cerys-app state unlock` first")
+      "audit trail state is locked; run `cerys-desktop state unlock` first")
   var planned = 0
   var migrated = 0
   var errors = newJArray()

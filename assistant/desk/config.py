@@ -2,7 +2,7 @@
 
 Cerys: this is the desktop side of the one brain. Her model is the brain's engine
 ("cerys" provider: Strata on 127.0.0.1:8191, key in ~/.config/cerys/engine.env). One brain, one model: the model
-is whatever her engine runs (engine.json's model_name), switched with /model for the phone, the app and the REPL at once
+is whatever her engine runs (engine.json's model_name), switched with /model for the phone, Cerys Desktop and the REPL at once
 (../scripts/use_model.py). Only models that run on her Strata engine can be picked.
 
 Ollama stays as a provider for a model of your own there. It is chosen with
@@ -262,7 +262,7 @@ _engine_ctx: dict = {"path": None, "mtime": None, "n": None}
 
 def engine_context(cfg: dict) -> int | None:
     """The window her engine really has: --max-context in engine.json, re-read when the file changes (a /model switch
-    made from the phone or the app counts too). An engine on another computer is asked. None when it can't be read."""
+    made from the phone or Cerys Desktop counts too). An engine on another computer is asked. None when it can't be read."""
     if not engine_is_here(cfg) and (n := far_engine(cfg)["context"]):
         return n
     p = engine_config_path(cfg)

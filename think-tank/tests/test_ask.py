@@ -29,7 +29,7 @@ FRAME = {"kind": "scenario", "title": "Staying put", "goal": "Stay until it suit
          "strengths": ["Eight months of lease"], "assumptions": ["They can make them leave"], "obvious": ["Write a letter"], "unknowns": ["What the lease says"], "people": [{"who": "Marcus", "wants": "more rent"}],
          "angles": [{"name": f"a lock keeper {n}", "sees": "timing"} for n in range(6)],
          "criteria": [{"name": "Holds up", "question": "Does it hold?", "weight": 3}, {"name": "Works!", "question": "?", "weight": 9}],
-         "searches": ["repair rules for rented homes", "how cerys stores leases", "Marcus landlord complaints"]}
+         "searches": ["repair rules for rented homes", "how cerys-desktop stores leases", "Marcus landlord complaints"]}
 
 
 class FakeModel:
@@ -187,7 +187,7 @@ class PrivacyTest(Case):
                        {"provider": "ollama", "ollama": {"base_url": "http://192.0.2.7:11434", "default_model": "x"}}):
             cfg = {**local(), **change}
             with self.subTest(change), mock.patch.object(knowledge, "brief", side_effect=AssertionError("read")), self.assertRaises(ValueError) as caught:
-                ask.Ask("r", "What should Cerys get next?", cfg, {})
+                ask.Ask("r", "What should Cerys Desktop get next?", cfg, {})
             self.assertIn("stays on this computer", str(caught.exception))
         self.assertEqual(privacy.outside(local(), cfgmod.ROLE_KEYS, cfgmod.SEAT_KEYS), {})
         api_here = {**local(), "provider": "api", "api": {"base_url": "http://127.0.0.1:20128/v1", "default_model": "m"}}
@@ -202,7 +202,7 @@ class PrivacyTest(Case):
         self.ask()
         self.assertEqual((self.sent, self.opened), ([], []))
         shown = {s["q"]: s["flags"] for s in self.shown}
-        self.assertNotIn("how cerys stores leases", shown)                          # never even proposed
+        self.assertNotIn("how cerys-desktop stores leases", shown)                          # never even proposed
         self.assertEqual(shown["Marcus landlord complaints"], ["Marcus"])          # marked: a name from their own words
         store.create_run("r3", "q", "cerys", {}, kind="ask")
         run = ask.Ask("r3", QUESTION, local(), {})                                 # nobody there to ask
@@ -276,7 +276,7 @@ class KnowledgeTest(Case):
         super().setUp()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.app, self.cerys = Path(tmp.name) / "app", Path(tmp.name) / "cerys"
+        self.app, self.cerys = Path(tmp.name) / "cerys-desktop", Path(tmp.name) / "cerys"
         for path, text in ((self.app / "ROADMAP.md", "# Status\n\n- [x] done thing\n- [ ] **Voice**: finish the wake word\n\n## Planner\nThe planner keeps notes and a calendar in sealed local files for the owner.\n"),
                            (self.app / "docs/FEATURES.md", "# Planner\n\nDecision about the planner's calendar: repeating events live in one file and are sealed.\n"),
                            (self.app / "docs/x.local.md", "# Planner\n\nPRIVATE-ONE planner calendar notes and more words to make it long enough to count.\n"),
@@ -303,11 +303,11 @@ class KnowledgeTest(Case):
             self.assertNotIn("PRIVATE", str(knowledge.sections()))                 # not even when somebody lists it
 
     def test_when_it_is_about_app(self):
-        for text, about in (("What should Cerys get next?", True), ("make CERYS funnier", True), ("make yourself better", True), ("how do bees sleep", False), ("a wardrobe for my standard car", False)):
+        for text, about in (("What should Cerys Desktop get next?", True), ("make CERYS funnier", True), ("make yourself better", True), ("how do bees sleep", False), ("a wardrobe for my standard car", False)):
             self.assertIs(knowledge.about(text), about, text)
 
     def test_what_it_read_is_used_and_not_kept(self):
-        run, _ = self.ask("What should Cerys's planner get next?")
+        run, _ = self.ask("What should Cerys Desktop's planner get next?")
         self.assertIn("repeating events live in one file", self.model.prompts[0][1])
         kept = b"".join(p.read_bytes() for p in Path(cfgmod.DATA_DIR).rglob("*") if p.is_file())
         self.assertNotIn(b"repeating events live in one file", kept)
@@ -332,7 +332,7 @@ class CouncilTest(Case):
         cfg = local()
         cfg["council"]["seat_providers"]["advocate"] = "api"
         cfg["council"]["seat_models"]["advocate"] = "m"
-        motion = council.motion_from_text("Cerys should get a second voice")
+        motion = council.motion_from_text("Cerys Desktop should get a second voice")
         self.assertTrue(motion["private"] and motion["about_app"])
         self.assertIn("advocate (api.openai.com)", council.check_council_routes(cfg, {"api_key": "k"}, ["champion", "advocate"], private=True))
         self.assertFalse(council.motion_from_text("Pineapple belongs on pizza")["private"])

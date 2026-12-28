@@ -27,7 +27,7 @@ echo "== state kernel: build cerysd =="
 nim c "${FLAGS[@]}" -o:cerys-kernel/bin/cerysd cerys-kernel/src/cerysd.nim
 
 echo "== state kernel: CLI migration =="
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/cerys-app-state-kernel.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/cerys-desktop-state-kernel.XXXXXX")
 PID=""
 cleanup() {
   if [ -n "$PID" ]; then
@@ -41,14 +41,14 @@ export XDG_STATE_HOME="$WORK/state"
 export XDG_RUNTIME_DIR="$WORK/run"
 mkdir -p "$XDG_RUNTIME_DIR"
 
-cerys-kernel/bin/cerysd --state-dir "$XDG_STATE_HOME/cerys-app" \
-  --socket "$XDG_RUNTIME_DIR/cerys-app/cerysd.sock" >"$WORK/daemon.log" 2>&1 &
+cerys-kernel/bin/cerysd --state-dir "$XDG_STATE_HOME/cerys-desktop" \
+  --socket "$XDG_RUNTIME_DIR/cerys-desktop/cerysd.sock" >"$WORK/daemon.log" 2>&1 &
 PID=$!
 for _ in $(seq 1 100); do
-  [ -S "$XDG_RUNTIME_DIR/cerys-app/cerysd.sock" ] && break
+  [ -S "$XDG_RUNTIME_DIR/cerys-desktop/cerysd.sock" ] && break
   sleep 0.05
 done
-[ -S "$XDG_RUNTIME_DIR/cerys-app/cerysd.sock" ] || {
+[ -S "$XDG_RUNTIME_DIR/cerys-desktop/cerysd.sock" ] || {
   echo "state kernel: daemon did not start" >&2
   cat "$WORK/daemon.log" >&2 || true
   exit 1
@@ -90,7 +90,7 @@ client.call(socket, "entity.put", {
 PY
 
 for needle in "legacy-secret-value" "legacy approval note" "Jane Doe legacy label"; do
-  if ! grep -Rq "$needle" "$XDG_STATE_HOME/cerys-app"; then
+  if ! grep -Rq "$needle" "$XDG_STATE_HOME/cerys-desktop"; then
     echo "state kernel: legacy fixture is not plaintext: $needle" >&2
     exit 1
   fi
@@ -98,11 +98,11 @@ done
 
 PASSWORD="correct horse battery"
 printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | \
-  ./bin/cerys-app state init >/dev/null 2>>"$WORK/state.log"
+  ./bin/cerys-desktop state init >/dev/null 2>>"$WORK/state.log"
 printf '%s\n' "$PASSWORD" | \
-  ./bin/cerys-app state unlock >/dev/null 2>>"$WORK/state.log"
+  ./bin/cerys-desktop state unlock >/dev/null 2>>"$WORK/state.log"
 
-./bin/cerys-app state migrate-kernel > "$WORK/dry.json"
+./bin/cerys-desktop state migrate-kernel > "$WORK/dry.json"
 "$PY" - "$WORK/dry.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -113,7 +113,7 @@ assert data["graph"]["would_seal"] == 1, data
 assert data["bus"]["migrated"] == 0 and data["audit"]["sealed"] == 0, data
 PY
 
-./bin/cerys-app state migrate-kernel --apply > "$WORK/apply.json"
+./bin/cerys-desktop state migrate-kernel --apply > "$WORK/apply.json"
 "$PY" - "$WORK/apply.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -126,15 +126,15 @@ for section in ("bus", "audit", "approvals", "graph"):
 PY
 
 # The only plaintext left is the deliberate audit migration backup.
-if grep -Rq --exclude='*.plaintext.bak' "legacy-secret-value" "$XDG_STATE_HOME/cerys-app"; then
+if grep -Rq --exclude='*.plaintext.bak' "legacy-secret-value" "$XDG_STATE_HOME/cerys-desktop"; then
   echo "state kernel: migrated state still leaks bus plaintext" >&2
   exit 1
 fi
-if grep -Rq --exclude='*.plaintext.bak' "legacy approval note\|Jane Doe legacy label" "$XDG_STATE_HOME/cerys-app"; then
+if grep -Rq --exclude='*.plaintext.bak' "legacy approval note\|Jane Doe legacy label" "$XDG_STATE_HOME/cerys-desktop"; then
   echo "state kernel: migrated state still leaks approval/entity plaintext" >&2
   exit 1
 fi
-[ -f "$XDG_STATE_HOME/cerys-app/audit/trail-0001.log.plaintext.bak" ]
+[ -f "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.plaintext.bak" ]
 
 "$PY" - <<'PY'
 import sys
@@ -156,7 +156,7 @@ verified = client.call(socket, "audit.verify", {})
 assert verified["ok"] is True and verified["content_verified"] is True, verified
 PY
 
-./bin/cerys-app state lock >/dev/null
+./bin/cerys-desktop state lock >/dev/null
 "$PY" - <<'PY'
 import sys
 sys.path.insert(0, "scripts")
@@ -184,8 +184,8 @@ assert status["audit_content_verified"] is False, status
 PY
 
 printf '%s\n' "$PASSWORD" | \
-  ./bin/cerys-app state unlock >/dev/null 2>>"$WORK/state.log"
-./bin/cerys-app state migrate-kernel --rollback > "$WORK/rollback.json"
+  ./bin/cerys-desktop state unlock >/dev/null 2>>"$WORK/state.log"
+./bin/cerys-desktop state migrate-kernel --rollback > "$WORK/rollback.json"
 "$PY" - "$WORK/rollback.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -197,7 +197,7 @@ assert data["graph"]["restored"] == 1, data
 for section in ("bus", "audit", "approvals", "graph"):
     assert data[section]["errors"] == [], (section, data)
 PY
-[ ! -e "$XDG_STATE_HOME/cerys-app/audit/trail-0001.log.plaintext.bak" ]
+[ ! -e "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.plaintext.bak" ]
 "$PY" - <<'PY'
 import sys
 sys.path.insert(0, "scripts")

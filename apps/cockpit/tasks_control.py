@@ -7,7 +7,7 @@
   tasks_run    {id}                            run it now
 Deleting is `data_delete` with "planner_task".
 
-The brain (assistant/server/scheduled.py) keeps the tasks, runs them and decides what is allowed, so they also run while the app is
+The brain (assistant/server/scheduled.py) keeps the tasks, runs them and decides what is allowed, so they also run while Cerys Desktop is
 closed or locked, and this page, the phone and /tasks in both Repls show the same. Only passed on here: nothing is stored or logged.
 """
 

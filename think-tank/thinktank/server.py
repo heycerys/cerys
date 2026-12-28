@@ -31,7 +31,7 @@ _DESKS: dict[str, Desk] = {}                       # a run's searches waiting fo
 
 
 def _active_run_id() -> str | None:
-    """The run going now: this dashboard's own, or one held elsewhere (run.py, the app's Think Tank tab)."""
+    """The run going now: this dashboard's own, or one held elsewhere (run.py, Cerys Desktop's Think Tank tab)."""
     for run_id, state in list(LIVE_RUNS.items()):
         if state.get("status") == "running":
             return run_id
@@ -44,12 +44,12 @@ def create_app() -> FastAPI:
     store.init_db()
     load_config()
     try:
-        if runlock.current() is None:      # a run going in run.py or the app is not stale
+        if runlock.current() is None:      # a run going in run.py or Cerys Desktop is not stale
             store.mark_stale_runs()
     except Exception:
         pass
     try:
-        if runlock.current(runlock.COUNCIL_LOCK) is None:   # councils run in the app's Think Tank (run.py council)
+        if runlock.current(runlock.COUNCIL_LOCK) is None:   # councils run in Cerys Desktop's Think Tank (run.py council)
             store.mark_stale_councils()
     except Exception:
         pass
@@ -228,7 +228,7 @@ def create_app() -> FastAPI:
     @app.post("/api/runs/{run_id}/stop")
     def api_stop_run(run_id: str) -> dict[str, Any]:
         """Stop this dashboard's run: it ends at its next step with a partial report. A run started in run.py or
-        the app is stopped there."""
+        Cerys Desktop is stopped there."""
         stop = _STOPS.get(run_id)
         if stop is None:
             holder = runlock.current() or {}

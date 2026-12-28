@@ -14,7 +14,7 @@
 <link rel="icon" href="/icons/icon-192.png">
 <!-- The theme is a choice on this phone only (a name, nothing else); set before the first paint so there's no flash. -->
 <script>try { var t = JSON.parse(localStorage.getItem('theme') || 'null'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="/styles.css?v=cerys28">
+<link rel="stylesheet" href="/styles.css?v=cerys29">
 </head>
 <body data-view="brain">
 
@@ -51,7 +51,7 @@
   </div>
 </section>
 
-<!-- Activity: what the Think Tank and the app's add-ons found; an add-on's tab is added by activity.js. Reading only -->
+<!-- Activity: what the Think Tank and Cerys Desktop's add-ons found; an add-on's tab is added by activity.js. Reading only -->
 <section id="activityView" class="view activity-view" aria-label="Activity">
   <header class="top">
     <div class="title planner-tabs" role="tablist" aria-label="Activity">
@@ -82,7 +82,7 @@
   </div>
 </section>
 
-<!-- The Planner: the app's calendar and notes (planner.js), and her scheduled tasks (tasks.js). Nothing of it is stored on the phone. -->
+<!-- The Planner: Cerys Desktop's calendar and notes (planner.js), and her scheduled tasks (tasks.js). Nothing of it is stored on the phone. -->
 <section id="plannerView" class="view planner-view" aria-label="Planner">
   <header class="top">
     <div class="title planner-tabs" role="tablist" aria-label="Planner">
@@ -218,7 +218,7 @@
     <label class="row"><span>Speed <output id="speedOut"></output></span><input id="speedRange" type="range" min="0.7" max="1.5" step="0.05"></label>
     <label class="row"><span>Cerys's volume <output id="volOut"></output></span><input id="volRange" type="range" min="10" max="100" step="5"></label>
     <label class="row"><span>Smaller audio (AAC, saves cellular data)</span><input id="ttsAac" type="checkbox"></label>
-    <p class="muted">Her voice is the same one the app's Brain uses: change it here or there. Her voice is always brought to the same level; this sets how loud that is. Your phone's volume buttons still work on top. Turn AAC off if a reply won't play; it falls back to WAV.</p>
+    <p class="muted">Her voice is the same one Cerys Desktop's Brain uses: change it here or there. Her voice is always brought to the same level; this sets how loud that is. Your phone's volume buttons still work on top. Turn AAC off if a reply won't play; it falls back to WAV.</p>
     <button id="previewVoice" class="secondary">Preview voice</button>
   </section>
 
@@ -237,7 +237,7 @@
 
   <section class="group">
     <h3>Her brain</h3>
-    <p class="muted">The brain on the home screen is the same brain as the app's: it lights up with what she's doing anywhere (this phone, the desktop, the REPL, coding jobs). Only the kind of thing she's doing reaches the phone, never her words, and nothing is kept. It's watched only while the brain is on screen.</p>
+    <p class="muted">The brain on the home screen is the same brain as Cerys Desktop's: it lights up with what she's doing anywhere (this phone, the desktop, the REPL, coding jobs). Only the kind of thing she's doing reaches the phone, never her words, and nothing is kept. It's watched only while the brain is on screen.</p>
   </section>
 
   <section class="group">
@@ -274,13 +274,13 @@
   </section>
 
   <section class="group" id="appGroup" hidden>
-    <h3>The app's data</h3>
+    <h3>Cerys Desktop's data</h3>
     <p id="appStatus" class="muted" role="status"></p>
     <div class="row-actions">
       <button id="appUnlock" class="secondary" hidden>Unlock on this phone</button>
       <button id="appLock" class="secondary" hidden>Lock now</button>
     </div>
-    <p class="muted">Opens your encrypted calendar and notes for this app only; the app on your computer stays locked. Cerys can use the Planner in your chats here while it's open. It locks 15 minutes after the last use, and after 12 hours at most.</p>
+    <p class="muted">Opens your encrypted calendar and notes for this app only; Cerys Desktop on your computer stays locked. Cerys can use the Planner in your chats here while it's open. It locks 15 minutes after the last use, and after 12 hours at most.</p>
   </section>
 
   <section class="group">
@@ -421,7 +421,7 @@
     <div class="recent-head">
       <span>Recent</span>
       <button id="drawerNew" class="text-btn">New conversation</button>
-      <button id="drawerLock" class="text-btn" hidden>Lock the app's data</button>
+      <button id="drawerLock" class="text-btn" hidden>Lock Cerys Desktop's data</button>
     </div>
     <input id="findChats" class="find" type="search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
     <div id="recentList" class="recent-list"></div>
@@ -441,9 +441,9 @@
 
 <dialog id="appDialog" class="sheet">
   <form id="appForm">
-    <h2>Unlock the app's data</h2>
-    <p>Your the app password. It goes to your computer over your private network, and isn't kept.</p>
-    <input id="appPassword" type="password" autocomplete="current-password" aria-label="The app password" maxlength="1024">
+    <h2>Unlock Cerys Desktop's data</h2>
+    <p>Your Cerys Desktop password. It goes to your computer over your private network, and isn't kept.</p>
+    <input id="appPassword" type="password" autocomplete="current-password" aria-label="Cerys Desktop password" maxlength="1024">
     <p id="appError" class="error" role="alert"></p>
     <button id="appSubmit" type="submit" class="primary">Unlock</button>
     <button id="appCancel" type="button" class="secondary">Cancel</button>
@@ -618,18 +618,18 @@
 </dialog>
 
 <audio id="player" playsinline preload="auto"></audio>
-<script src="/brain.js?v=cerys28"></script>
-<script src="/words.js?v=cerys28"></script>
-<script src="/chat-words.js?v=cerys28"></script>
-<script src="/chat-files.js?v=cerys28"></script>
-<script src="/app.js?v=cerys28"></script>
-<script src="/app-data.js?v=cerys28"></script>
-<script type="module" src="/planner.js?v=cerys28"></script>
-<script type="module" src="/overview.js?v=cerys28"></script>
-<script src="/models.js?v=cerys28"></script>
-<script src="/telegram.js?v=cerys28"></script>
-<script src="/skills.js?v=cerys28"></script>
-<script type="module" src="/activity.js?v=cerys28"></script>
-<script type="module" src="/agents.js?v=cerys28"></script>
+<script src="/brain.js?v=cerys29"></script>
+<script src="/words.js?v=cerys29"></script>
+<script src="/chat-words.js?v=cerys29"></script>
+<script src="/chat-files.js?v=cerys29"></script>
+<script src="/app.js?v=cerys29"></script>
+<script src="/app-data.js?v=cerys29"></script>
+<script type="module" src="/planner.js?v=cerys29"></script>
+<script type="module" src="/overview.js?v=cerys29"></script>
+<script src="/models.js?v=cerys29"></script>
+<script src="/telegram.js?v=cerys29"></script>
+<script src="/skills.js?v=cerys29"></script>
+<script type="module" src="/activity.js?v=cerys29"></script>
+<script type="module" src="/agents.js?v=cerys29"></script>
 </body>
 </html>

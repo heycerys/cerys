@@ -1,7 +1,7 @@
-"""Starting ``cerysd``, the kernel daemon: one place for the ``cerys-app`` launcher and the cockpit.
+"""Starting ``cerysd``, the kernel daemon: one place for the ``cerys-desktop`` launcher and the cockpit.
 
 It is started with the owner's public key, or no approval could ever be granted. The key pair is made the first time it is
-needed: an Ed25519 seed in ``~/.config/cerys-app/identity.key`` (0600 in a 0700 folder). It never leaves this computer, and the
+needed: an Ed25519 seed in ``~/.config/cerys-desktop/identity.key`` (0600 in a 0700 folder). It never leaves this computer, and the
 daemon only gets the public half.
 
 Nothing here asks the kernel for permission to do anything. Cerys doesn't go through it: she is a peer, not a plugin.
@@ -35,12 +35,12 @@ def _client():
 
 def runtime_home() -> Path:
     base = os.environ.get("XDG_RUNTIME_DIR")
-    return Path(base) / "cerys-app" if base else state_home()
+    return Path(base) / "cerys-desktop" if base else state_home()
 
 
 def state_home() -> Path:
     base = os.environ.get("XDG_STATE_HOME")
-    return Path(base) / "cerys-app" if base else Path.home() / ".local" / "state" / "cerys-app"
+    return Path(base) / "cerys-desktop" if base else Path.home() / ".local" / "state" / "cerys-desktop"
 
 
 def default_socket() -> Path:

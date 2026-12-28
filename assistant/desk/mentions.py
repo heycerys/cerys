@@ -1,4 +1,4 @@
-"""What they can type besides words, the same in the line REPL and in the app's Repl tab:
+"""What they can type besides words, the same in the line REPL and in Cerys Desktop's Repl tab:
 
     /command or /skill    a menu of both, with what each does
     @path                 a file or folder of the project goes with the message (a picture as a picture)

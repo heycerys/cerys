@@ -103,7 +103,7 @@ class EditorDataTest(unittest.TestCase):
         self.editor.write("README.md", "replaced\n")
         self.assertEqual((self.root / "README.md").read_text(), "replaced\n")
         leftovers = [p.name for p in self.root.iterdir()
-                     if p.name.startswith(".cerys-app-edit-")]
+                     if p.name.startswith(".cerys-desktop-edit-")]
         self.assertEqual(leftovers, [])
 
     def test_write_refusals(self):

@@ -3,9 +3,9 @@
 This is the phase-1 foundation, not a migration of existing data:
 
 * a random 32-byte state key is generated once and stored **wrapped** under
-  Argon2id(password) at ``$XDG_STATE_HOME/cerys-app/keys/state.key`` (0600);
+  Argon2id(password) at ``$XDG_STATE_HOME/cerys-desktop/keys/state.key`` (0600);
 * ``unlock`` writes the raw key to a session-scoped, owner-only runtime file
-  (``$XDG_RUNTIME_DIR/cerys-app/state.key``, 0600); ``lock`` removes it;
+  (``$XDG_RUNTIME_DIR/cerys-desktop/state.key``, 0600); ``lock`` removes it;
 * files are encrypted with libsodium secretbox (XSalsa20-Poly1305) and a
   random 24-byte nonce, with a versioned magic header;
 * nothing is deleted or rewritten until a caller explicitly asks for it.
@@ -195,7 +195,7 @@ def encrypt_blob(key: bytes, plaintext: bytes) -> bytes:
 
 def decrypt_blob(key: bytes, blob: bytes) -> bytes:
     if not blob.startswith(MAGIC_FILE):
-        raise StateCryptoError("not a Cerys sealed file")
+        raise StateCryptoError("not a Cerys Desktop sealed file")
     return _secretbox_decrypt(key, blob[len(MAGIC_FILE):])
 
 
@@ -224,7 +224,7 @@ def unwrap_key(password: str, blob: bytes) -> bytes:
     elif blob.startswith(MAGIC_KEY_1):
         (opslimit, memlimit), body = LEGACY, blob[len(MAGIC_KEY_1):]
     else:
-        raise StateCryptoError("not a Cerys wrapped state key")
+        raise StateCryptoError("not a Cerys Desktop wrapped state key")
     if len(body) < SALT_BYTES + NONCE_BYTES + MAC_BYTES + KEY_BYTES:
         raise StateCryptoError("wrapped state key is truncated")
     salt = body[:SALT_BYTES]
@@ -254,7 +254,7 @@ def state_root(root: Path | str | None = None) -> Path:
         return Path(root).expanduser()
     base = os.environ.get("XDG_STATE_HOME")
     root_path = Path(base).expanduser() if base else Path.home() / ".local" / "state"
-    return root_path / "cerys-app"
+    return root_path / "cerys-desktop"
 
 
 def runtime_root(root: Path | str | None = None) -> Path:
@@ -262,7 +262,7 @@ def runtime_root(root: Path | str | None = None) -> Path:
         return Path(root).expanduser()
     base = os.environ.get("XDG_RUNTIME_DIR")
     if base:
-        return Path(base).expanduser() / "cerys-app"
+        return Path(base).expanduser() / "cerys-desktop"
     return state_root()
 
 

@@ -1,4 +1,4 @@
-"""Managed shell sessions for the desk (Cerys CLI and the app's Repl tab).
+"""Managed shell sessions for the desk (Cerys CLI and Cerys Desktop's Repl tab).
 
 Background / long-running processes, stdin (pipes or a PTY), event-driven output polling, termination,
 and complete output spilled to owner-only files. Nothing starts at import or startup: this module only

@@ -198,7 +198,7 @@ def _safe_key(value: Any) -> str | None:
 # ---------------------------------------------------------------------------
 def state_root() -> Path:
     base = os.environ.get("XDG_STATE_HOME")
-    return (Path(base).expanduser() if base else Path.home() / ".local" / "state") / "cerys-app"
+    return (Path(base).expanduser() if base else Path.home() / ".local" / "state") / "cerys-desktop"
 
 
 def connection_path() -> Path:
@@ -275,27 +275,27 @@ def url_prefix(value: Any) -> str:
 
 def _check_private_dir(path: Path, *, create: bool = False) -> Path | None:
     if path.is_symlink():
-        raise ValueError("the Cerys state folder is a symlink")
+        raise ValueError("the Cerys Desktop state folder is a symlink")
     if not path.exists():
         if not create:
             return None
         try:
             path.mkdir(parents=True, exist_ok=True, mode=0o700)
         except OSError as exc:
-            raise ValueError("could not create the Cerys state folder") from exc
+            raise ValueError("could not create the Cerys Desktop state folder") from exc
     try:
         details = path.lstat()
     except OSError as exc:
-        raise ValueError("could not inspect the Cerys state folder") from exc
+        raise ValueError("could not inspect the Cerys Desktop state folder") from exc
     if stat.S_ISLNK(details.st_mode) or not stat.S_ISDIR(details.st_mode):
-        raise ValueError("the Cerys state path is not a directory")
+        raise ValueError("the Cerys Desktop state path is not a directory")
     if hasattr(os, "getuid") and details.st_uid != os.getuid():
-        raise ValueError("the Cerys state folder isn't this user's")
+        raise ValueError("the Cerys Desktop state folder isn't this user's")
     if stat.S_IMODE(details.st_mode) != 0o700:
         try:
             os.chmod(path, 0o700)
         except OSError as exc:
-            raise ValueError("could not make the Cerys state folder owner-only") from exc
+            raise ValueError("could not make the Cerys Desktop state folder owner-only") from exc
     return path
 
 
@@ -837,7 +837,7 @@ class _Client:
     def get(self, path: str, credential: str) -> dict[str, Any]:
         if path not in ("/v1/telemetry", "/metrics", "/v1/status"):
             raise FetchError("disconnected", "endpoint is not part of the read-only telemetry contract")
-        headers = {"Accept": "application/json", "User-Agent": "Cerys-App/0.1"}
+        headers = {"Accept": "application/json", "User-Agent": "Cerys-Desktop/0.1"}
         if credential:
             headers["Authorization"] = "Bearer " + credential
         request = urllib.request.Request(self.base + path, headers=headers, method="GET")

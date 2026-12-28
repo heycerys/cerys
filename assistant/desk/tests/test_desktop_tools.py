@@ -186,7 +186,7 @@ class DesktopWindowsTest(DesktopBase):
     def test_list_windows_and_focus_and_close(self):
         desktop = self.enable()
         clients = [client("0x1", "firefox", "Mozilla Firefox", focused=True, hid=0),
-                   client("0x2", "cerys-cockpit", "Cerys", hid=1),
+                   client("0x2", "cerys-cockpit", "Cerys Desktop", hid=1),
                    client("0x3", "kitty", "shell", hid=2)]
         calls = []
 
@@ -202,7 +202,7 @@ class DesktopWindowsTest(DesktopBase):
             out = desktop.list_windows()
             self.assertIn("3 windows open", out)
             self.assertIn("* 1. Firefox", out)
-            self.assertIn("Cerys", out)
+            self.assertIn("Cerys Desktop", out)
             # focus an unfocused window: dispatch + verify via _client
             target = {"addr": "0x3"}
 
@@ -225,10 +225,10 @@ class DesktopWindowsTest(DesktopBase):
                  mock.patch.object(desktop, "_run_gui", side_effect=dispatch):
                 focused = desktop.focus_window("kitty")
                 self.assertIn("in front now", focused)
-                # closing the last-opened window when that is the app without naming it is refused
-                desktop._OPENED[:] = [{"address": "0x2", "app": "Cerys", "t": 0}]
+                # closing the last-opened window when that is Cerys Desktop without naming it is refused
+                desktop._OPENED[:] = [{"address": "0x2", "app": "Cerys Desktop", "t": 0}]
                 err = tools.desktop_close_window("last")
-                self.assertIn("the app", err)
+                self.assertIn("Cerys Desktop", err)
                 self.assertIn("left it open", err)
 
     def test_close_window_really_closes_and_reports(self):
@@ -266,7 +266,7 @@ class DesktopWindowsTest(DesktopBase):
 
     def test_workspaces_fresh_open_and_region_zoom(self):
         desktop = self.enable()
-        desk_app = client("0x1", "cerys-cockpit", "Cerys", ws="1")
+        desk_app = client("0x1", "cerys-cockpit", "Cerys Desktop", ws="1")
         firefox = client("0x2", "firefox", "Mozilla Firefox", ws="1", hid=1)
         monitors = [
             {"id": 0, "name": "HDMI-A-1", "focused": False, "x": -1920, "y": 0, "width": 1920,
@@ -378,12 +378,12 @@ class DesktopInputTest(DesktopBase):
 
     def test_input_refuses_app_in_front_unless_named(self):
         desktop = self.enable()
-        clients = [client("0x1", "cerys-cockpit", "Cerys", focused=True, hid=0)]
+        clients = [client("0x1", "cerys-cockpit", "Cerys Desktop", focused=True, hid=0)]
         with mock.patch.object(desktop, "_hyprland_ok", return_value=True), \
              mock.patch.object(desktop, "_hypr_clients", return_value=clients), \
              mock.patch.object(desktop, "_wtype", return_value="/usr/bin/wtype"):
             out = tools.desktop_type_text("hi")
-        self.assertIn("The app is in front", out)
+        self.assertIn("Cerys Desktop is in front", out)
 
     def test_mouse_scaling_click_and_clipboard(self):
         desktop = self.enable()

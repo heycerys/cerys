@@ -1,4 +1,4 @@
-"""The app's data classification vocabulary.
+"""Cerys Desktop's data classification vocabulary.
 
 One taxonomy, used by artifacts (``primitives.schema.json`` ``Sensitivity``),
 the egress ledger, exports and human-facing surfaces::

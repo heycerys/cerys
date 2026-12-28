@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:cerys-app:contracts:v0:bus",
-  "title": "Cerys Bus Envelope v0",
+  "$id": "urn:cerys:contracts:v0:bus",
+  "title": "Cerys Desktop Bus Envelope v0",
   "description": "One envelope per bus message. Append-only, hash-chained by the audit trail. Payload shape is fixed by kind.",
   "type": "object",
   "additionalProperties": false,

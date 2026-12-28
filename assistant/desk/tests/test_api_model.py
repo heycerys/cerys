@@ -1,4 +1,4 @@
-"""A model outside this computer, from the desk (the app's Repl, `cerys`): what may be sent to it, and what never is.
+"""A model outside this computer, from the desk (Cerys Desktop's Repl, `cerys`): what may be sent to it, and what never is.
 
 A stand-in API server on this computer records what it gets. The shared rules are tested in
 scripts/test_api_models.py.

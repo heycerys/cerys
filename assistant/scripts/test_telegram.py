@@ -21,7 +21,7 @@ os.environ["ASSISTANT_WORKSPACE"] = str(TMP / "workspace")
 os.environ["XDG_STATE_HOME"] = str(TMP / "state")
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")
 os.environ["CERYS_APP_PEER_DIR"] = str(TMP / "peers")
-os.environ["CERYS_APP_ROOT"] = str(TMP / "no-cerys-app")               # never a row in the owner's real network log
+os.environ["CERYS_APP_ROOT"] = str(TMP / "no-cerys-desktop")               # never a row in the owner's real network log
 os.environ.pop("CERYS_PERMISSION_MODE", None)                # trust mode, as the owner has it: Telegram has to be strict all the same
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

@@ -1,4 +1,4 @@
-"""The one machine-readable registry of the app's human surfaces.
+"""The one machine-readable registry of Cerys Desktop's human surfaces.
 
 The launcher, the tmux workspace and Cerys's ``module.*`` tools all read this
 module, so a tab and an automation target are the same declaration.  A surface
@@ -46,7 +46,7 @@ class Surface:
 
 
 def launch_workdir() -> Path:
-    """The folder the human launched the app from (or the process cwd)."""
+    """The folder the human launched Cerys Desktop from (or the process cwd)."""
     raw = os.environ.get("CERYS_APP_WORKDIR") or ""
     if raw:
         try:

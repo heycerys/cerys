@@ -354,7 +354,7 @@ class ConfigAndKeysTest(ModelControlBase):
         self.assertEqual(updated["metrics_credential_env"], "STRATA_API_KEY")
         self.assertEqual(updated["url"], self.server.url)
 
-        config_path = self.state / "cerys-app" / "model-connection.json"
+        config_path = self.state / "cerys-desktop" / "model-connection.json"
         self.assertEqual(stat.S_IMODE(config_path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(config_path.parent.stat().st_mode), 0o700)
         saved = json.loads(config_path.read_text(encoding="utf-8"))
@@ -369,8 +369,8 @@ class ConfigAndKeysTest(ModelControlBase):
         self.assertEqual(result["telemetry_key_source"], "file")
         self.assertNotIn(SECRET, json.dumps(result))
 
-        config_path = self.state / "cerys-app" / "model-connection.json"
-        keys_path = self.state / "cerys-app" / "model-keys.json"
+        config_path = self.state / "cerys-desktop" / "model-connection.json"
+        keys_path = self.state / "cerys-desktop" / "model-keys.json"
         self.assertEqual(stat.S_IMODE(keys_path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(keys_path.parent.stat().st_mode), 0o700)
         self.assertNotIn(SECRET, config_path.read_text(encoding="utf-8"))
@@ -421,7 +421,7 @@ class ConfigAndKeysTest(ModelControlBase):
         self.assertNotIn("file-metrics-value", json.dumps(res))
 
     def test_symlink_refusal_and_unsupported_schema(self):
-        state_dir = self.state / "cerys-app"
+        state_dir = self.state / "cerys-desktop"
         state_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
         os.chmod(state_dir, 0o700)
         target = self.root / "elsewhere.json"
@@ -454,8 +454,8 @@ class ConfigAndKeysTest(ModelControlBase):
 
         # Symlinked state directory is refused as well.
         other = self.root / "linked-state"
-        (other / "cerys-app").mkdir(parents=True)
-        real_app = other / "cerys-app"
+        (other / "cerys-desktop").mkdir(parents=True)
+        real_app = other / "cerys-desktop"
         real_app.rmdir()
         real_app.symlink_to(state_dir)
         os.environ["XDG_STATE_HOME"] = str(other)

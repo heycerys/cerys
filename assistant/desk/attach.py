@@ -1,4 +1,4 @@
-"""Files she makes in a Repl for the owner to take along (make_attachment, /files), the same in the line REPL and in the app's Repl tab.
+"""Files she makes in a Repl for the owner to take along (make_attachment, /files), the same in the line REPL and in Cerys Desktop's Repl tab.
 
 The rules are the brain's (../scripts/attachment_store.py). They wait in $CERYS_CACHE_DIR/attachments, owner-only, each under its own name in a folder
 with a random one, until the brain's cleanup takes them (90 days, "Forget everything"). A file that belongs in a project is ordinary work for

@@ -86,7 +86,7 @@
       </div>
     {/each}
     {#if info?.available && settings.on && !groups.length}
-      <div class="empty">Nobody is at work. Claude Code, OpenCode, Cerys, the Think Tank and what else runs in the app show up here as soon as they start.</div>
+      <div class="empty">Nobody is at work. Claude Code, OpenCode, Cerys, the Think Tank and what else runs in Cerys Desktop show up here as soon as they start.</div>
     {/if}
 
     <div class="scan-card shown">

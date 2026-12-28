@@ -8,7 +8,7 @@
   judge       twice, in shuffled order, on the criteria of this question
   answer      what the think tank would do, plan B, what to avoid, what to find out
 
-Everything stays on this computer (thinktank/privacy.py): it refuses to run on a model somewhere else. About the app, it reads the app's own documents
+Everything stays on this computer (thinktank/privacy.py): it refuses to run on a model somewhere else. About Cerys Desktop, it reads Cerys Desktop's own documents
 first (thinktank/knowledge.py). The ideas land in the same place as those of a run, so the Council can take them up.
 """
 
@@ -187,7 +187,7 @@ class Ask(Pipeline):
         if self.about_app:
             self.known = knowledge.brief(f"{self.question} {self.limits}")
             self.read = knowledge.summary(f"{self.question} {self.limits}")["documents"]
-            self._log("Read about the app: " + (", ".join(self.read) or "what it knows of itself") + ".")
+            self._log("Read about Cerys Desktop: " + (", ".join(self.read) or "what it knows of itself") + ".")
         memory = self._remember(f"{self.question} {self.limits}")
         if memory != "(none)":
             self.known = (self.known + "\n\nIDEAS IT HAD BEFORE (don't give them again; learn from what became of them):\n" + memory).strip()

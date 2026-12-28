@@ -3,17 +3,17 @@
 Everything here talks to the brain on 127.0.0.1:8190 the way the phone does: the token and the allowed login come from
 config/secrets.toml, read in memory and never logged, shown or sent anywhere else.
 
-- ActivityReporter: every desk process (the REPL, the app's Cockpit, the editor's panel, coding jobs) tells the brain what
-  kind of thing she is doing (a turn, thinking, words, a tool's name) through POST /api/activity, so the app's Brain
+- ActivityReporter: every desk process (the REPL, Cerys Desktop's Cockpit, the editor's panel, coding jobs) tells the brain what
+  kind of thing she is doing (a turn, thinking, words, a tool's name) through POST /api/activity, so Cerys Desktop's Brain
   visualizer lights up for all of them. Never words or arguments. cerys.py hooks it into the rail
   (cerys_ui.ACTIVITY_TAP). CERYS_ACTIVITY=0 turns it off (the tests do).
-- ActivityFeed: the app's Brain module watches GET /api/activity (the phone, desktop voice, every desk process) while the
+- ActivityFeed: Cerys Desktop's Brain module watches GET /api/activity (the phone, desktop voice, every desk process) while the
   Brain tab is open or voice mode is on.
 - VoiceChat: the phone's hands-free voice chat, on the desktop, through the same pipeline:
   - listening: the brain's /api/voice (Silero end-of-turn detection, faster-whisper), the same "pause before she
     answers" (end_silence_ms);
   - the reply: /api/chat into her latest conversation, the same chat as the phone (the owner's choice);
-  - her voice: /api/tts with the one shared voice (picked on the phone or in the app), cues included;
+  - her voice: /api/tts with the one shared voice (picked on the phone or in Cerys Desktop), cues included;
   - the "one sec, checking" fillers, the chimes, the tap to answer now or to interrupt, mute, confirmation cards.
   The mic is the desk's measured-clean route (voice.json input_device, direct ALSA; PipeWire gives this USB mic a
   rumble). The wake listener hands the mic over while voice mode is on (MicClaim; wake_daemon.py).
@@ -25,7 +25,7 @@ config/secrets.toml, read in memory and never logged, shown or sent anywhere els
 
 Privacy: mic audio stays in memory, goes to the brain only while she is listening (or, with barge-in, while voice mode
 runs), and is dropped after each turn; nothing is written to disk. The UI gets states, sound levels and, for a
-confirmation card, what the action will do; never the transcript or her reply. The host process (the app) can be handed
+confirmation card, what the action will do; never the transcript or her reply. The host process (Cerys Desktop) can be handed
 each sentence of hers as she starts saying it and your transcript (on_say / on_heard, in memory) to show her keywords
 and to catch "stop showing the words" / "we're done"; it keeps neither.
 """
@@ -98,7 +98,7 @@ class BrainError(RuntimeError):
 class BrainClient:
     """The brain's HTTP API, as the phone uses it. `client` goes out as X-Cerys-Client (the activity feed's source)."""
 
-    def __init__(self, base: str | None = None, *, client: str = "cerys-app-voice", secrets: Path | None = None,
+    def __init__(self, base: str | None = None, *, client: str = "cerys-desktop-voice", secrets: Path | None = None,
                  transport=None):
         self.base = (base or os.environ.get("CERYS_BRAIN_URL") or DEFAULT_URL).rstrip("/")
         self.client = client
@@ -221,7 +221,7 @@ class BrainClient:
              conversation_id: int | None = None, holder: dict | None = None, image: str | None = None,
              voice: bool = False):
         """One reply, like the phone's: no conversation named = her latest one (the same chat as the phone).
-        `image` is a base64 data: URL (the phone's photo field; the app's sketchboard sends its drawing this way).
+        `image` is a base64 data: URL (the phone's photo field; Cerys Desktop's sketchboard sends its drawing this way).
         `voice` marks a speech transcript so the brain lets her infer obvious mishearings from context."""
         if continue_after:
             body: dict = {"conversation_id": conversation_id, "continue_after": int(continue_after)}
@@ -261,13 +261,13 @@ def close_stream(holder: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Activity: desk processes report kinds; the app watches the feed
+# Activity: desk processes report kinds; Cerys Desktop watches the feed
 # ---------------------------------------------------------------------------
 def _reporting_enabled() -> bool:
     return os.environ.get("CERYS_ACTIVITY", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
-# Her shapes in the app's Brain (the same list as the brain's server/activity.py FORMS and the app's lib/brain/forms.js).
+# Her shapes in Cerys Desktop's Brain (the same list as the brain's server/activity.py FORMS and Cerys Desktop's lib/brain/forms.js).
 FORMS = ("brain", "core", "globe", "helix", "atom", "portal", "lattice", "heart", "galaxy", "starfield", "wormhole",
          "ocean", "terrain", "waveform", "rings", "constellation", "word", "sketch")
 _WORD = re.compile(r"^[^\W_]?[\w !?.,'&+-]{0,15}$")
@@ -282,7 +282,7 @@ def clean_word(value) -> str:
 
 
 def report_form(form: str, word: str = "", client: "BrainClient | None" = None, asked=False) -> str:
-    """The desk's `shape` tool: ask the app's Brain to show her as `form`, through the brain's activity feed (a form name,
+    """The desk's `shape` tool: ask Cerys Desktop's Brain to show her as `form`, through the brain's activity feed (a form name,
     and for "word" the word; never stored). Returns a short line for her."""
     form = (form or "").strip().lower()
     if form not in FORMS:
@@ -300,7 +300,7 @@ def report_form(form: str, word: str = "", client: "BrainClient | None" = None, 
     except Exception as e:                      # noqa: BLE001 - her brain may be away; say so
         return f"Couldn't reach her brain to change shape ({type(e).__name__})."
     shown = f'"{event["word"]}"' if form == "word" else form
-    return f"Done: the app's Brain (when it's open) now shows you as {shown}; it returns to your brain after a while."
+    return f"Done: Cerys Desktop's Brain (when it's open) now shows you as {shown}; it returns to your brain after a while."
 
 
 def _origin() -> dict:
@@ -310,7 +310,7 @@ def _origin() -> dict:
     import sys
     main = next((m for m in (sys.modules.get("cerys"), sys.modules.get("__main__")) if hasattr(m, "WORK_DIR")), None)
     cockpit = any(name in sys.modules for name in ("apps.cockpit.gateway", "gateway"))
-    title = "Cerys in the app" if cockpit else "Cerys on a job" if getattr(main, "NONINTERACTIVE", False) else "Cerys's Repl"
+    title = "Cerys in Cerys Desktop" if cockpit else "Cerys on a job" if getattr(main, "NONINTERACTIVE", False) else "Cerys's Repl"
     return {"device": re.sub(r"[^\w.-]", "-", socket.gethostname().split(".")[0])[:40], "pid": os.getpid(), "title": title,
             "project": Path(str(getattr(main, "WORK_DIR", "") or os.getcwd())).name[:60]}
 
@@ -410,14 +410,14 @@ REPORTER = ActivityReporter()
 
 
 class ActivityFeed:
-    """The brain's live activity for the app's Brain module. Runs while someone watches; reconnects by itself.
+    """The brain's live activity for Cerys Desktop's Brain module. Runs while someone watches; reconnects by itself.
     Her own voice mode's hearing and speaking are drawn from the exact sound levels instead (skip_own)."""
 
     OWN_KINDS = frozenset({"hear", "stt", "speak"})
 
-    def __init__(self, emit, brain: BrainClient | None = None, own_src: str = "cerys-app-voice"):
+    def __init__(self, emit, brain: BrainClient | None = None, own_src: str = "cerys-desktop-voice"):
         self.emit = emit
-        self.brain = brain or BrainClient(client="cerys-app")
+        self.brain = brain or BrainClient(client="cerys-desktop")
         self.own_src = own_src
         self._stop = threading.Event()
         self._holder: dict = {}
@@ -809,7 +809,7 @@ class Speaker:
 # The mic: hand-over with the wake listener
 # ---------------------------------------------------------------------------
 def runtime_dir() -> Path:
-    """$XDG_RUNTIME_DIR/cerys (never .../cerys/: that is the app's kernel)."""
+    """$XDG_RUNTIME_DIR/cerys (never .../cerys/: that is Cerys Desktop's kernel)."""
     base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     return Path(base) / "cerys"
 
@@ -823,14 +823,14 @@ class MicClaim:
     and the wake listener gives the mic up (wake_daemon.py checks it every second). A claim whose process is gone
     counts for nothing.
 
-    kind "cerys-app": the app's Brain voice mode (the owner turned it on, so it wins): a headless wake session that holds the
+    kind "cerys-desktop": Cerys Desktop's Brain voice mode (the owner turned it on, so it wins): a headless wake session that holds the
     claim is asked to stop (SIGTERM, only if that process really is cerys_voice.py). kind "wake": the headless session
     started by the wake word: it doesn't start while another session holds the claim (MicBusy). Two sessions at once
     both heard every sentence and sent it twice, and two answers then raced each other on the desktop."""
 
     STOP_WAIT_S = 3.0
 
-    def __init__(self, path: Path | None = None, kind: str = "cerys-app"):
+    def __init__(self, path: Path | None = None, kind: str = "cerys-desktop"):
         self.path = path or runtime_dir() / "mic.claim"
         self.kind = kind
 
@@ -869,7 +869,7 @@ def _pid_alive(pid: int) -> bool:
 
 
 def claim_holder(path: Path | None = None) -> tuple[int, str] | None:
-    """(pid, kind) of the live process holding the voice-mode claim, or None. An old claim without a kind is the app's."""
+    """(pid, kind) of the live process holding the voice-mode claim, or None. An old claim without a kind is Cerys Desktop's."""
     path = path or runtime_dir() / "mic.claim"
     try:
         parts = path.read_text().split()
@@ -878,7 +878,7 @@ def claim_holder(path: Path | None = None) -> tuple[int, str] | None:
         return None
     if pid <= 0 or not _pid_alive(pid):
         return None
-    return pid, (parts[1] if len(parts) > 1 else "cerys-app")
+    return pid, (parts[1] if len(parts) > 1 else "cerys-desktop")
 
 
 def mic_claimed(path: Path | None = None) -> bool:
@@ -928,7 +928,7 @@ LIB_DIRS = ("/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aar
 
 
 def _pdeathsig() -> None:
-    """In the child: die with the parent (a crashed the app never leaves the canceller's nodes behind)."""
+    """In the child: die with the parent (a crashed Cerys Desktop never leaves the canceller's nodes behind)."""
     try:
         import ctypes
         import signal
@@ -940,7 +940,7 @@ def _pdeathsig() -> None:
 class EchoCanceller:
     """PipeWire's WebRTC echo canceller (with noise suppression and a high-pass filter) as one `pipewire -c` child
     process: a virtual sink her voice plays into, and a virtual source that is the mic minus her voice and steady
-    noise. Up only while voice mode runs with barge-in; stop() (or the app dying) removes both nodes. The real mic and
+    noise. Up only while voice mode runs with barge-in; stop() (or Cerys Desktop dying) removes both nodes. The real mic and
     speaker are the voice.json card (else the default source) and the default sink. Nothing is recorded or stored;
     the config is an owner-only file in the runtime folder, deleted on stop."""
 
@@ -1205,7 +1205,7 @@ class VoiceChat:
                  device=input_device, end_silence_ms: int = 700, before_mic=None, barge: bool = False,
                  echo_cancel=EchoCanceller, pulse_source=PulseSource, on_say=None, on_heard=None):
         self.emit = emit
-        self.brain = brain or BrainClient(client="cerys-app-voice")
+        self.brain = brain or BrainClient(client="cerys-desktop-voice")
         self._source = source
         self.player = player or Player()
         self.chimes = chimes or Player()        # its own: stopping her voice never cuts a chime

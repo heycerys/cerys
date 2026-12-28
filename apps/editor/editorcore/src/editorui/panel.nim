@@ -1,7 +1,7 @@
 ## The agent panel: Cerys's own REPL, live inside the editor.
 ##
 ## There is one Cerys. The editor runs her real terminal harness (the configured
-## `[agent] command`, `cerys-app` by default) in a pseudo-terminal and draws its
+## `[agent] command`, `cerys-desktop` by default) in a pseudo-terminal and draws its
 ## screen in a side or bottom panel, so everything she does standalone works
 ## here unchanged: chat, slash commands, modes, subagents, research, skills,
 ## memory, model switching, her voice and her ears (F9 push-to-talk and the

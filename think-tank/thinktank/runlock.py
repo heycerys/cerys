@@ -1,4 +1,4 @@
-"""One run at a time across processes: the dashboard, `run.py` and the app's Think Tank tab share one lock.
+"""One run at a time across processes: the dashboard, `run.py` and Cerys Desktop's Think Tank tab share one lock.
 
 The lock is an flock on data/run.lock (0600). The kernel drops it when the holding process ends, even if it crashes,
 so a stale lock can't block the next run. The file says which run holds it (run id, industry, where it started),

@@ -206,8 +206,8 @@ proc begin*(h: Handoff, tool: string, ranged, whole: bool): bool =
     h.message("Can't find the Cerys repo (set CERYS_APP_REPO)", mkError)
     return false
   if not fileExists(h.identityPath):
-    h.message("No Cerys identity at " & h.identityPath &
-              " (run scripts/cerys-app-identity.py init)", mkError)
+    h.message("No Cerys Desktop identity at " & h.identityPath &
+              " (run scripts/cerys-desktop-identity.py init)", mkError)
     return false
 
   h.tool = DefaultTool

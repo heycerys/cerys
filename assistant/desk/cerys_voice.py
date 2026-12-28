@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Headless desktop voice session with the one brain (started by the wake listener).
 
-Runs the same VoiceChat as the app's Brain tab and the phone pipeline: the mic streams to the brain's
+Runs the same VoiceChat as Cerys Desktop's Brain tab and the phone pipeline: the mic streams to the brain's
 /api/voice (VAD + STT), replies come from /api/chat, and her voice plays from /api/tts. No window, no
 transcript printed or stored. Optional first turn in CERYS_WAKE_COMMAND / argv[1].
 
 Say "stop", "stop listening", "go to sleep", "we're done" or "goodbye" to end the session; a quiet
 spell also ends it (the brain's idle timeout). The MicClaim (kind "wake") tells the wake listener to leave the mic
-alone while this runs. One voice session at a time: this doesn't start while the app's voice mode (or another session)
-is listening, and the app's voice mode stops it when the owner turns that on.
+alone while this runs. One voice session at a time: this doesn't start while Cerys Desktop's voice mode (or another session)
+is listening, and Cerys Desktop's voice mode stops it when the owner turns that on.
 """
 from __future__ import annotations
 

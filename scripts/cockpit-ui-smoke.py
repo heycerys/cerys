@@ -257,8 +257,8 @@ def main() -> int:
                         "('.workspace')).gridTemplateColumns").count("px") == 1,
               "Home uses the full workspace width")
         items = driver.menu(".home")
-        check("Ask Cerys" in items and "Command palette…" in items and "Lock the app" in items,
-              "Home right-click shows its actions and the app's")
+        check("Ask Cerys" in items and "Command palette…" in items and "Lock Cerys Desktop" in items,
+              "Home right-click shows its actions and Cerys Desktop's")
         driver.menu_close()
         labels = driver.js("return [...document.querySelectorAll('.tab')]"
                            ".map(b=>b.textContent.trim())")
@@ -298,7 +298,7 @@ def main() -> int:
         driver.wait("!!document.querySelector('.model-tiles')", 5)
 
         # Planner: make an event and a note, and check what lands on disk.
-        planner_root = work / "state" / "cerys-app" / "planner"
+        planner_root = work / "state" / "cerys-desktop" / "planner"
         driver.click_tab("Planner")
         driver.wait("document.querySelectorAll('.cal-day').length === 42")
         check(driver.js("return !!document.querySelector('.rail') && !document.querySelector('.context')"),
@@ -474,7 +474,7 @@ def main() -> int:
             "clientX:r.left+x*r.width,clientY:r.top+y*r.height}));"
             "ev('pointerdown',.2,.8); ev('pointermove',.5,.2); ev('pointermove',.8,.8); ev('pointermove',.2,.8);"
             "ev('pointerup',.2,.8); return true;")
-        board_file = work / "state" / "cerys-app" / "brain-board.json"
+        board_file = work / "state" / "cerys-desktop" / "brain-board.json"
         deadline = time.time() + 5
         while time.time() < deadline and not (board_file.exists() and "triangle" in board_file.read_text()):
             time.sleep(0.2)
@@ -709,7 +709,7 @@ def main() -> int:
         driver.wait("!!document.querySelector('.cm-editor')", 10)
         items = driver.menu(".editor-tree .tree-row")
         check("Rename…" in items and "Delete…" in items and "Copy path" in items and "Command palette…" in items,
-              "a file's right-click shows its actions, then the app's")
+              "a file's right-click shows its actions, then Cerys Desktop's")
         driver.menu_close()
         items = driver.menu(".cm-content")
         check("Find and replace" in items and "Save" in items and "Paste" in items, "the code's right-click")
@@ -869,7 +869,7 @@ def main() -> int:
               and "Revert" in driver.js(
             "return document.querySelector('.activity .diff-inline')?.innerText || ''"),
               "the expanded activity shows the diff and Revert")
-        staged = list((work / "state" / "cerys-app" / "attachments")
+        staged = list((work / "state" / "cerys-desktop" / "attachments")
                       .rglob("*attach.txt"))
         check(len(staged) == 1, "Attachment is staged below the state root")
         check((staged[0].stat().st_mode & 0o777) == 0o600,
@@ -1064,7 +1064,7 @@ def main() -> int:
             driver.js(f"const e=document.querySelector({json.dumps(css)}); e.value={json.dumps(value)};"
                       f"e.dispatchEvent(new Event({json.dumps(event)}, {{bubbles:true}})); true")
 
-        saved_settings = work / "state" / "cerys-app" / "settings.json"
+        saved_settings = work / "state" / "cerys-desktop" / "settings.json"
         driver.click("button[aria-label=\"Settings\"]")
         driver.wait("!!document.querySelector('.settings-view .scan-card')", 5)
         check(driver.js("return document.querySelector('button[aria-label=\"Settings\"]').ariaPressed") == "true",

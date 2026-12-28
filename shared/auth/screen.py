@@ -1,6 +1,6 @@
 """Textual login screen for the local entry gate.
 
-Shared by the ``cerys-app`` launcher and Cerys's TUI so there is exactly one
+Shared by the ``cerys-desktop`` launcher and Cerys's TUI so there is exactly one
 password prompt. The screen only talks to ``EntryGate``; it never prints or
 stores the password.
 """
@@ -64,7 +64,7 @@ class GateScreen(ModalScreen[bool]):
     BINDINGS = [("escape", "cancel", "Cancel")]
 
     def __init__(self, gate: EntryGate | None = None, *,
-                 allow_cancel: bool = True, title: str = "Cerys"):
+                 allow_cancel: bool = True, title: str = "Cerys Desktop"):
         super().__init__()
         self.gate = gate or EntryGate()
         self.allow_cancel = allow_cancel

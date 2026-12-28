@@ -315,7 +315,7 @@ cursor line.
 ### Cerys handoff
 
 Cerys's kernel must be running (`cerysd`), this editor must have a human
-identity (`~/.config/cerys-app/identity.key`), and the redaction adapter
+identity (`~/.config/cerys-desktop/identity.key`), and the redaction adapter
 (`scripts/redact-bus.py`) must be up. `scripts/handoff-demo.sh` starts all
 three for a demo.
 

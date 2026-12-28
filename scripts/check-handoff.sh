@@ -68,7 +68,7 @@ print("ok: only the redaction runner is accepted")
 PY
 
 echo "== identity =="
-python3 scripts/cerys-app-identity.py init --path "$IDENT" --human human:ci --json > "$WORK/id.json"
+python3 scripts/cerys-desktop-identity.py init --path "$IDENT" --human human:ci --json > "$WORK/id.json"
 PUB=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["public"])' "$WORK/id.json")
 
 echo "== build =="
@@ -168,7 +168,7 @@ assert responses[0]["payload"]["result"]["artifact"]["id"] == artifact["id"]
 # The text itself leaves the bus again once it was answered.
 import time
 for _ in range(40):
-    left = [path for path in glob.glob(os.path.join(os.environ["STATE"], "cerys-app.db*"))
+    left = [path for path in glob.glob(os.path.join(os.environ["STATE"], "kernel.db*"))
             if b"hunter2" in open(path, "rb").read()]
     if not left:
         break

@@ -17,7 +17,7 @@ if not fileExists(daemon):
   quit(0)
 
 let dir = tempDir("longpoll")
-let socketPath = dir / "cerys-app.sock"
+let socketPath = dir / "cerys-desktop.sock"
 let stateDir = dir / "state"
 let statusPath = socketPath & ".json"
 

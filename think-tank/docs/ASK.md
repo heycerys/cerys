@@ -1,6 +1,6 @@
 # Ask
 
-Ask the think tank anything, however niche, or describe a situation to get out of or win. It doesn't have to be about products or money. In the app: Think Tank → **Ask**. In a
+Ask the think tank anything, however niche, or describe a situation to get out of or win. It doesn't have to be about products or money. In Cerys Desktop: Think Tank → **Ask**. In a
 terminal: `.venv/bin/python run.py ask -q "..."` (`--kind scenario`, `--constraint "no money"`, `--about-app`).
 
 ## What it does
@@ -26,9 +26,9 @@ It takes some minutes on Cerys's model. **Let the council debate these** puts th
 - What a search engine still gets: the approved words, and this computer's internet address. The pages it opens see that address too.
 - Your question and the answers are in `data/thinktank.db`, `data/runs/` and `reports/` (only you can read them), until you delete the run.
 
-## What it knows about the app and itself
+## What it knows about Cerys Desktop and itself
 
-When a question mentions Cerys or the think tank (or you say so), it reads the parts of the app's and Cerys's own documents that fit the question: the READMEs, the roadmap, features
+When a question mentions Cerys or the think tank (or you say so), it reads the parts of Cerys Desktop's and Cerys's own documents that fit the question: the READMEs, the roadmap, features
 and privacy (`thinktank/knowledge.py` has the list). `LOCAL.md`, `*.local.md`, keys and anything with "secret" in its name are never read, and neither is a link that leads out of those folders.
 Nothing of it is copied: the run only keeps which documents were read.
 

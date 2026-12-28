@@ -21,7 +21,7 @@ GET = 'import urllib.request, json\nr = urllib.request.Request(f"https://api.ope
 
 
 class Home(unittest.TestCase):
-    start = ""                                        # the project, in the made-up home; "" is the home itself, as the app starts
+    start = ""                                        # the project, in the made-up home; "" is the home itself, as Cerys Desktop starts
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="cerys-auto-", dir=Path.home() / ".cache")
@@ -137,9 +137,9 @@ class Building(Home):
         self.asks("cd ~/old-site && git pull", "cd ~/old-site && git push")
 
     def test_looking_for_a_file_is_no_attack_on_the_planner(self):
-        with mock.patch.dict(os.environ, {"CERYS_APP_PLANNER_DIR": str(self.home / ".local/state/cerys-app/planner")}):
+        with mock.patch.dict(os.environ, {"CERYS_APP_PLANNER_DIR": str(self.home / ".local/state/cerys-desktop/planner")}):
             self.free("ls -la ~ | head -20; find / -maxdepth 4 -name oakline -type d 2>/dev/null", "find ~ -name '*.html'")
-            self.asks("find ~/ -name '*.json' -delete", "find ~/.local -name x -exec rm {} +", "find ~/.local | xargs rm", "cat ~/.local/state/cerys-app/planner/x", "rm -rf ~/.local/state")
+            self.asks("find ~/ -name '*.json' -delete", "find ~/.local -name x -exec rm {} +", "find ~/.local | xargs rm", "cat ~/.local/state/cerys-desktop/planner/x", "rm -rf ~/.local/state")
 
     def test_outside_true_is_tried_inside_first_then_asks(self):
         for tool, args in (("run_shell", {"command": "./x.sh"}), ("run_python", {"code": "print(1)"}), ("shell_start", {"command": "./serve.sh"})):

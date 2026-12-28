@@ -11,7 +11,7 @@ if not fileExists(daemon):
   quit(0)
 
 let dir = tempDir("rpc")
-let socketPath = dir / "cerys-app.sock"
+let socketPath = dir / "cerys-desktop.sock"
 let stateDir = dir / "state"
 let keypair = newKeypair()
 

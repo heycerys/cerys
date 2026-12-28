@@ -38,10 +38,10 @@ class SealedStoreError(state_crypto.StateCryptoError):
 def _state_key(root: Path | str | None = None) -> bytes:
     keyfile = state_crypto.key_path(root)
     if not keyfile.exists():
-        raise SealedStoreError("no state key; run `cerys-app state init` first")
+        raise SealedStoreError("no state key; run `cerys-desktop state init` first")
     key = state_crypto.load_runtime_key(root)
     if key is None:
-        raise SealedStoreError("state is locked; run `cerys-app state unlock` first")
+        raise SealedStoreError("state is locked; run `cerys-desktop state unlock` first")
     return key
 
 

@@ -34,8 +34,8 @@ class StdioTest(unittest.TestCase):
         sys.path.insert(0, str(ROOT))
         from shared.auth.entry_gate import EntryGate
 
-        EntryGate(state / "cerys-app" / "auth",
-                  runtime / "cerys-app" / "auth").enrol("owner", PASSWORD)
+        EntryGate(state / "cerys-desktop" / "auth",
+                  runtime / "cerys-desktop" / "auth").enrol("owner", PASSWORD)
 
         env = dict(os.environ)
         env.update({
@@ -297,10 +297,10 @@ class StdioTest(unittest.TestCase):
         self.login()
         self.send({"cid": "o", "type": "pty_open", "surface": "shell"})
         self.assertTrue(self.wait_result("o")["ok"])
-        # The idle/absolute timeout (or `cerys-app lock`) removes the session file.
+        # The idle/absolute timeout (or `cerys-desktop lock`) removes the session file.
         from shared.auth.entry_gate import EntryGate
-        EntryGate(Path(self._tmp.name) / "state" / "cerys-app" / "auth",
-                  self.runtime / "cerys-app" / "auth").lock()
+        EntryGate(Path(self._tmp.name) / "state" / "cerys-desktop" / "auth",
+                  self.runtime / "cerys-desktop" / "auth").lock()
         self.send({"cid": "x", "type": "planner_overview"})
         refused = self.wait_result("x")
         self.assertEqual(refused["error"], "locked")

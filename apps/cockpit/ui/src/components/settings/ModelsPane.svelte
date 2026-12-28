@@ -61,7 +61,7 @@
 {:else}
   <FirstModel {info} onUse={(name) => run({ type: "slots_use", name })}
               onModels={() => document.querySelector(".others")?.scrollIntoView({ block: "start", behavior: "smooth" })} />
-  <p class="intro muted">Three models stay ready and Cerys uses one of them, the same one in the app and on your phone. You can also
+  <p class="intro muted">Three models stay ready and Cerys uses one of them, the same one in Cerys Desktop and on your phone. You can also
     change which one she uses in the Model tab, or with <code>/model 1</code>, <code>2</code> or <code>3</code>.</p>
   {#if error}<div class="notice error" role="alert">{error}</div>{/if}
   {#if job.error && !job.running}<div class="notice error" role="alert">{job.error}</div>{/if}
@@ -161,7 +161,7 @@
 
   <div class="scan-card">
     <div class="scan-card-head"><div class="grow"><h2>Where to look</h2>
-      <p class="fine faint">Add a folder with models, or one .gguf file. The app reads only the first lines of each file, and never searches your
+      <p class="fine faint">Add a folder with models, or one .gguf file. Cerys Desktop reads only the first lines of each file, and never searches your
         home folder by itself.</p></div></div>
     {#each info.places as place (place)}
       <div class="place"><span class="mono">{place}</span>

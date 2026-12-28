@@ -12,7 +12,7 @@ import from apps, scripts and tests.
 
 Storage::
 
-    $XDG_STATE_HOME/cerys-app/egress/YYYY-MM-DD.jsonl   (0700 dir, 0600 file)
+    $XDG_STATE_HOME/cerys-desktop/egress/YYYY-MM-DD.jsonl   (0700 dir, 0600 file)
 
 Each line is one JSON row. When a state key is unlocked, the line is the same
 JSON sealed as ``SEAL1:<base64>``; legacy plaintext lines
@@ -69,7 +69,7 @@ def ledger_dir() -> Path:
         return Path(override).expanduser()
     base = os.environ.get("XDG_STATE_HOME")
     root = Path(base).expanduser() if base else Path.home() / ".local" / "state"
-    return root / "cerys-app" / "egress"
+    return root / "cerys-desktop" / "egress"
 
 
 def _now() -> datetime:

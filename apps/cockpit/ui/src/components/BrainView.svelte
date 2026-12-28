@@ -588,7 +588,7 @@
       {#each legend as item (item.label)}
         <div><span style={`background:${item.color}; box-shadow:0 0 8px ${item.color}`}></span>{item.label}</div>
       {/each}
-      <p>Only the kind of thing she's doing shows here, never what she says. Phone, voice, REPL and the app all count.</p>
+      <p>Only the kind of thing she's doing shows here, never what she says. Phone, voice, REPL and Cerys Desktop all count.</p>
       <p>She can take other shapes (Form, or right-click): when you pick one, when you ask her, or with what she does if
         you turn nudges on. She always comes home to her brain.</p>
       {#if !webgl}<p>Drawn without WebGL here, so it's a little simpler.</p>{/if}

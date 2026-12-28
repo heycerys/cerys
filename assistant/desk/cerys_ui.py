@@ -840,7 +840,7 @@ _RESET = "\033[0m"
 
 
 # Every rail event also goes here when set (cerys.py: brain_link.REPORTER.tap): the kind of thing she is doing, for
-# the Brain visualizer in the app. Whatever the frontend, and never allowed to break the agent loop.
+# the Brain visualizer in Cerys Desktop. Whatever the frontend, and never allowed to break the agent loop.
 ACTIVITY_TAP = None
 
 
@@ -1268,7 +1268,7 @@ class Rail:
 
     # -- structured lines -------------------------------------------------
     def file(self, meta: dict) -> None:
-        """A file she made for them: a card in the app, a line with its path here."""
+        """A file she made for them: a card in Cerys Desktop, a line with its path here."""
         self._emit("attachment", **{k: meta[k] for k in ("id", "name", "kind", "size", "path")})
         with self._lock:
             self.ensure_line()
@@ -1278,7 +1278,7 @@ class Rail:
                     f"  {self._c(SKIN.faint)}{SKIN.g_result} {path}   /files save puts a copy in your downloads{self._r()}\n")
 
     def picture(self, ref: dict) -> None:
-        """Something she looked at: the owner sees it too. A card in the app, the picture itself in a terminal that can draw it."""
+        """Something she looked at: the owner sees it too. A card in Cerys Desktop, the picture itself in a terminal that can draw it."""
         import pictures
         meta = pictures.add(ref)
         if meta is None:

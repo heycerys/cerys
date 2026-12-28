@@ -182,7 +182,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building Cerys cockpit");
+        .expect("error while building Cerys Desktop");
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {

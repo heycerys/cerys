@@ -9,7 +9,7 @@ The default output is AAC in a fragmented MP4 (`audio/mp4`), about 8-10x less ce
 WAV. The API falls back to WAV if ffmpeg is unavailable or encoding fails; `synthesize()` keeps
 returning WAV for the tests and the voice-chat test helpers.
 
-Her voice is one shared choice (data/voice.json, 0600): the phone's Settings and the app's Brain module both set it, and a
+Her voice is one shared choice (data/voice.json, 0600): the phone's Settings and Cerys Desktop's Brain module both set it, and a
 request that names no voice gets it. Unset, it is [tts] voice.
 """
 import io
@@ -83,7 +83,7 @@ _prefs_lock = threading.Lock()
 
 
 def _chosen() -> str | None:
-    """The voice picked on the phone or in the app, if any (re-read when the file changes)."""
+    """The voice picked on the phone or in Cerys Desktop, if any (re-read when the file changes)."""
     with _prefs_lock:
         try:
             mtime = VOICE_PREFS.stat().st_mtime_ns

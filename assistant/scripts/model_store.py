@@ -6,7 +6,7 @@
   model_history.json  speed and token counts per day and model. Only written while the owner has switched it on (off by default),
                       only on this computer, only counts and times: never a word of what was said. HISTORY_DAYS are kept.
 
-The desk (both Repls), the brain and the app's cockpit read this one file set, so a setting made in one shows in all.
+The desk (both Repls), the brain and Cerys Desktop's cockpit read this one file set, so a setting made in one shows in all.
 """
 from __future__ import annotations
 

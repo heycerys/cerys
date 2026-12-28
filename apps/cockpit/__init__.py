@@ -1,1 +1,1 @@
-"""Cerys cockpit."""
+"""Cerys Desktop."""

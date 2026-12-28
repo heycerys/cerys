@@ -379,7 +379,7 @@ class VoiceIn(BaseModel):
 
 @app.put("/api/voices/current", dependencies=[Depends(rate_limit("voice_set", 30))])
 async def set_voice(body: VoiceIn):
-    """Her voice everywhere: the phone's Settings and the app's Brain module are the two places that set it."""
+    """Her voice everywhere: the phone's Settings and Cerys Desktop's Brain module are the two places that set it."""
     if not tts.available():
         raise HTTPException(503, "TTS model not installed")
     try:
@@ -389,7 +389,7 @@ async def set_voice(body: VoiceIn):
     return {"ok": True, "current": voice}
 
 
-# ---------- her activity, live (the Brain visualizer in the app) ----------
+# ---------- her activity, live (the Brain visualizer in Cerys Desktop) ----------
 ACTIVITY_BEAT_S = 5
 
 
@@ -401,7 +401,7 @@ async def _activity_status() -> dict:
 @app.get("/api/activity")
 async def activity_stream(request: Request):
     """What kind of thing she is doing, as it happens (server/activity.py): kinds and tool names, never words.
-    Every few seconds a status line says whether her engine is awake. Nothing is stored. Watched by the app's Brain and
+    Every few seconds a status line says whether her engine is awake. Nothing is stored. Watched by Cerys Desktop's Brain and
     by the phone's home-screen brain (X-Cerys-Client: phone; at most two, a newer one replaces the oldest)."""
     try:
         q = activity.subscribe(request.headers.get("x-cerys-client", ""))
@@ -437,7 +437,7 @@ class ActivityIn(BaseModel):
 
 @app.post("/api/activity", dependencies=[Depends(rate_limit("activity", 1200))])
 def activity_report(body: ActivityIn, request: Request):
-    """Desk processes (the REPL, the app, the editor's panel, coding jobs) report their kinds here; whitelisted, never stored."""
+    """Desk processes (the REPL, Cerys Desktop, the editor's panel, coding jobs) report their kinds here; whitelisted, never stored."""
     if not body.origin and not door.is_local(request):         # an older copy of her desk on another computer
         body.origin = {"device": "another-computer"}
     origin = {"session": f"desk-{body.origin.get('pid')}" if type(body.origin.get("pid")) is int else "desk",
@@ -564,7 +564,7 @@ async def search_web(body: SearchIn):
 
 
 # ---------- skills ----------
-# Their skills and the built-in ones (server/skills.py), for the app's Settings, the app's, and the "/" in the chat.
+# Their skills and the built-in ones (server/skills.py), for the app's Settings, Cerys Desktop's, and the "/" in the chat.
 
 class SkillIn(BaseModel):
     description: str = Field(max_length=1000)

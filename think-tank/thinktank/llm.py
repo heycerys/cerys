@@ -776,7 +776,7 @@ def test_model(config: dict[str, Any], secrets: dict[str, str] | None, *,
 
 def check_routes(config: dict[str, Any], secrets: dict[str, str] | None) -> str:
     """Before a run: every role has a model and every provider in use is reachable. "" when it's all fine, else
-    what to fix (shared by the dashboard, run.py and the app's Think Tank tab)."""
+    what to fix (shared by the dashboard, run.py and Cerys Desktop's Think Tank tab)."""
     from .config import all_role_routes
 
     routes = all_role_routes(config)

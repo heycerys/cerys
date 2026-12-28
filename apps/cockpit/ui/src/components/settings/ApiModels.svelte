@@ -114,7 +114,7 @@
           {:else}
             <input id="api-model" bind:value={model} placeholder="Its exact name, or find it" spellcheck="false">
           {/if}</label>
-        <label class="scan-field"><span>Name in the app</span>
+        <label class="scan-field"><span>Name in Cerys Desktop</span>
           <input id="api-title" bind:value={title} maxlength="60" placeholder={model || "What you want to call it"}></label>
         <label class="scan-field"><span>Context size <span class="fine">· tokens, from its maker's page</span></span>
           <input type="number" min="4096" max="4000000" bind:value={context}></label>
@@ -129,7 +129,7 @@
         <button class="btn ghost" type="button" disabled={!!busy} onclick={() => { clear(); open = false; error = ""; }}>Cancel</button>
       </div>
       <p class="fine faint">The test sends up to four fixed questions to that address, with nothing of yours in them; it can cost a tiny amount.
-        The key is kept in a file only your account can read. It is not encrypted, because your phone needs it while the app is locked.</p>
+        The key is kept in a file only your account can read. It is not encrypted, because your phone needs it while Cerys Desktop is locked.</p>
     </form>
   {/if}
   {#if error}<div class="notice error" role="alert">{error}</div>{/if}

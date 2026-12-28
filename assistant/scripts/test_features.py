@@ -18,7 +18,7 @@ from unittest.mock import patch
 TMP = Path(tempfile.mkdtemp(prefix="assistant-features-"))
 os.environ["ASSISTANT_DATA_DIR"] = str(TMP / "data")
 os.environ["ASSISTANT_WORKSPACE"] = str(TMP / "workspace")
-os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never the app's real state: its key, Planner or mailbox
+os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never Cerys Desktop's real state: its key, Planner or mailbox
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")  # never the owner's slots, API models or their keys
 os.environ["CERYS_APP_PEER_DIR"] = str(TMP / "peers")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -464,30 +464,30 @@ def test_peer_messages() -> None:
     check(ok and "other agent" not in result, "messages from other peers are not shown")
     box.send("tester", to="owner", topic="note", body="unrelated")
 
-    # The on-disk format is the app's: cross-check with the real library when it is installed.
+    # The on-disk format is Cerys Desktop's: cross-check with the real library when it is installed.
     desk_app = Path(__file__).resolve().parents[2] / "shared" / "peers.py"
     if desk_app.exists():
         code = ("from shared.peers import PeerMailbox; "
-                "m = PeerMailbox().send('cerys', to='cerys-phone', topic='note', body='via cerys-app'); "
+                "m = PeerMailbox().send('cerys', to='cerys-phone', topic='note', body='via cerys-desktop'); "
                 "print(m['id'])")
         env = {**os.environ, "PYTHONPATH": str(desk_app.parent.parent)}
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
-        check(r.returncode == 0, "The app's PeerMailbox accepts the shared mailbox", r.stderr[:200])
+        check(r.returncode == 0, "Cerys Desktop's PeerMailbox accepts the shared mailbox", r.stderr[:200])
         rows = mailbox.list_unread(10)
-        check(any("via cerys-app" in row["preview"] for row in rows),
-              "a message written by the app's library is visible to the phone")
+        check(any("via cerys-desktop" in row["preview"] for row in rows),
+              "a message written by Cerys Desktop's library is visible to the phone")
         for row in rows:
-            if "via cerys-app" in row["preview"]:
+            if "via cerys-desktop" in row["preview"]:
                 mailbox.read(row["id"])
     else:
-        check(True, "The app's PeerMailbox compatibility (skipped: ~/cerys-app not present)")
+        check(True, "Cerys Desktop's PeerMailbox compatibility (skipped: ~/cerys-desktop not present)")
 
 
 def test_peer_sealed() -> None:
-    """The app's encrypted state: sealed both ways, refused while locked, nothing lost."""
+    """Cerys Desktop's encrypted state: sealed both ways, refused while locked, nothing lost."""
     from server import cerys_app_link
     if not (Path(__file__).resolve().parents[2] / "shared" / "state_crypto.py").exists():
-        check(True, "sealed peer messages (skipped: ~/cerys-app not present)")
+        check(True, "sealed peer messages (skipped: ~/cerys-desktop not present)")
         return
     keep = {k: os.environ.get(k) for k in ("CERYS_APP_PEER_DIR", "XDG_RUNTIME_DIR")}
     os.environ["CERYS_APP_PEER_DIR"] = str(TMP / "peers-sealed")
@@ -518,9 +518,9 @@ def test_peer_sealed() -> None:
         check(path.exists() and mode(path) == 0o600 and b"sealed from phone" not in path.read_bytes(),
               "unlocked: a message is written sealed and 0600")
         rows = peers.PeerMailbox().list(mailbox.desktop_name())
-        check({"sealed from phone", "plain before"} == {r["preview"] for r in rows}, "The app reads it, and the older plain one")
+        check({"sealed from phone", "plain before"} == {r["preview"] for r in rows}, "Cerys Desktop reads it, and the older plain one")
         reply = peers.PeerMailbox().send(mailbox.desktop_name(), to=mailbox.peer_name(), topic="note", body="sealed reply")
-        check([r["preview"] for r in mailbox.list_unread()] == ["sealed reply"], "the phone reads the app's sealed reply")
+        check([r["preview"] for r in mailbox.list_unread()] == ["sealed reply"], "the phone reads Cerys Desktop's sealed reply")
         bad = inbox / f"{reply['id']}.enc"
         sealed = bad.read_bytes()
         bad.write_bytes(sealed[:-1] + bytes([sealed[-1] ^ 1]))      # always a different byte

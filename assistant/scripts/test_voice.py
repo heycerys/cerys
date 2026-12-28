@@ -19,7 +19,7 @@ from pathlib import Path
 TMP = Path(tempfile.mkdtemp(prefix="assistant-voice-"))
 os.environ["ASSISTANT_DATA_DIR"] = str(TMP / "data")
 os.environ["ASSISTANT_WORKSPACE"] = str(TMP / "workspace")
-os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never the app's real state: its key, Planner or mailbox
+os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never Cerys Desktop's real state: its key, Planner or mailbox
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")  # never the owner's slots, API models or their keys
 
 import numpy as np  # noqa: E402

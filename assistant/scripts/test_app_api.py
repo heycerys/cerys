@@ -1,4 +1,4 @@
-"""The app's pages in the phone app (server/cerys_app_api.py, cerys_app_unlock.py; Cerys P97), over the real HTTP API with throwaway Cerys
+"""Cerys Desktop's pages in the phone app (server/cerys_app_api.py, cerys_app_unlock.py; Cerys Desktop P97), over the real HTTP API with throwaway Cerys Desktop
 state. Never the owner's real one:
     .venv/bin/python scripts/test_app_api.py
 """
@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-TMP = Path(tempfile.mkdtemp(prefix="cerys-cerys-app-"))
+TMP = Path(tempfile.mkdtemp(prefix="cerys-cerys-desktop-"))
 (TMP / "run").mkdir(mode=0o700)
 os.environ.update({
     "ASSISTANT_DATA_DIR": str(TMP / "data"), "ASSISTANT_WORKSPACE": str(TMP / "workspace"), "XDG_STATE_HOME": str(TMP / "state"),
@@ -51,7 +51,7 @@ def main() -> None:
 
     def call(method: str, path: str, body=None, headers=heads):
         security._hits.clear()                      # the rate limit has its own check
-        r = client.request(method, "/api/cerys-app" + path, headers=headers, json=body)
+        r = client.request(method, "/api/cerys-desktop" + path, headers=headers, json=body)
         said.append(r.text)
         return r
 
@@ -74,18 +74,18 @@ def main() -> None:
     crypto.init_state_key(PASSWORD)
     crypto.unlock_state_key(PASSWORD)
     sealed = store.save_event({"title": "Sealed visit", "start": "2027-01-05T17:00", "end": "2027-01-05T18:00"})
-    check(call("GET", "/state").json()["by"] == "computer", "while the app is unlocked on the computer, it is open here too")
+    check(call("GET", "/state").json()["by"] == "computer", "while Cerys Desktop is unlocked on the computer, it is open here too")
     crypto.lock_state()
     check(call("GET", "/state").json()["encryption"] == "locked", "locked on the computer: locked here")
     ok, out = agenda()
-    check(not ok and "locked" in out and "The app's data" in out, "she says where to open it", out)
+    check(not ok and "locked" in out and "Cerys Desktop's data" in out, "she says where to open it", out)
 
     for bad in (None, 5, "", "x" * 2000, ["a"]):
         r = call("POST", "/unlock", {"password": bad})
-        check(r.status_code == 403 and "enter your the app password" in r.text, f"not a password: {str(bad)[:10]}", r.text)
+        check(r.status_code == 403 and "enter your Cerys Desktop password" in r.text, f"not a password: {str(bad)[:10]}", r.text)
     for raw, code in ((b"not json", 400), (b"[1]", 400), (b'"' + b"x" * 9000 + b'"', 413)):
         security._hits.clear()
-        r = client.post("/api/cerys-app/unlock", headers=heads, content=raw)
+        r = client.post("/api/cerys-desktop/unlock", headers=heads, content=raw)
         check(r.status_code == code and b"xxxx" not in r.content, "a broken request is refused without repeating it", r.text)
     check(gate.retry_after() == 0, "none of that counted as a guess")
     r = call("POST", "/unlock", {"password": WRONG})
@@ -161,12 +161,12 @@ def main() -> None:
     check(r.status_code == 403 and "can't be read" in r.text and gate.retry_after() == 0, "a damaged key file is not a wrong password", r.text)
     crypto._write_private(crypto.key_path(), whole)
     security._hits.clear()
-    codes = [client.post("/api/cerys-app/unlock", headers=heads, json={"password": ""}).status_code for _ in range(12)]
+    codes = [client.post("/api/cerys-desktop/unlock", headers=heads, json={"password": ""}).status_code for _ in range(12)]
     check(codes[-1] == 429, "tries are limited per minute as well", codes)
 
     with TestClient(app_module.app) as live:              # with startup and shutdown
         security._hits.clear()
-        live.post("/api/cerys-app/unlock", headers=heads, json={"password": PASSWORD})
+        live.post("/api/cerys-desktop/unlock", headers=heads, json={"password": PASSWORD})
         check(phone.key() is not None, "open before a restart")
     check(phone._key is None, "a restart locks it")
     check(time.monotonic() <= cerys_app_unlock._clock(), "the clock counts sleep")
@@ -191,7 +191,7 @@ def planner() -> None:
 
     def call(path, body, headers=heads):
         security._hits.clear()
-        return client.post("/api/cerys-app/planner/" + path, headers=headers, json=body)
+        return client.post("/api/cerys-desktop/planner/" + path, headers=headers, json=body)
     routes = ("events", "event", "event/save", "event/skip", "event/delete", "notes", "note", "note/save", "note/delete")
     check(all(call(x, {}, {"Tailscale-User-Login": "me@x"}).status_code == 401 for x in routes), "every route needs the token")
     crypto.lock_state()
@@ -241,7 +241,7 @@ def planner() -> None:
     check(r.status_code == 400 and "/proc" not in r.text, "an error never names a folder", r.text)
     del os.environ["CERYS_APP_PLANNER_DIR"]
     assert os.environ["XDG_STATE_HOME"] == real
-    codes = [client.post("/api/cerys-app/planner/note/delete", headers=heads, json={}).status_code for _ in range(62)]
+    codes = [client.post("/api/cerys-desktop/planner/note/delete", headers=heads, json={}).status_code for _ in range(62)]
     check(codes[-1] == 429, "changes are limited per minute")
 
     crypto.lock_state()
@@ -254,9 +254,9 @@ def planner() -> None:
     check(not any(w in logs.lower() for w in ("zahnarzt", "quilliam", "choir", "gift ideas")), "nothing typed is in a log or the chat database")
     desk_app = Path(os.environ.get("CERYS_APP_ROOT") or Path(__file__).resolve().parents[2]) / "apps/cockpit/ui/src/lib/planner.js"
     web = Path(app_module.WEB)
-    check(not desk_app.exists() or desk_app.read_bytes() == (web / "planner-dates.js").read_bytes(), "the date logic is the app's own file")
+    check(not desk_app.exists() or desk_app.read_bytes() == (web / "planner-dates.js").read_bytes(), "the date logic is Cerys Desktop's own file")
     words = desk_app.with_name("tasks.js")
-    check(not words.exists() or words.read_bytes() == (web / "planner-tasks.js").read_bytes(), "the words of the tasks are the app's own file")
+    check(not words.exists() or words.read_bytes() == (web / "planner-tasks.js").read_bytes(), "the words of the tasks are Cerys Desktop's own file")
     shell = (web / "sw.js").read_text()
     page = (web / "index.html").read_text()
     version = shell.split("cerys-shell-")[1].split("'")[0]
@@ -293,11 +293,11 @@ def overview(now: list) -> None:
 
     def get() -> dict:
         security._hits.clear()
-        r = client.get("/api/cerys-app/overview", headers=heads)
+        r = client.get("/api/cerys-desktop/overview", headers=heads)
         assert r.status_code == 200, r.text
         return r.json()
     try:
-        check(client.get("/api/cerys-app/overview", headers={"Tailscale-User-Login": "me@x"}).status_code == 401, "the overview needs the token")
+        check(client.get("/api/cerys-desktop/overview", headers={"Tailscale-User-Login": "me@x"}).status_code == 401, "the overview needs the token")
         cerys_app_unlock.phone.lock()
         crypto.lock_state()
         data = get()
@@ -323,14 +323,14 @@ def overview(now: list) -> None:
         status.update(loaded=True, api=True, name="Far One", leaves="api.example.com")
         check(get()["model"] == {"name": "Far One", "leaves": "api.example.com", "state": "ready"}, "a model elsewhere says where")
 
-        run = TMP / "run" / "cerys-app" / "running.json"
+        run = TMP / "run" / "cerys-desktop" / "running.json"
         run.parent.mkdir(mode=0o700, exist_ok=True)
 
         def cockpit(at: float, *rows):
             run.write_text(json.dumps({"at": at, "running": rows}))
             return get()
         rows = [{"name": "garden", "label": "Garden", "tab": "garden"}, {"name": "shed", "label": "Shed", "tab": "shed"}]
-        real_addons, cerys_app_link.addons = cerys_app_link.addons, lambda: rows              # not what this computer's the app happens to have
+        real_addons, cerys_app_link.addons = cerys_app_link.addons, lambda: rows              # not what this computer's Cerys Desktop happens to have
         scan = {"kind": "garden", "state": "running", "progress": 40, "started_at": "2026-12-21T10:00:00Z", "target": "secret.example"}
         got = cockpit(time.time(), scan, {"kind": "shed", "state": "paused"}, {"kind": "evil", "state": "running"})["running"]
         check([(r["kind"], r["state"]) for r in got] == [("garden", "running"), ("shed", "paused")] and got[0]["name"] == "Garden" and "secret" not in json.dumps(got), "what the cockpit's add-ons run", got)
@@ -370,7 +370,7 @@ def overview(now: list) -> None:
 
 
 def activity() -> None:
-    """The Activity page: what the Think Tank and the app's add-ons found, and what must stay home."""
+    """The Activity page: what the Think Tank and Cerys Desktop's add-ons found, and what must stay home."""
     from types import SimpleNamespace
 
     import fake_activity as fake
@@ -386,28 +386,28 @@ def activity() -> None:
     cerys_app_link.addon = lambda name, module: made_up[name]
     path_before = list(sys.path)
     fake.fill(TMP / "activity")
-    check(sys.path[:len(path_before)] == path_before, "The app's readers come last on the path, so they shadow nothing")
+    check(sys.path[:len(path_before)] == path_before, "Cerys Desktop's readers come last on the path, so they shadow nothing")
     client = TestClient(app_module.app)
     heads = {"Authorization": f"Bearer {'t' * 40}", "Tailscale-User-Login": "me@x"}
     crypto = cerys_app_link.shared("state_crypto")
 
     def get(status: int = 200) -> dict:
         security._hits.clear()
-        r = client.get("/api/cerys-app/activity", headers=heads)
+        r = client.get("/api/cerys-desktop/activity", headers=heads)
         assert r.status_code == status, r.text
         return r.json()
 
     def run(run_id, status: int = 200) -> dict:
         security._hits.clear()
-        r = client.post("/api/cerys-app/activity/run", headers=heads, json={"id": run_id})
+        r = client.post("/api/cerys-desktop/activity/run", headers=heads, json={"id": run_id})
         assert r.status_code == status, r.text
         return r.json()
     only_login = {"Tailscale-User-Login": "me@x"}
-    check(client.get("/api/cerys-app/activity", headers=only_login).status_code == 401
-          and client.post("/api/cerys-app/activity/run", headers=only_login, json={"id": fake.RUN}).status_code == 401, "activity needs the token")
+    check(client.get("/api/cerys-desktop/activity", headers=only_login).status_code == 401
+          and client.post("/api/cerys-desktop/activity/run", headers=only_login, json={"id": fake.RUN}).status_code == 401, "activity needs the token")
     cerys_app_unlock.phone.lock()
     crypto.lock_state()
-    check("locked" in get(423)["detail"] and "locked" in run(fake.RUN, 423)["detail"], "a locked the app closes all of it")
+    check("locked" in get(423)["detail"] and "locked" in run(fake.RUN, 423)["detail"], "a locked Cerys Desktop closes all of it")
     cerys_app_unlock.phone.unlock(PASSWORD)
     data = get()
     dead, done = data["tank"]["runs"]
@@ -428,7 +428,7 @@ def activity() -> None:
     check("Dec 20" in garden["blocks"][0][2][0][0], "and it is given the day in the owner's time", garden["blocks"])
     check(shed["blocks"] is None and data["tank"]["runs"] and "boom" not in json.dumps(data), "a part that fails hides nothing else")
     cerys_app_link.addons = lambda: []
-    check(get()["addons"] == [], "a Cerys without add-ons has only the Think Tank")
+    check(get()["addons"] == [], "a copy without add-ons has only the Think Tank")
     everything = json.dumps([data, live, detail])
     check(not [s for s in fake.SECRETS if s in everything] and "target-person" not in everything, "no secret, file or competitor's address comes out",
           [s for s in fake.SECRETS if s in everything])

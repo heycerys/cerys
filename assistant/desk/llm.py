@@ -2,7 +2,7 @@
 
   * cerys  — her engine: the brain's pinned Strata on 127.0.0.1:8191 (OpenAI-compatible, native tools, thinking). One
              brain, one model: the model is whatever her engine runs now (engine.json's model_name), the same for the
-             phone, the app and the REPL. /model lists and switches it through ../scripts/use_model.py (her_models,
+             phone, Cerys Desktop and the REPL. /model lists and switches it through ../scripts/use_model.py (her_models,
              switch_model); every request asks for the engine's current model, so a switch made elsewhere is followed.
   * ollama — local models via /api/chat (CERYS_MODEL=ollama:<model>). Native tool-calling
              models get a real JSON tool schema; models without tool support fall back to prompt mode (fenced
@@ -83,7 +83,7 @@ def capabilities(model: tuple[str, str]) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Her model: one brain, one model (switched for the phone, the app and the REPL at once)
+# Her model: one brain, one model (switched for the phone, Cerys Desktop and the REPL at once)
 # ---------------------------------------------------------------------------
 _CERYS_MAIN = Path(__file__).resolve().parent.parent       # ~/cerys: the brain, and scripts/use_model.py
 _engine_conf = {"path": None, "mtime": None, "name": None}
@@ -126,7 +126,7 @@ model_store = _load_script("model_store")        # the owner's settings for each
 job_words = _load_script("job_words")            # reads "start a coding job called X in Y"
 
 # Only a frontend the owner is talking in follows an API model (CerysSession sets this). Headless runs, jobs and anything else
-# that imports this file stay on this computer (the owner's choice: the phone and the app yes, programs no): on her engine, or on the model
+# that imports this file stay on this computer (the owner's choice: the phone and Cerys Desktop yes, programs no): on her engine, or on the model
 # that a runner here has.
 follow_api = False
 
@@ -335,7 +335,7 @@ def setup_model(ident: str, name: str = "", *, download: bool = False, on_line=N
 
 
 def model_tools(*args: str, on_line=None, on_start=None) -> dict:
-    """../scripts/model_tools.py: load, unload, test, library, why, settings per model, history. For both Repls and the app."""
+    """../scripts/model_tools.py: load, unload, test, library, why, settings per model, history. For both Repls and Cerys Desktop."""
     if args[0] in ("unload", "test"):
         _phone_is_idle()
     return _run_use_model([], on_line=on_line, on_start=on_start, timeout=3 * 3600, cmd=_use_model_cmd(list(args), "model_tools.py"))
@@ -355,7 +355,7 @@ def _phone_is_idle() -> None:
 
 def switch_model(target: str | None = None, *, default: bool = False, undo: bool = False, agreed: bool = False,
                  on: str = "", on_line=None) -> dict:
-    """Switch her everywhere (phone, the app, REPL). target: a number as /model lists them, or a name. One she never used is tested first;
+    """Switch her everywhere (phone, Cerys Desktop, REPL). target: a number as /model lists them, or a name. One she never used is tested first;
     `on` picks the program that runs it (ollama, llamacpp), when more than one can. A model that runs somewhere else raises ModelSwitchError with `consent`; `agreed` says the owner agreed to exactly that, this time."""
     _phone_is_idle()
     args = ["--default"] if default else ["--undo"] if undo else [str(target)]

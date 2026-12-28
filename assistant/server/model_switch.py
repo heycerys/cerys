@@ -1,7 +1,7 @@
 """Her models in the phone app: her slots, what else this computer can run, and one tap to switch (adr/0035, 0049).
 
-There is one switch, scripts/use_model.py; the REPL and the app run it too. This starts it in the background, one at a time, and
-says how it goes. What is in a slot, new models and keys are changed in the app's Settings, not here.
+There is one switch, scripts/use_model.py; the REPL and Cerys Desktop run it too. This starts it in the background, one at a time, and
+says how it goes. What is in a slot, new models and keys are changed in Cerys Desktop's Settings, not here.
 
   GET  /api/models            the slots, the other models that Ollama or llama.cpp can run here, what to do when she has none yet
                               ("start"), and the switch in progress or the last one's error

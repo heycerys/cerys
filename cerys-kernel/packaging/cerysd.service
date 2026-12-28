@@ -5,18 +5,18 @@ After=default.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/cerysd --state-dir %S/cerys-app --socket %t/cerys-app/cerysd.sock
+ExecStart=%h/.local/bin/cerysd --state-dir %S/cerys-desktop --socket %t/cerys-desktop/cerysd.sock
 Restart=on-failure
 RestartSec=2
 # Owner-only runtime dir; the daemon sets 0700/0600 itself as well.
-RuntimeDirectory=cerys-app
+RuntimeDirectory=cerys-desktop
 RuntimeDirectoryMode=0700
 UMask=0077
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%S/cerys-app %t/cerys-app
+ReadWritePaths=%S/cerys-desktop %t/cerys-desktop
 
 [Install]
 WantedBy=default.target

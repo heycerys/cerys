@@ -1,4 +1,4 @@
-"""The app's pages in the phone app: routes under /api/cerys-app.
+"""Cerys Desktop's pages in the phone app: routes under /api/cerys-desktop.
 
 These show the owner their own data. They never go through a model, and nothing they return is logged or kept here. The app's
 two checks (security.py: the Tailscale login and the token) come before every one of them.
@@ -22,8 +22,8 @@ from .config import ROOT
 from .cerys_app_unlock import UnlockError, phone
 from .security import rate_limit
 
-log = logging.getLogger("assistant.cerys-app")
-router = APIRouter(prefix="/api/cerys-app")
+log = logging.getLogger("assistant.cerys-desktop")
+router = APIRouter(prefix="/api/cerys-desktop")
 MAX_BODY = 8192
 
 
@@ -77,7 +77,7 @@ async def _planner(work):
         try:
             planner = cerys_app_link.shared("planner")
         except ImportError:
-            raise HTTPException(503, "The app isn't installed on your computer") from None
+            raise HTTPException(503, "Cerys Desktop isn't installed on your computer") from None
         try:
             return work(planner.PlannerStore(key=phone.key))
         except planner.PlannerLocked:
@@ -161,7 +161,7 @@ async def note_delete(request: Request):
 # ---------- the Overview ----------
 # Each part stands alone: one that fails says "unknown" and never hides the others. States and counts only, no targets.
 
-STALE_S = 70                               # the cockpit writes running.json every 20 s (the app apps/cockpit/running.py)
+STALE_S = 70                               # the cockpit writes running.json every 20 s (Cerys Desktop apps/cockpit/running.py)
 _gpu = {"at": -1e9, "value": None}
 
 
@@ -249,7 +249,7 @@ def _disk() -> dict:
 
 
 def _sent_today() -> dict:
-    """How many times something left this computer today (the app's network log). No places here: the log itself has them."""
+    """How many times something left this computer today (Cerys Desktop's network log). No places here: the log itself has them."""
     egress, crypto = cerys_app_link.shared("egress"), cerys_app_link.shared("state_crypto")
     if crypto.key_path().exists() and crypto.load_runtime_key() is None:
         return {"locked": True, "count": 0}
@@ -276,21 +276,21 @@ async def overview():
             "computer": {"disk": got["disk"], "gpu": got["gpu"], "sent": got["sent"]}}
 
 
-# ---------- Activity: the Think Tank, and what the app's add-ons found ----------
+# ---------- Activity: the Think Tank, and what Cerys Desktop's add-ons found ----------
 # Reading only, through the cockpit's own readers. Every field that leaves here is named here, so a new one in a reader stays
 # home until somebody decides otherwise. No links, credentials, targets, tool output or file names.
 
-LOCKED = "The app is locked"
+LOCKED = "Cerys Desktop is locked"
 _tank_data: dict = {}
 
 
 def _need_open(used: bool = False) -> None:
-    """The desktop shows these pages only after its login, so a locked the app closes them here too."""
+    """The desktop shows these pages only after its login, so a locked Cerys Desktop closes them here too."""
     if used:
         phone.key()                                # the owner tapped something; the page's own refresh doesn't count
     state = phone.state()
     if not state["app"]:
-        raise HTTPException(503, "The app isn't installed on your computer")
+        raise HTTPException(503, "Cerys Desktop isn't installed on your computer")
     if state["encryption"] == "locked":
         raise HTTPException(423, LOCKED)
 

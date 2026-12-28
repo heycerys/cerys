@@ -180,7 +180,7 @@
     if (!term || state === "starting" || state === "running" || disposed) return;
     setState("starting", "Starting the local shell…");
     term.reset();
-    term.write("\x1b[2mCerys · local shell\x1b[0m\r\n");
+    term.write("\x1b[2mCerys Desktop · local shell\x1b[0m\r\n");
     const size = geometry();
     try {
       const opened = await onOpen("shell", size.cols, size.rows);

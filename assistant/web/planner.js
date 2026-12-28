@@ -1,18 +1,18 @@
-// The app's calendar and notes in the Cerys app (server/cerys_app_api.py; sessions/p97-phone.md). The third tab, Tasks, is tasks.js.
+// Cerys Desktop's calendar and notes in the Cerys app (server/cerys_app_api.py; sessions/p97-phone.md). The third tab, Tasks, is tasks.js.
 //
 // Everything is in memory only: nothing goes into the phone's storage, and what is on screen is dropped when the data locks and
-// covered while the app is in the background. Text is always put in as text, never as HTML. The date logic is the app's own file.
+// covered while the app is in the background. Text is always put in as text, never as HTML. The date logic is Cerys Desktop's own file.
 // $, api, unreachable and AppData come from app.js and app-data.js.
 import {
   DAY_REMINDERS, EVENT_COLORS, REMINDERS, REPEATS, addDays, addMinutes, addMonths, byDay, dayLabel, firstWeekday, fromForm, isDay,
   isTime, minutesBetween, monthGrid, monthLabel, newEvent, shortDay, splitTags, toForm, todayKey, weekdayLabels, whenLabel,
-} from './planner-dates.js?v=cerys28';
-import * as Tasks from './tasks.js?v=cerys28';
+} from './planner-dates.js?v=cerys29';
+import * as Tasks from './tasks.js?v=cerys29';
 
 const SPAN = 30;                    // days in one part of the list
 const SAVE_AFTER = 1200;            // ms of quiet before a note is saved
 
-const post = async (path, json) => (await api(`/api/cerys-app/planner/${path}`, { method: 'POST', json })).json();
+const post = async (path, json) => (await api(`/api/cerys-desktop/planner/${path}`, { method: 'POST', json })).json();
 const make = (tag, cls = '', text = '') => {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
@@ -44,7 +44,7 @@ function drop() {                   // forget what is on screen
 }
 
 function showLocked(isLockedNow) {
-  const locked = isLockedNow && tab !== 'tasks';      // her brain keeps the tasks; the app's lock isn't theirs
+  const locked = isLockedNow && tab !== 'tasks';      // her brain keeps the tasks; Cerys Desktop's lock isn't theirs
   $('#plTasks').hidden = tab !== 'tasks';
   $('#plLocked').hidden = !locked;
   $('#plCalendar').hidden = locked || tab !== 'calendar';
@@ -498,7 +498,7 @@ $('#plNoteClash').addEventListener('click', (e) => { if (e.target.dataset.clash)
 
 AppData.beforeLock(saveNote);
 document.addEventListener('cerys-view', (e) => { if (e.detail === 'planner') load(); else drop(); });
-document.addEventListener('cerys-app-state', (e) => {
+document.addEventListener('cerys-desktop-state', (e) => {
   if (e.detail.encryption !== 'locked') return;
   drop();
   if (here()) showLocked(true);

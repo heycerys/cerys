@@ -1,6 +1,6 @@
-"""Her activity, live, for the Brain visualizer (the app's Cockpit): what kind of thing she is doing right now, never what.
+"""Her activity, live, for the Brain visualizer (Cerys Desktop's Cockpit): what kind of thing she is doing right now, never what.
 
-One brain: the phone's chats, desktop voice mode and every desk process (the REPL, the app, the editor's panel, coding jobs)
+One brain: the phone's chats, desktop voice mode and every desk process (the REPL, Cerys Desktop, the editor's panel, coding jobs)
 report here, and whoever watches (GET /api/activity: the Cockpit's Brain module) gets one stream.
 
 Privacy:
@@ -9,7 +9,7 @@ Privacy:
 - Nothing is stored or logged. With nobody watching, an event is dropped at once.
 - Subscribers are capped (MAX_WATCHERS) and each queue is bounded; a slow watcher loses old events, never the brain.
 
-Event (as sent): {"type": "activity", "kind": K, "src": "app"|"desk"|"cerys-app-voice"|"door", ...}
+Event (as sent): {"type": "activity", "kind": K, "src": "app"|"desk"|"cerys-desktop-voice"|"door", ...}
   src "door" (server/door.py: a local tool using her model) adds "via", the tool's key name.
   turn    phase start|end        a reply starts or ends
   think                          reasoning (desk)
@@ -21,8 +21,8 @@ Event (as sent): {"type": "activity", "kind": K, "src": "app"|"desk"|"cerys-app-
   stt     phase start|done       speech being turned into text
   speak                          a sentence of her voice was made
   engine  state waking|awake|asleep|off
-  voice   voice                  her shared voice changed (phone Settings or the app's Brain module)
-  form    form, word, asked      she changed her shape in the app's Brain (the `shape` tool): a known form name, `asked`
+  voice   voice                  her shared voice changed (phone Settings or Cerys Desktop's Brain module)
+  form    form, word, asked      she changed her shape in Cerys Desktop's Brain (the `shape` tool): a known form name, `asked`
                                  (bool: the owner asked for it), and for
                                  "word" the short word she spells (16 characters at most, letters, digits, spaces and
                                  light punctuation). It is something she chose to show on the owner's screen, not a
@@ -35,12 +35,12 @@ import time
 
 KINDS = frozenset({"turn", "think", "tokens", "tool", "pending", "error", "hear", "stt", "speak", "engine", "voice",
                    "form"})
-# Her shapes in the app's Brain (the same list as the app's ui/src/lib/brain/forms.js and desk/brain_link.py FORMS).
+# Her shapes in Cerys Desktop's Brain (the same list as Cerys Desktop's ui/src/lib/brain/forms.js and desk/brain_link.py FORMS).
 FORMS = ("brain", "core", "globe", "helix", "atom", "portal", "lattice", "heart", "galaxy", "starfield", "wormhole",
          "ocean", "terrain", "waveform", "rings", "constellation", "word", "sketch")
 WORD = re.compile(r"^[^\W_]?[\w !?.,'&+-]{0,15}$")
 PHASES = frozenset({"start", "end", "done"})
-SOURCES = frozenset({"app", "desk", "cerys-app-voice", "door"})
+SOURCES = frozenset({"app", "desk", "cerys-desktop-voice", "door"})
 ENGINE_STATES = frozenset({"waking", "awake", "asleep", "off"})
 _TOOL_NAME = re.compile(r"^[a-z][a-z0-9_.-]{0,47}$")
 VOICE_NAME = re.compile(r"^[a-z]{2}_[a-z0-9]{1,24}$")       # Kokoro's names: af_heart, bm_george
@@ -48,7 +48,7 @@ _VIA = re.compile(r"^[a-z][a-z0-9-]{0,23}$")                  # a model-door key
 
 MAX_WATCHERS = 4
 PHONE_WATCHERS = 2              # the phone's home-screen brain: a newer one replaces the oldest (a phone that slept
-                                # without closing its stream never holds a slot, and never blocks the app's Brain)
+                                # without closing its stream never holds a slot, and never blocks Cerys Desktop's Brain)
 QUEUE_MAX = 256
 CLOSED = object()               # put in a replaced watcher's queue: its stream ends
 TOKEN_EVERY_S = 0.1

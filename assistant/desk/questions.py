@@ -3,7 +3,7 @@
 Pure stdlib and imported lazily only when ask_user is called. Holds the
 question normalization (header/prompt/options/multi-select/free-form/timeout/
 secret), prompt text formatting for frontends, and answer resolution shared by
-the CLI, CerysSession/Cerys SessionHost.prompt, and any RAIL.prompt hook.
+the CLI, CerysSession/Cerys Desktop SessionHost.prompt, and any RAIL.prompt hook.
 """
 
 from __future__ import annotations

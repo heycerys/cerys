@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 _WORD = r"(?<![\w.-])(?:%s)(?![\w.-])"
 _ARG = r"""(?:"[^"]*"|'[^']*'|[^\s"']\S*)"""
-_GIT = rf"git(?:\s+(?:-[Cc]\s+{_ARG}|--?[a-zA-Z][\w-]*(?:={_ARG})?))*\s+"          # `git -C ~/cerys-app push` is a push too
+_GIT = rf"git(?:\s+(?:-[Cc]\s+{_ARG}|--?[a-zA-Z][\w-]*(?:={_ARG})?))*\s+"          # `git -C ~/cerys-desktop push` is a push too
 _PROGRAMS = (r"curl|wget|ssh|scp|sftp|sshfs|mosh|ftp|lftp|nc|ncat|netcat|socat|telnet|rclone|mail|mailx|mutt|sendmail|msmtp|"
              + _GIT + r"push|gh|glab|aws|gsutil|s3cmd|gcloud\s+storage|openssl\s+s_client|"
              r"(?:docker|podman|skopeo)\s+(?:push|copy)|(?:npm|pnpm|yarn|bun|cargo|poetry|uv|flit|hatch)\s+publish|twine\s+upload")

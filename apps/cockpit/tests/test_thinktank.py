@@ -26,7 +26,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-_TMP = tempfile.TemporaryDirectory(prefix="cerys-app-thinktank-")
+_TMP = tempfile.TemporaryDirectory(prefix="cerys-desktop-thinktank-")
 os.environ["THINKTANK_DATA_DIR"] = str(Path(_TMP.name) / "data")
 os.environ["THINKTANK_REPORTS_DIR"] = str(Path(_TMP.name) / "reports")
 
@@ -272,7 +272,7 @@ class Runs(unittest.TestCase):
         done = next(e for e in evs if e["kind"] == "done")
         self.assertEqual(len(done["notes"]), 10, "notes are capped")
         argv = json.loads((self.root / "argv.json").read_text())
-        self.assertEqual(argv["argv"], ["--industry", "quick farming", "--events", "--origin", "Cerys"])
+        self.assertEqual(argv["argv"], ["--industry", "quick farming", "--events", "--origin", "Cerys Desktop"])
         self.assertTrue(set(argv["env"]) <= set(tc._child_env()) | {"PWD", "LC_CTYPE", "SHLVL", "_"},
                         f"the run gets a small environment: {argv['env']}")
         self.assertEqual([(b["kind"], b["phase"], b["name"]) for b in self.brain],
@@ -665,7 +665,7 @@ class CouncilChild(unittest.TestCase):
         self.assertEqual([l["text"] for l in live["lines"] if l["speaker"] == "owner"], ["Keep it small"])
         self.assertEqual([l["text"] for l in live["lines"] if l["speaker"] == "champion"], ["Hello world"])
         argv = json.loads((self.root / "council_argv.json").read_text())
-        self.assertEqual(argv["argv"], ["council", "--events", "--origin", "Cerys", "--from-stdin"])
+        self.assertEqual(argv["argv"], ["council", "--events", "--origin", "Cerys Desktop", "--from-stdin"])
         self.assertNotIn("A private auto motion about a tool library", json.dumps(argv["argv"]))
         self.assertNotIn("Keep it small", json.dumps(argv["argv"]))
         self.assertTrue(set(argv["env"]) <= set(tc._child_env()) | {"PWD", "LC_CTYPE", "SHLVL", "_"},
@@ -677,7 +677,7 @@ class CouncilChild(unittest.TestCase):
         self.tt.council_start(idea_id=12, constraint="Keep it small")
         self.events(lambda e: e.get("event") == "created", 5)
         argv = json.loads((self.root / "council_argv.json").read_text())["argv"]
-        self.assertEqual(argv, ["council", "--events", "--origin", "Cerys", "--from-stdin", "--idea", "12"])
+        self.assertEqual(argv, ["council", "--events", "--origin", "Cerys Desktop", "--from-stdin", "--idea", "12"])
         first = json.loads((self.root / "council_stdin.json").read_text())
         self.assertEqual(first, {"constraint": "Keep it small"})
         self.tt.council_command("stop")

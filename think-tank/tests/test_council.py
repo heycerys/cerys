@@ -481,7 +481,7 @@ class StoreTests(CouncilBase):
 
 
 class MetaTests(TempProjectMixin, unittest.TestCase):
-    """council_meta is what Cerys reads in place: standard library only, no model code."""
+    """council_meta is what Cerys Desktop reads in place: standard library only, no model code."""
 
     def test_it_needs_no_model_code(self):
         code = ("import sys; import thinktank.council_meta as m; "
@@ -693,7 +693,7 @@ class FakeModelServer:
 
 
 class CouncilCliTests(unittest.TestCase):
-    """`run.py council` in a throwaway data folder (what Cerys's Think Tank tab runs)."""
+    """`run.py council` in a throwaway data folder (what Cerys Desktop's Think Tank tab runs)."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

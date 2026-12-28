@@ -9,7 +9,7 @@ Two kinds:
     anything nor send anything); tool-using AI tasks are a later step.
 
 The runner lives here because the brain service is always up when the PC is on and is **not** sealed by
-the app's lock, so tasks still fire while the app is locked (the Planner is only the editor for them). The
+Cerys Desktop's lock, so tasks still fire while Cerys Desktop is locked (the Planner is only the editor for them). The
 store is an owner-only JSON file under the data dir (0600 in a 0700 dir, atomic writes, symlink refusal,
 capped, run-logs pruned), mirroring server/reminders.py + desk/goals.py.
 
@@ -23,7 +23,7 @@ run is written down before a run starts, so a restart of the brain never does th
 The owner approves a task and its limits when it is created; she never creates, changes or enables one
 without their tap (the schedule_task tool needs confirmation; the API is called by their own UI). Trust mode
 lets nearly every command through, so one that can delete files or send data out (``risks``) also stays
-paused until the owner approves exactly that, in the app, on the phone or with /tasks. She has no way to do it.
+paused until the owner approves exactly that, in Cerys Desktop, on the phone or with /tasks. She has no way to do it.
 """
 from __future__ import annotations
 

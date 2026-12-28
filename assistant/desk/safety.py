@@ -238,11 +238,11 @@ def is_protected(path: Path) -> bool:
 
 
 def planner_dir() -> Path:
-    """The app's Planner files (shared/planner.py planner_root)."""
+    """Cerys Desktop's Planner files (shared/planner.py planner_root)."""
     if override := os.environ.get("CERYS_APP_PLANNER_DIR"):
         return Path(override).expanduser().resolve()
     base = os.environ.get("XDG_STATE_HOME")
-    return ((Path(base).expanduser() if base else _HOME / ".local" / "state") / "cerys-app" / "planner").resolve()
+    return ((Path(base).expanduser() if base else _HOME / ".local" / "state") / "cerys-desktop" / "planner").resolve()
 
 
 def own_settings(path: Path) -> bool:
@@ -876,7 +876,7 @@ class Safety:
                 return None
             root = planner_dir()
             hits = [self.resolve(tok) for tok in _pathlike_tokens(text)]
-            if ("cerys-app/planner" in text or any(_inside(p, root) for p in hits)
+            if ("cerys-desktop/planner" in text or any(_inside(p, root) for p in hits)
                     or (any(p in root.parents for p in hits)
                         and (_PLANNER_MOVES.search(text) or PY_DANGER_RE.search(text)))):
                 return f"run a command on the owner's Planner files: {text.strip()[:200]!r}"

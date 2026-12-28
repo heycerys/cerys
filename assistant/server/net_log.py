@@ -1,8 +1,8 @@
-"""Rows in the app's network log (shared/egress.py) for what the brain sends out. The desk's twin is desk/net_ledger.py.
+"""Rows in Cerys Desktop's network log (shared/egress.py) for what the brain sends out. The desk's twin is desk/net_ledger.py.
 
 A row says where, what for, how many bytes and whether it worked: never the words, never an address in full. It is written
-after the attempt, never for an address that was refused, and it never breaks a request. Without the app on this computer there
-is no log. A new network call in server/ or scripts/ needs a row: the app's scripts/check-egress.sh counts them.
+after the attempt, never for an address that was refused, and it never breaks a request. Without Cerys Desktop on this computer there
+is no log. A new network call in server/ or scripts/ needs a row: Cerys Desktop's scripts/check-egress.sh counts them.
 """
 from __future__ import annotations
 

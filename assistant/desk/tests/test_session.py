@@ -403,7 +403,7 @@ if __name__ == "__main__":
 
 
 def test_thinking_level_from_the_apps_settings_is_saved(tmp_path, monkeypatch):
-    """The app's Settings page changes her thinking level the way /think does, and a wrong one is refused."""
+    """Cerys Desktop's Settings page changes her thinking level the way /think does, and a wrong one is refused."""
     import pytest
 
     import config

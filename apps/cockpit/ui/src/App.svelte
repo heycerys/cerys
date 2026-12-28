@@ -122,7 +122,7 @@
   let settingsError = $state("");
   let settingsSection = $state("general");
   let settingsBack = "home";         // where the gear returns to
-  let openedOnce = false;            // the start tab and fullscreen apply when the app opens, not after each unlock
+  let openedOnce = false;            // the start tab and fullscreen apply when Cerys Desktop opens, not after each unlock
   // Cerys's three model slots (slots_control.py): Settings and the Model tab show the same answer.
   let slotsInfo = $state(null);
   // Her models' tests, library and speed (care_control.py), for the Model tab.
@@ -144,7 +144,7 @@
 
   let privacy = $state(null);
 
-  // What this copy of the app has besides its own tabs (lib/addons.js). Each keeps its own state; this is the window's side.
+  // What this copy of Cerys Desktop has besides its own tabs (lib/addons.js). Each keeps its own state; this is the window's side.
   const addons = ADDONS.map((kind) => Object.assign(kind.create({
     request: (command) => transport.request(command),
     toast: (message) => showToast(message),
@@ -546,7 +546,7 @@
     try {
       const info = await transport.request({ type: "planner_overview", today: todayKey() });
       if (authed) plannerInfo = info;
-      if (authed && info?.locked) dataLocked = true;    // `cerys-app state lock` was used while the cockpit was open
+      if (authed && info?.locked) dataLocked = true;    // `cerys-desktop state lock` was used while the cockpit was open
     } catch (error) {
       if (authed) plannerInfo = { error: error?.message || "The Planner is unavailable" };
     }
@@ -1731,7 +1731,7 @@
 
   function globalMenu() {
     return {
-      title: "Cerys",
+      title: "Cerys Desktop",
       items: [
         { label: "Command palette…", hint: "Ctrl+K", run: () => { paletteOpen = true; } },
         { label: "Ask Cerys", run: askCerys },
@@ -1746,7 +1746,7 @@
         { label: "Settings…", hint: "Ctrl+,", run: () => setView("settings") },
         { label: "Switch theme", run: cycleTheme },
         { label: fullscreen ? "Leave fullscreen" : "Fullscreen", hint: "F11", run: toggleFullscreen },
-        { label: "Lock the app", hint: "Ctrl+L", run: lock },
+        { label: "Lock Cerys Desktop", hint: "Ctrl+L", run: lock },
       ],
     };
   }
@@ -1923,7 +1923,7 @@
     </div>
 
     <footer class="statusbar">
-      <span>cerys · local-first</span>
+      <span>cerys desktop · local-first</span>
       {#each addons as one}{#if one.status}<span class="ok">● {one.status}</span>{/if}{/each}
       <span>{busy ? "cerys working" : "cerys idle"}</span>
       <span class="right">

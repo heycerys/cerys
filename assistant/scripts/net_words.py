@@ -1,4 +1,4 @@
-"""Which programs in a command of hers go online? For the rows in the app's network log (server/net_log.py, desk/net_ledger.py): one rule for the
+"""Which programs in a command of hers go online? For the rows in Cerys Desktop's network log (server/net_log.py, desk/net_ledger.py): one rule for the
 brain and the Repls. Standard library only; it reads the words, and a script file the command names, and runs nothing.
 
 It answers with names from the lists below ("curl", "git", "python"), never with anything else that was written, so no word of the owner's can get

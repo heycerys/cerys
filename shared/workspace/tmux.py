@@ -5,7 +5,7 @@ one tmux server (``-L cerys`` by default) with one window per ready surface;
 the tab bar is tmux's status line and ``Alt+1..9`` select the first nine
 windows.  Detach and reattach are tmux's, so a module keeps its state.
 
-Nothing here reads or writes Cerys credentials beyond the entry gate the
+Nothing here reads or writes Cerys Desktop credentials beyond the entry gate the
 caller already passed.  The tmux socket directory is checked to be owner-only
 before the session is trusted.
 """
@@ -138,7 +138,7 @@ class TmuxWorkspace:
         if not self.available():
             raise WorkspaceError(
                 "tmux is required for the workspace; install it or use "
-                "`cerys-app --menu`")
+                "`cerys-desktop --menu`")
         ready = [surface for surface in surfaces if surface.ready and surface.cmd]
         if not ready:
             raise WorkspaceError("no ready surfaces to open")

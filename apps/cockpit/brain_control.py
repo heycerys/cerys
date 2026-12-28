@@ -25,8 +25,8 @@ shape a word names), so the Brain forms them while you talk; and "off" / "on" / 
 words, to show them again, or that the conversation is over. Picked in memory from the sentence; never stored. The
 `keywords` preference (on by default) turns it off entirely.
 
-The sketchboard is saved in one owner-only file, `$XDG_STATE_HOME/cerys-app/brain-board.json`
-(0600 in a 0700 folder, symlinks refused, capped at BOARD_MAX_BYTES), sealed as `.enc` when the app's data is encrypted;
+The sketchboard is saved in one owner-only file, `$XDG_STATE_HOME/cerys-desktop/brain-board.json`
+(0600 in a 0700 folder, symlinks refused, capped at BOARD_MAX_BYTES), sealed as `.enc` when Cerys Desktop's data is encrypted;
 Clear deletes it. Nothing leaves it unless the
 owner presses Send, which puts the text (and the drawing, as a picture) in her chat like a phone message.
 
@@ -79,7 +79,7 @@ BOARD_CLEAR = ("all", "text", "sketch", "thread")
 
 def state_root() -> Path:
     base = os.environ.get("XDG_STATE_HOME")
-    return (Path(base).expanduser() if base else Path.home() / ".local" / "state") / "cerys-app"
+    return (Path(base).expanduser() if base else Path.home() / ".local" / "state") / "cerys-desktop"
 
 
 def board_path() -> Path:
@@ -96,11 +96,11 @@ def _now() -> str:
 
 def _private_dir(path: Path) -> Path:
     if path.is_symlink():
-        raise ValueError("the Cerys state folder is a symlink")
+        raise ValueError("the Cerys Desktop state folder is a symlink")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     st = path.stat()
     if not stat.S_ISDIR(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid()):
-        raise ValueError("the Cerys state folder isn't this user's")
+        raise ValueError("the Cerys Desktop state folder isn't this user's")
     if stat.S_IMODE(st.st_mode) != 0o700:
         os.chmod(path, 0o700)
     return path
@@ -393,7 +393,7 @@ class BrainController:
         return self._voice
 
     def _client(self):
-        return self._module().BrainClient(client="cerys-app")
+        return self._module().BrainClient(client="cerys-desktop")
 
     # -- commands ---------------------------------------------------------
     def state(self) -> dict:
@@ -622,7 +622,7 @@ class BrainController:
             except Exception:
                 self._sending = False
                 raise
-        prompt = ("[From the sketchboard in the app's Brain"
+        prompt = ("[From the sketchboard in Cerys Desktop's Brain"
                   + (", with my drawing attached" if image else "")
                   + ". Your answer is written back on the board: a few plain sentences, no Markdown.]\n" + (text or "What do you make of my sketch?"))
         holder = self._send_holder
@@ -766,7 +766,7 @@ class DemoLink:
         link = self
 
         class BrainClient:
-            def __init__(self, client: str = "cerys-app", **_kw):
+            def __init__(self, client: str = "cerys-desktop", **_kw):
                 self.client = client
 
             def voices(self):

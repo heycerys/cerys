@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:cerys-app:contracts:v0:capability",
-  "title": "Cerys Capability Token v0",
+  "$id": "urn:cerys:contracts:v0:capability",
+  "title": "Cerys Desktop Capability Token v0",
   "description": "Ed25519-signed, human-issued grant. The kernel validates signature, scope, expiry, uses and revocation before any side effect. Tokens are never self-issued.",
   "type": "object",
   "additionalProperties": false,

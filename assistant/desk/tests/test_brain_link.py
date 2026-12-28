@@ -291,32 +291,32 @@ class Claim(unittest.TestCase):
         proc = self._sleeper()
         self.path.parent.mkdir(parents=True)
         self.path.write_text(str(proc.pid))
-        self.assertEqual(bl.claim_holder(self.path), (proc.pid, "cerys-app"))
+        self.assertEqual(bl.claim_holder(self.path), (proc.pid, "cerys-desktop"))
 
     def test_wake_session_backs_off_while_voice_mode_listens(self):
         proc = self._sleeper()
         self.path.parent.mkdir(parents=True)
-        self.path.write_text(f"{proc.pid} cerys-app")
+        self.path.write_text(f"{proc.pid} cerys-desktop")
         with self.assertRaises(bl.MicBusy):
             bl.MicClaim(self.path, kind="wake").take()
-        self.assertEqual(self.path.read_text(), f"{proc.pid} cerys-app")
+        self.assertEqual(self.path.read_text(), f"{proc.pid} cerys-desktop")
         self.assertIsNone(proc.poll())
 
     def test_voice_mode_stops_a_headless_wake_session(self):
         proc = self._sleeper("cerys_voice.py")
         self.path.parent.mkdir(parents=True)
         self.path.write_text(f"{proc.pid} wake")
-        bl.MicClaim(self.path, kind="cerys-app").take()
+        bl.MicClaim(self.path, kind="cerys-desktop").take()
         self.assertEqual(proc.wait(timeout=5), -15)
-        self.assertEqual(bl.claim_holder(self.path), (os.getpid(), "cerys-app"))
+        self.assertEqual(bl.claim_holder(self.path), (os.getpid(), "cerys-desktop"))
 
     def test_voice_mode_never_stops_anything_else(self):
         proc = self._sleeper()                       # claims to be a wake session, but isn't cerys_voice.py
         self.path.parent.mkdir(parents=True)
         self.path.write_text(f"{proc.pid} wake")
-        bl.MicClaim(self.path, kind="cerys-app").take()
+        bl.MicClaim(self.path, kind="cerys-desktop").take()
         self.assertIsNone(proc.poll())
-        self.assertEqual(bl.claim_holder(self.path), (os.getpid(), "cerys-app"))
+        self.assertEqual(bl.claim_holder(self.path), (os.getpid(), "cerys-desktop"))
 
     def test_a_busy_mic_stops_voice_mode_with_a_reason(self):
         class Busy(bl.MicClaim):
@@ -332,7 +332,7 @@ class Claim(unittest.TestCase):
 
     def test_headless_session_doesnt_start_while_another_listens(self):
         import cerys_voice
-        with mock.patch.object(bl, "claim_holder", return_value=(12345, "cerys-app")), \
+        with mock.patch.object(bl, "claim_holder", return_value=(12345, "cerys-desktop")), \
                 mock.patch.object(bl, "VoiceChat") as made:
             self.assertEqual(cerys_voice.main(["cerys_voice.py", "open firefox"]), 0)
         made.assert_not_called()
@@ -377,7 +377,7 @@ class Client(unittest.TestCase):
         def h(request):
             self.seen.append(request)
             return handler(request)
-        return bl.BrainClient("http://brain.test", client="cerys-app-voice", secrets=self.secrets,
+        return bl.BrainClient("http://brain.test", client="cerys-desktop-voice", secrets=self.secrets,
                               transport=httpx.MockTransport(h))
 
     def test_headers_like_the_phone(self):
@@ -386,7 +386,7 @@ class Client(unittest.TestCase):
         r = self.seen[0]
         self.assertEqual(r.headers["authorization"], "Bearer tok-123")
         self.assertEqual(r.headers["tailscale-user-login"], "owner@example")
-        self.assertEqual(r.headers["x-cerys-client"], "cerys-app-voice")
+        self.assertEqual(r.headers["x-cerys-client"], "cerys-desktop-voice")
 
     def test_set_voice(self):
         c = self.client(lambda r: httpx.Response(200, json={"ok": True, "current": json.loads(r.content)["voice"]}))
@@ -485,7 +485,7 @@ class FakeBrain(bl.BrainClient):
         self.warms = []
 
     def headers(self):
-        return {"Authorization": "Bearer t", "Tailscale-User-Login": "owner@example", "X-Cerys-Client": "cerys-app-voice"}
+        return {"Authorization": "Bearer t", "Tailscale-User-Login": "owner@example", "X-Cerys-Client": "cerys-desktop-voice"}
 
     def current_conversation(self):
         return 4
@@ -921,7 +921,7 @@ class NetworkLogTest(unittest.TestCase):
             with mock.patch.dict(bl._link_logged, clear=True), mock.patch.dict(os.environ, {"CERYS_APP_EGRESS_DIR": tmp + "/egress"}):
                 import net_ledger
                 if net_ledger._egress is None:
-                    self.skipTest("The app isn't installed here")
+                    self.skipTest("Cerys Desktop isn't installed here")
                 client.request("GET", "/api/voices")
                 client.request("POST", "/api/memory/remember", {"text": "a private thing"})
                 found = net_ledger._egress.read_events()
@@ -941,7 +941,7 @@ if __name__ == "__main__":
 
 
 # ---------------------------------------------------------------------------
-# Her shape in the app's Brain: the desk's `shape` tool
+# Her shape in Cerys Desktop's Brain: the desk's `shape` tool
 # ---------------------------------------------------------------------------
 class Shape(unittest.TestCase):
     class Recorder:

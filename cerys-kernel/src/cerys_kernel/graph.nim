@@ -1,6 +1,6 @@
 ## The kernel-owned entity graph.
 ##
-## Entities and edges live in `cerys-app.db` beside the bus, audit trail index and
+## Entities and edges live in `kernel.db` beside the bus, audit trail index and
 ## artifacts. Storage is the authority; the bus event is a notification. Every
 ## mutation is audited without the label, and there is deliberately no delete
 ## path: retention follows the task/artifact that produced the claim.
@@ -487,7 +487,7 @@ proc migrateSealed*(store: Graph, apply = false): JsonNode =
   let key = store.activeKey()
   if key.len == 0:
     raise newException(GraphError,
-      "graph state is locked; run `cerys-app state unlock` first")
+      "graph state is locked; run `cerys-desktop state unlock` first")
   var planned = 0
   var migrated = 0
   var errors = newJArray()
@@ -516,7 +516,7 @@ proc rollbackSealed*(store: Graph): JsonNode =
   let key = store.activeKey()
   if key.len == 0:
     raise newException(GraphError,
-      "graph state is locked; rollback needs `cerys-app state unlock`")
+      "graph state is locked; rollback needs `cerys-desktop state unlock`")
   var restored = 0
   var errors = newJArray()
   for row in store.db.query("SELECT * FROM entities WHERE sealed = 1 ORDER BY id", []):

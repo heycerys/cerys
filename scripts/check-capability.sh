@@ -3,7 +3,7 @@
 # the owner seed never leaves the minting process.
 #
 # Starts a throwaway cerysd with a throwaway owner identity, mints one token
-# per declared endpoint with scripts/cerys-app-capability.py, and proves the
+# per declared endpoint with scripts/cerys-desktop-capability.py, and proves the
 # daemon's policy check accepts exactly those tokens. Nothing outside $TMPDIR is
 # written.
 set -euo pipefail
@@ -32,11 +32,11 @@ if [ ! -x cerys-kernel/bin/cerysd ]; then
 fi
 
 echo "== identity =="
-python3 scripts/cerys-app-identity.py init --path "$IDENT" --human human:ci --json > "$WORK/id.json"
+python3 scripts/cerys-desktop-identity.py init --path "$IDENT" --human human:ci --json > "$WORK/id.json"
 PUB=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["public"])' "$WORK/id.json")
 
 echo "== mint =="
-python3 scripts/cerys-app-capability.py mint \
+python3 scripts/cerys-desktop-capability.py mint \
   --identity "$IDENT" --human human:ci --subject plugin:example \
   --egress crt.sh:443 --egress cloudflare-dns.com:443 \
   --rate 10/min --uses 3 --expires 2999-01-01T00:00:00Z \

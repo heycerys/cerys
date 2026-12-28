@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cerys",
+  "productName": "Cerys Desktop",
   "version": "0.1.0",
   "identifier": "com.heycerys.app",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Cerys",
+        "title": "Cerys Desktop",
         "width": 1440,
         "height": 900,
         "minWidth": 980,

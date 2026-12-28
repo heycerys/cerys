@@ -363,7 +363,7 @@ def control_vector() -> None:
 
 
 def saved_slots() -> None:
-    """slots.json: the choices made in the app's Settings."""
+    """slots.json: the choices made in Cerys Desktop's Settings."""
     settings = TMP / "settings.toml"
     before = settings.read_text()
     settings.write_text(before.replace("[engine]\n", '[engine]\nslots = ["m35", "big", "gone"]\n'))

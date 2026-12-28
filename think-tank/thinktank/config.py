@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-# THINKTANK_DATA_DIR / THINKTANK_REPORTS_DIR let tests (and the app's tests) use throwaway folders.
+# THINKTANK_DATA_DIR / THINKTANK_REPORTS_DIR let tests (and Cerys Desktop's tests) use throwaway folders.
 DATA_DIR = Path(os.environ.get("THINKTANK_DATA_DIR") or ROOT / "data")
 RUNS_DIR = DATA_DIR / "runs"
 REPORTS_DIR = Path(os.environ.get("THINKTANK_REPORTS_DIR") or ROOT / "reports")
@@ -27,7 +27,7 @@ SECRETS_PATH = DATA_DIR / "secrets.json"
 
 # Model providers. "cerys" is Cerys's brain: her one model through her model door (OpenAI-style /v1 on the brain,
 # 127.0.0.1:8190), with a model-only key made by Cerys's `scripts/model_keys.py add thinktank`. Nothing to pick: her
-# model is whatever she runs (/model in her REPL or the app switches it everywhere).
+# model is whatever she runs (/model in her REPL or Cerys Desktop switches it everywhere).
 PROVIDERS = ("cerys", "ollama", "api")
 CERYS_MODEL = "cerys"
 

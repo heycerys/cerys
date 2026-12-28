@@ -148,7 +148,7 @@ ours() {                      # a file that this script made, for this folder
 strangers() {
   local f
   if [ -e "$UNIT" ] && ! ours "$UNIT"; then echo "$UNIT"; fi
-  for f in cerys cerys-app; do
+  for f in cerys cerys-desktop; do
     if [ -L "$BIN/$f" ]; then [[ "$(readlink -f "$BIN/$f")" == "$ROOT"/* ]] || echo "$BIN/$f"
     elif [ -e "$BIN/$f" ] && ! ours "$BIN/$f"; then echo "$BIN/$f"; fi
   done
@@ -211,17 +211,17 @@ do_app() {
     quietly "what its pages are built with" npm --prefix "$ROOT/apps/cockpit/ui" ci --ignore-scripts --no-audit --no-fund --no-update-notifier
     quietly "its pages" npm --prefix "$ROOT/apps/cockpit/ui" run build
   fi
-  wrapper cerys-app "exec \"$DESK_VENV/bin/python\" \"$ROOT/bin/cerys-app\" \"\$@\""; ok "the command: cerys-app"
+  wrapper cerys-desktop "exec \"$DESK_VENV/bin/python\" \"$ROOT/bin/cerys-desktop\" \"\$@\""; ok "the command: cerys-desktop"
 }
 do_window() {
   step "A window of its own"
   have cargo || die "the window needs Rust (rustup.rs) and the headers of WebKitGTK 4.1; without them, leave it out: the app opens in your browser"
   get_node
-  quietly "the window" "$DESK_VENV/bin/python" "$ROOT/bin/cerys-app" cockpit --build
+  quietly "the window" "$DESK_VENV/bin/python" "$ROOT/bin/cerys-desktop" cockpit --build
 }
 menu() {
   local run terminal=false
-  if [ -n "$(find "$ROOT/apps/cockpit/src-tauri/target" -maxdepth 2 -name cerys-cockpit -type f -perm -u+x -print -quit 2>/dev/null)" ]; then run="$BIN/cerys-app cockpit"
+  if [ -n "$(find "$ROOT/apps/cockpit/src-tauri/target" -maxdepth 2 -name cerys-cockpit -type f -perm -u+x -print -quit 2>/dev/null)" ]; then run="$BIN/cerys-desktop cockpit"
   else     # in the browser: a small terminal shows that it runs, and closing it ends it
     terminal=true
     run="env CERYS_APP_PYTHON=$DESK_VENV/bin/python CERYS_APP_DESK_DIR=$ROOT/assistant/desk CERYS_APP_DESK=$ROOT/assistant/desk/cerys $DESK_VENV/bin/python $ROOT/apps/cockpit/gateway.py"
@@ -269,8 +269,8 @@ remove() {
     ok "her service"
   fi
   local f
-  if [ -x "$BIN/cerys-app" ] && ours "$BIN/cerys-app"; then "$BIN/cerys-app" cockpit --stop >/dev/null 2>&1 || true; fi
-  for f in cerys cerys-app cerys-brain; do
+  if [ -x "$BIN/cerys-desktop" ] && ours "$BIN/cerys-desktop"; then "$BIN/cerys-desktop" cockpit --stop >/dev/null 2>&1 || true; fi
+  for f in cerys cerys-desktop cerys-brain; do
     if [ -L "$BIN/$f" ] && [[ "$(readlink -f "$BIN/$f")" == "$ROOT"/* ]] || ours "$BIN/$f"; then rm -f "$BIN/$f"; ok "the command $f"; fi
   done
   if ours "$MENU"; then rm -f "$MENU"; ok "her place in the menu"; fi
@@ -278,7 +278,7 @@ remove() {
   ok "her Pythons and tools"
   if docker_works && docker ps -a --format '{{.Names}}' | grep -qx cerys-searxng && ask "Remove the search engine (the container cerys-searxng) too?" y; then docker rm -f cerys-searxng >/dev/null && ok "web search"; fi
   step "Still here, because it is yours"
-  for f in "$SHARE" "$HOME/.config/cerys" "$HOME/.cache/cerys" "$HOME/.local/state/cerys-app" "$HOME/.config/cerys-app" "$ROOT/assistant/config/secrets.toml" "$ROOT/think-tank/data" "$ROOT/think-tank/reports"; do
+  for f in "$SHARE" "$HOME/.config/cerys" "$HOME/.cache/cerys" "$HOME/.local/state/cerys-desktop" "$HOME/.config/cerys-desktop" "$ROOT/assistant/config/secrets.toml" "$ROOT/think-tank/data" "$ROOT/think-tank/reports"; do
     if [ -e "$f" ]; then note "$f"; fi
   done
   note "Delete these and your conversations, memory, notes and calendar are gone for good."
@@ -345,8 +345,8 @@ fi
 case ":$PATH:" in *":$BIN:"*) ;; *) note "$BIN isn't in your PATH yet. Add to your shell's settings: export PATH=\"$BIN:\$PATH\"" ;; esac
 note "In a terminal:   cerys"
 if [ -n "${WANT[app]}" ]; then
-  if [ -z "$YES" ] && [ -t 0 ] && "$BIN/cerys-app" auth status 2>/dev/null | grep -qiE "no (local )?login|not (set|configured|enrolled)"; then "$BIN/cerys-app" auth set-password || true; fi
-  note "The app:         Cerys in your menu. Choose its password first: cerys-app auth set-password"
+  if [ -z "$YES" ] && [ -t 0 ] && "$BIN/cerys-desktop" auth status 2>/dev/null | grep -qiE "no (local )?login|not (set|configured|enrolled)"; then "$BIN/cerys-desktop" auth set-password || true; fi
+  note "The app:         Cerys in your menu. Choose its password first: cerys-desktop auth set-password"
 fi
 note "On your phone:   docs/INSTALL.md, part 6"
 note "A backup:        assistant/.venv/bin/python assistant/scripts/backup.py make FOLDER"

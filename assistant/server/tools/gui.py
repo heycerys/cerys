@@ -63,7 +63,7 @@ def _screenshot_images(args: dict, result: str) -> list[bytes]:
 
 
 WINDOW = {"type": "string",
-          "description": "Which window: an app name (firefox, kitty, cerys-app), part of its title, 'active' for the "
+          "description": "Which window: an app name (firefox, kitty, cerys-desktop), part of its title, 'active' for the "
                          "window in front, or 'last' for the one you opened most recently."}
 
 
@@ -75,7 +75,7 @@ _gui_tool(
     "open_app",
     "Open a program on their desktop and bring it to the front (firefox, spotify, code, a terminal, an app's menu "
     "name, or 'browser' for their default web browser). By default it switches to the closest "
-    "fresh EMPTY workspace (so only the new window is there, never themselves/the app or unrelated windows split beside "
+    "fresh EMPTY workspace (so only the new window is there, never themselves/Cerys Desktop or unrelated windows split beside "
     "it) and opens a new window even if the app is already open. "
     "Pass workspace='current' to stay on the focused workspace, or a workspace number/name (e.g. '3') to use that "
     "one. It waits for the window and the result says whether one actually appeared and where: believe it, and "
@@ -150,7 +150,7 @@ _gui_tool(
 _gui_tool(
     "close_window",
     "Close a window on their desktop. It waits and the result says whether the window really closed (an app can "
-    "stop to ask about unsaved work). 'last' or 'it' = the window you opened most recently. The app, where they talk "
+    "stop to ask about unsaved work). 'last' or 'it' = the window you opened most recently. Cerys Desktop, where they talk "
     "to you, is only closed if they name it.",
     {"type": "object", "properties": {"host": HOST, "window": WINDOW}, "required": ["window"]},
     lambda a: hands.close_window(a["window"]), lambda a: a.get("window", ""), "Closing a window", _first_line,

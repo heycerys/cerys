@@ -1,5 +1,5 @@
-// Activity: the Think Tank's runs and councils, and what the app's add-ons found (server/cerys_app_api.py). Reading only.
-// Memory only, like the Planner: dropped when the app locks or another page opens, covered in the background. Everything is put in
+// Activity: the Think Tank's runs and councils, and what Cerys Desktop's add-ons found (server/cerys_app_api.py). Reading only.
+// Memory only, like the Planner: dropped when Cerys Desktop locks or another page opens, covered in the background. Everything is put in
 // as text, and an address in it can't be tapped. $, api, unreachable and AppData come from app.js and app-data.js.
 const EVERY = 30_000;
 const STATE = { completed: 'finished', done: 'finished', running: 'running', stopped: 'stopped before the end', failed: 'failed', partial: 'partly finished' };
@@ -41,7 +41,7 @@ function row(name, value) {
 function drawTank(t) {
   if (!t.there) return [note("The Think Tank isn't on your computer.")];
   const out = [head('Runs')];
-  if (!t.runs.length) out.push(note('No runs yet. Start one in the app on your computer.'));
+  if (!t.runs.length) out.push(note('No runs yet. Start one in Cerys Desktop on your computer.'));
   for (const r of t.runs) {
     const going = r.status === 'running' ? `running${r.stage ? `: ${r.stage}` : ''}${r.progress === null ? '' : `, ${Math.round(r.progress)}%`}` : state(r.status);
     const best = r.top[0];
@@ -59,7 +59,7 @@ function drawTank(t) {
   return out;
 }
 
-// An add-on of the app's says itself what its page holds (its phone.py): notes, headings, numbers and items. Everything goes in as text.
+// An add-on of Cerys Desktop's says itself what its page holds (its phone.py): notes, headings, numbers and items. Everything goes in as text.
 const BLOCKS = { note, head, row, item };
 const drawAddon = (part) => part.blocks.filter(([kind]) => Object.hasOwn(BLOCKS, kind)).map(([kind, ...rest]) => BLOCKS[kind](...rest));
 
@@ -69,7 +69,7 @@ function live() {
   if (data.running === null) return [note("What is running now can't be checked.")];
   return data.running.filter((r) => nameOf(r.kind)[0] === tab)
     .map((r) => note(r.state === 'running' ? `${nameOf(r.kind)[1]}${typeof r.progress === 'number' ? ` ${r.progress}%` : ''}`
-      : r.state === 'unknown' ? "The app on your computer stopped reporting, so it isn't known if this still runs." : `${nameOf(r.kind)[1].split(' is ')[0]}: ${r.state}.`));
+      : r.state === 'unknown' ? "Cerys Desktop on your computer stopped reporting, so it isn't known if this still runs." : `${nameOf(r.kind)[1].split(' is ')[0]}: ${r.state}.`));
 }
 
 // A tab for each add-on this copy has; the public one has none.
@@ -123,7 +123,7 @@ async function openRun(r) {
   const mine = ++asked;
   sheet(r.industry, [note('Loading…')]);
   try {
-    const run = await (await api('/api/cerys-app/activity/run', { method: 'POST', json: { id: r.id } })).json();
+    const run = await (await api('/api/cerys-desktop/activity/run', { method: 'POST', json: { id: r.id } })).json();
     if (mine !== asked || !$('#acSheet').open) return;
     const kept = run.ideas.filter((i) => i.status !== 'cut'), cut = run.ideas.filter((i) => i.status === 'cut');
     sheet(run.industry, [note(`${day(run.started_at)} · ${state(run.status)}`), run.error ? [note(run.error)] : [], run.notes.map(note),
@@ -149,9 +149,9 @@ function drop() {
 }
 function failed(err, inSheet = false) {
   const text = err?.message || '';
-  if (/^the app is locked/.test(text)) {
+  if (/^Cerys Desktop is locked/.test(text)) {
     drop();
-    $('#acMessage').textContent = "The app's data is encrypted and locked.";
+    $('#acMessage').textContent = "Cerys Desktop's data is encrypted and locked.";
     $('#acUnlock').hidden = false;
     return;
   }
@@ -165,7 +165,7 @@ async function load() {
   if (!here()) return;
   const mine = ++turn;
   try {
-    const got = await (await api('/api/cerys-app/activity')).json();
+    const got = await (await api('/api/cerys-desktop/activity')).json();
     if (mine !== turn || !here()) return;
     data = got;
     $('#acMessage').textContent = '';
@@ -179,7 +179,7 @@ $('#acUnlock').addEventListener('click', () => AppData.ask(load));
 $('#acClose').addEventListener('click', () => $('#acSheet').close());
 $('#acSheet').addEventListener('close', () => { $('#acHead').textContent = $('#acDetail').textContent = ''; });
 document.addEventListener('cerys-view', (e) => { if (e.detail === 'activity') load(); else { turn += 1; drop(); } });
-document.addEventListener('cerys-app-state', (e) => { if (e.detail.encryption === 'locked' && here()) load(); });
+document.addEventListener('cerys-desktop-state', (e) => { if (e.detail.encryption === 'locked' && here()) load(); });
 document.addEventListener('visibilitychange', () => {
   $('#acCover').hidden = !(document.hidden && document.body.dataset.view === 'activity');
   if (!document.hidden) load();

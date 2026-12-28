@@ -17,7 +17,7 @@ import numpy as np
 TMP = Path(tempfile.mkdtemp(prefix="assistant-tts-"))
 os.environ["ASSISTANT_DATA_DIR"] = str(TMP / "data")
 os.environ["ASSISTANT_WORKSPACE"] = str(TMP / "workspace")
-os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never the app's real state: its key, Planner or mailbox
+os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never Cerys Desktop's real state: its key, Planner or mailbox
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")  # never the owner's slots, API models or their keys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

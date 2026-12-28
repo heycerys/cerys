@@ -30,7 +30,7 @@ class CockpitAddon:
         return None
 
     def stop(self) -> None:
-        """The owner locked the app. (An auto-lock leaves it running.)"""
+        """The owner locked Cerys Desktop. (An auto-lock leaves it running.)"""
 
     def close(self) -> None:
         """The cockpit closes."""
@@ -41,7 +41,7 @@ def classes() -> dict[str, type[CockpitAddon]]:
     for row, module in addons.each("cockpit"):
         kind = getattr(module, "Addon", None)
         if not (isinstance(kind, type) and issubclass(kind, CockpitAddon)):
-            print(f"cerys-app: {row['name']}/cockpit.py has no Addon", file=sys.stderr)
+            print(f"cerys-desktop: {row['name']}/cockpit.py has no Addon", file=sys.stderr)
             continue
         kind.name, kind.label, kind.tab = row["name"], row["label"], row["tab"]
         out[row["name"]] = kind

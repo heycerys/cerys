@@ -569,7 +569,7 @@ proc migrateSealed*(approvals: Approvals, apply = false): JsonNode =
   let key = approvals.activeKey()
   if key.len == 0:
     raise newException(ApprovalError,
-      "approval state is locked; run `cerys-app state unlock` first")
+      "approval state is locked; run `cerys-desktop state unlock` first")
   var planned = 0
   var migrated = 0
   var errors = newJArray()
@@ -646,7 +646,7 @@ proc rollbackSealed*(approvals: Approvals): JsonNode =
   let key = approvals.activeKey()
   if key.len == 0:
     raise newException(ApprovalError,
-      "approval state is locked; rollback needs `cerys-app state unlock`")
+      "approval state is locked; rollback needs `cerys-desktop state unlock`")
   var restored = 0
   var errors = newJArray()
   for row in approvals.db.query(

@@ -255,7 +255,7 @@ def motion_from_run(run_id: object) -> dict[str, Any]:
 
 
 def motion_from_text(text: object, about_app: bool | None = None) -> dict[str, Any]:
-    """A motion the owner typed: anything at all to argue about. About the app, the seats know the app and none of it leaves this computer."""
+    """A motion the owner typed: anything at all to argue about. About Cerys Desktop, the seats know Cerys Desktop and none of it leaves this computer."""
     body = _CONTROL.sub(" ", str(text or "")).strip()
     body = re.sub(r"[ \t]+", " ", re.sub(r"\n{3,}", "\n\n", body))
     if len(body) < 8:
@@ -814,12 +814,12 @@ class Council:
         return [{"role": "system", "content": self._system(seat, words)}, {"role": "user", "content": user}]
 
     def _background(self) -> str:
-        """What the seats should know about the app, for a motion about it: from its own documents, kept nowhere."""
+        """What the seats should know about Cerys Desktop, for a motion about it: from its own documents, kept nowhere."""
         if not self.motion.get("about_app"):
             return ""
         if self._known is None:
             self._known = knowledge.brief(self.motion["brief"], 6000)
-        return "\n\nBACKGROUND, from the app's own documents:\n" + fence_safe(self._known)
+        return "\n\nBACKGROUND, from Cerys Desktop's own documents:\n" + fence_safe(self._known)
 
     def _owner_block(self) -> str:
         with self._cond:
@@ -932,7 +932,7 @@ class Council:
 
 
 # ---------------------------------------------------------------------------
-# Commands (the app's Think Tank tab and `run.py council --events` on stdin)
+# Commands (Cerys Desktop's Think Tank tab and `run.py council --events` on stdin)
 # ---------------------------------------------------------------------------
 def apply_command(council: Council, cmd: object) -> dict[str, Any]:
     if not isinstance(cmd, dict):

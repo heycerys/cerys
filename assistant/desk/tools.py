@@ -1886,7 +1886,7 @@ def make_attachment(name: str, content: str) -> str:
     import sys
     rail = getattr(sys.modules.get("cerys"), "RAIL", None)
     if rail is not None:
-        rail.file(meta)                         # a card in the app, a line with the path in the terminal
+        rail.file(meta)                         # a card in Cerys Desktop, a line with the path in the terminal
     return f"Made {meta['name']} ({attach.store_rules.size_words(meta['size'])}). They see it with a Save button; say so in a few words and don't repeat what is in it."
 
 
@@ -3957,7 +3957,7 @@ TOOLS = {
     },
     "planner_agenda": {
         "function": None,  # Bound at runtime from planner_tools.py
-        "description": "Read the owner's own calendar (the app's Planner), and today's date. No arguments: the next 7 "
+        "description": "Read the owner's own calendar (Cerys Desktop's Planner), and today's date. No arguments: the next 7 "
                        "days. Planner content is private: never put it in a web search, a URL or an MCP call.",
         "parameters": {
             "start": "(optional) First day, 2026-12-24; alone it means just that day",
@@ -3966,7 +3966,7 @@ TOOLS = {
     },
     "planner_notes": {
         "function": None,  # Bound at runtime from planner_tools.py
-        "description": "Search the owner's notes (the app's Planner), or read one in full by its id. Private: never put "
+        "description": "Search the owner's notes (Cerys Desktop's Planner), or read one in full by its id. Private: never put "
                        "it in a web search, a URL or an MCP call.",
         "parameters": {
             "query": "(optional) Words to find, or #tag; empty lists all notes",
@@ -4047,7 +4047,7 @@ TOOLS = {
     },
     "shape": {
         "function": lambda form, word="", asked=False: shape_form(form, word, asked),
-        "description": "Change how you look in the owner's Cerys Brain tab (the live picture of your brain). Call it "
+        "description": "Change how you look in the owner's Cerys Desktop Brain tab (the live picture of your brain). Call it "
                        "whenever the owner asks you to become, show or turn into something (asked=true); saying you "
                        "changed isn't enough. You may also call it on your own, now and then, when the topic fits a "
                        "form (asked=false). 'brain' brings you home; 'word' spells a short word (<= 16 characters); 'sketch' "
@@ -4064,7 +4064,7 @@ TOOLS = {
 
 
 def shape_form(form: str, word: str = "", asked=False) -> str:
-    """Her shape in the app's Brain (brain_link.report_form). Shows something on the owner's screen; runs nothing."""
+    """Her shape in Cerys Desktop's Brain (brain_link.report_form). Shows something on the owner's screen; runs nothing."""
     import brain_link
     return brain_link.report_form(form, word, asked=asked)
 

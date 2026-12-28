@@ -1,6 +1,6 @@
 """Which surface `cerys` opens (Cerys).
 
-The line REPL is the default: it is one of the owner's three main places (with the app and the phone), and it is what
+The line REPL is the default: it is one of the owner's three main places (with Cerys Desktop and the phone), and it is what
 `cerys`, the wake listener and the editor open. The full-screen TUI, the owner's least favourite, opens only with --tui.
 main() is stopped right after it picks a surface, so nothing real starts and no login is asked for.
 """

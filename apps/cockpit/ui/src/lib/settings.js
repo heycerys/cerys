@@ -29,7 +29,7 @@ export const THINK_LABELS = { off: "Off", low: "Low", medium: "Medium", high: "H
 // App.svelte's onKey is what really answers these; keep the two together.
 export const SHORTCUTS = [
   ["Everywhere", [
-    ["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["Ctrl+L", "Lock the app"], ["F11", "Fullscreen"],
+    ["Ctrl+K", "Command palette"], ["Ctrl+,", "Settings"], ["Ctrl+L", "Lock Cerys Desktop"], ["F11", "Fullscreen"],
     ["F1", "Ask Cerys for help"], ["Right-click", "What you can do with the thing under the pointer"],
   ]],
   ["Repl", [

@@ -187,7 +187,7 @@ class Pipeline:
         approver: Any = None,
     ) -> None:
         """``approver`` (privacy.Approver) shows the owner each search before it goes out; without one, and with search.ask_first on, there are
-        no searches. ``on_event`` gets the run's live events as small dicts (start, stage, progress, log, done) for the app's
+        no searches. ``on_event`` gets the run's live events as small dicts (start, stage, progress, log, done) for Cerys Desktop's
         Think Tank tab (`run.py --events`). ``stop``, once set, ends the run at the next step like a budget stop:
         status partial, and a report from what exists."""
         ensure_dirs()

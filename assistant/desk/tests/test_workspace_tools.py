@@ -99,7 +99,7 @@ class ModuleRespawnTest(unittest.TestCase):
 
 class ModuleRunTest(unittest.TestCase):
     def setUp(self):
-        # What an add-on of the app's declares (its surface.py), whichever this computer has.
+        # What an add-on of Cerys Desktop's declares (its surface.py), whichever this computer has.
         for patch in (mock.patch.object(workspace, "headless_argv", lambda surface, task, root=None: ["/usr/bin/garden", "plan", task, "--no-network"]),):
             patch.start()
             self.addCleanup(patch.stop)

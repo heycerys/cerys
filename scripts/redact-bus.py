@@ -179,7 +179,7 @@ def _run(socket_path: str, envelope: dict) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="The app's redaction bus adapter")
+    parser = argparse.ArgumentParser(description="Cerys Desktop's redaction bus adapter")
     parser.add_argument("--socket", default=mc.discover_socket())
     parser.add_argument("--after", type=int, default=0,
                         help="bus sequence to start polling after")

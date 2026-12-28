@@ -18,7 +18,7 @@ from pathlib import Path
 TMP = Path(tempfile.mkdtemp(prefix="assistant-privacy-"))
 os.environ["ASSISTANT_DATA_DIR"] = str(TMP / "data")
 os.environ["ASSISTANT_WORKSPACE"] = str(TMP / "workspace")
-os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never the app's real state: its key, Planner or mailbox
+os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never Cerys Desktop's real state: its key, Planner or mailbox
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")  # never the owner's slots, API models or their keys
 os.environ["CERYS_APP_PEER_DIR"] = str(TMP / "peers")
 os.umask(0o022)  # a normal shell umask: permissions must come from the code, not the unit's UMask=0077

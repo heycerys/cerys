@@ -1,4 +1,4 @@
-"""``cerys-app state`` — key lifecycle.
+"""``cerys-desktop state`` — key lifecycle.
 
 Password prompts only; the password is never accepted as an argv flag, written
 to disk or put in the environment. ``init`` creates the wrapped key once;
@@ -30,13 +30,13 @@ def _prompt(password: str = "State password: ") -> str:
 def _require_unlocked(root: Path | None) -> bytes:
     key = state_crypto.load_runtime_key(root)
     if key is None:
-        raise state_crypto.StateCryptoError("state is locked; run `cerys-app state unlock`")
+        raise state_crypto.StateCryptoError("state is locked; run `cerys-desktop state unlock`")
     return key
 
 
 def _cmd_init(args: argparse.Namespace) -> int:
     root = Path(args.root).expanduser() if args.root else None
-    print("Use your Cerys login password and logging in to the cockpit unlocks both.")
+    print("Use your Cerys Desktop login password and logging in to the cockpit unlocks both.")
     password = _prompt("New state password: ")
     confirm = _prompt("Confirm state password: ")
     if password != confirm:
@@ -44,7 +44,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     path = state_crypto.init_state_key(password, root=root)
     print(f"state key created: {path}")
     print("Back it up. There is no recovery without this file and its password.")
-    print("The runtime key is not created until `cerys-app state unlock`.")
+    print("The runtime key is not created until `cerys-desktop state unlock`.")
     return 0
 
 
@@ -53,7 +53,7 @@ def _cmd_unlock(args: argparse.Namespace) -> int:
     password = _prompt()
     state_crypto.unlock_state_key(password, root=root)
     print(f"state unlocked: {state_crypto.runtime_key_path(root)}")
-    print("The raw key lives only for this session; `cerys-app lock` removes it.")
+    print("The raw key lives only for this session; `cerys-desktop lock` removes it.")
     return 0
 
 
@@ -75,9 +75,9 @@ def _cmd_status(args: argparse.Namespace) -> int:
     print(f"runtime:  {data['runtime_key']} "
           f"({'unlocked' if data['unlocked'] else 'locked'})")
     if not data["keyfile_present"]:
-        print("next:     cerys-app state init")
+        print("next:     cerys-desktop state init")
     elif not data["unlocked"]:
-        print("next:     cerys-app state unlock")
+        print("next:     cerys-desktop state unlock")
     return 0
 
 
@@ -252,7 +252,7 @@ def _cmd_migrate_artifacts(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="cerys-app state")
+    parser = argparse.ArgumentParser(prog="cerys-desktop state")
     parser.add_argument("--root", help="state root override (tests/embedded)")
     sub = parser.add_subparsers(dest="command")
 

@@ -1,4 +1,4 @@
-// The tabs that aren't in every copy of the app (shared/addons.py). Vite looks in addons/ when it builds: without that folder this
+// The tabs that aren't in every copy of Cerys Desktop (shared/addons.py). Vite looks in addons/ when it builds: without that folder this
 // list is empty, and nothing else in the window knows the difference.
 //
 // addons/<name>/ui/index.js gives { tab, label, order, create(app) }. create() is called once, with the window open, and returns:

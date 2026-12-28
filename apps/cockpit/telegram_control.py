@@ -8,7 +8,7 @@
   telegram_remove {confirm}             forget the bot and the pairing
   telegram_test                         send a line there
 
-The brain (assistant/server/telegram.py) keeps the token and does the talking, so it also works while the app is closed or locked, and this
+The brain (assistant/server/telegram.py) keeps the token and does the talking, so it also works while Cerys Desktop is closed or locked, and this
 page, the phone and /telegram in both Repls show the same. Only passed on here: nothing is stored or logged, and an error never repeats
 what was typed.
 """

@@ -27,5 +27,5 @@ body:
     id: where
     attributes:
       label: Your computer
-      description: The output of `cerys-app doctor`, your distribution, and the model you use
+      description: The output of `cerys-desktop doctor`, your distribution, and the model you use
       render: text

@@ -53,11 +53,11 @@ class AttachmentError(ValueError):
 
 
 def state_root() -> Path:
-    """The Cerys state directory, matching the launcher and entry gate."""
+    """The Cerys Desktop state directory, matching the launcher and entry gate."""
     base = os.environ.get("XDG_STATE_HOME")
     if base:
-        return Path(base).expanduser() / "cerys-app"
-    return Path.home() / ".local" / "state" / "cerys-app"
+        return Path(base).expanduser() / "cerys-desktop"
+    return Path.home() / ".local" / "state" / "cerys-desktop"
 
 
 def attachment_root() -> Path:

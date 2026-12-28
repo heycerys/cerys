@@ -1,6 +1,6 @@
 """Concise local documentation for the desk.
 
-Static, offline summaries of the shared desk core (Cerys CLI line REPL + Cerys Repl tab). No
+Static, offline summaries of the shared desk core (Cerys CLI line REPL + Cerys Desktop Repl tab). No
 network, no files read at import; imported lazily only when get_internal_docs is called.
 """
 
@@ -11,7 +11,7 @@ MAX_CHARS = 6000
 SECTIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "overview": (("overview", "desk", "cerys", "repl", "what"), """\
 Cerys desk: the shared core for the Cerys CLI line REPL (`cerys`, `desk/cerys.py`) and
-the app's Repl tab/Cockpit (`AppSession` -> `CerysSession`). One brain, one session, local-first:
+Cerys Desktop's Repl tab/Cockpit (`AppSession` -> `CerysSession`). One brain, one session, local-first:
 her model runs on the owner's Strata engine (cerys provider; Ollama with CERYS_MODEL), no
 telemetry, no cloud calls unless the owner explicitly runs a web tool/configured MCP server.
 Files: tools.py (registry + tools), cerys.py (agent loop, slash commands, modes, headless),
@@ -33,8 +33,8 @@ scratchpad, enter_plan_mode/exit_plan_mode); durable goals (goal_create/update/l
 goal_remind links a goal to a local reminder); worktrees/session (worktree_*, session_move);
 reminders (set_reminder, list_reminders, cancel_reminder); local delivery (notify, send_file;
 attached Cockpit/Repl rails also get an additive `notice` event); memory/skills (remember dedupes,
-recall_memory lexical or semantic=true, forget_memory removes one entry, by whole words); the app module/peer
-tools; the owner's calendar and notes in the app's Planner (planner_agenda, planner_notes and planner_add
+recall_memory lexical or semantic=true, forget_memory removes one entry, by whole words); Cerys Desktop module/peer
+tools; the owner's calendar and notes in Cerys Desktop's Planner (planner_agenda, planner_notes and planner_add
 run freely; planner_change and planner_delete always ask the owner, in every mode; all refuse in
 headless runs and with a model that isn't on this computer); tasks that run by themselves (schedule_task always asks the
 owner, list_scheduled_tasks is free; the owner manages them with /tasks or in the Planner's Tasks); Telegram (the owner sets it up in Settings and sees it with /telegram;
@@ -131,7 +131,7 @@ channel?) sends desktop notify-send + local peer mailbox by default (auto), or d
 (brain creates an immediate local brain reminder; owner-initiated only). send_file(path,
 destination? cockpit|brain, name?, note?) copies to the owner-only outbox + peer notice (cockpit)
 or hands UTF-8 text to the local brain Files library under sent/ (brain). make_attachment(name,
-content) makes a text file for the owner to take along: a card with Save in the app, a line with its
+content) makes a text file for the owner to take along: a card with Save in Cerys Desktop, a line with its
 path in the terminal, /files in both. Monitor/watch is folded
 into shell_start + shell_poll (event-driven wait for output)."""),
 
@@ -164,7 +164,7 @@ max_rounds, default concurrency 1 (one local model), resumable follow-ups, event
 disabled unless owner enables subagent_write_roles and every tool call still passes Safety.
 Deep research can fan out bounded workers with research_parallel (default 1). ask_user
 asks structured questions (header/prompt/options/multi_select/free_form/timeout/secret) through
-the CLI or the app's prompt card; noninteractive mode refuses instead of hanging."""),
+the CLI or Cerys Desktop's prompt card; noninteractive mode refuses instead of hanging."""),
 
     "privacy": (("privacy", "owner-only", "cache", "storage", "telemetry", "local"), """\
 Privacy: local-first, no telemetry/phone-home/proxies (web fetch uses trust_env=False with SSRF/

@@ -12,7 +12,7 @@ your buffers live and propose edits to them.
 
 ## Setting up
 
-1. Install Cerys so that `cerys-app` is on your `PATH` (or point
+1. Install Cerys so that `cerys-desktop` is on your `PATH` (or point
    `[agent] command` at her launcher). She brings her own model setup.
 2. Start the editor and press `<C-a>`. Her panel opens on the right and her REPL
    starts in it. `<C-a>` again moves you back to the editor.
@@ -132,7 +132,7 @@ Prefer to decide later? Review mode can also be driven by ex commands:
 
 | Symptom | Likely cause |
 |---------|--------------|
-| `<C-a>` shows "Can't start 'cerys'" | `cerys-app` isn't on `PATH`; set `[agent] command` |
+| `<C-a>` shows "Can't start 'cerys'" | `cerys-desktop` isn't on `PATH`; set `[agent] command` |
 | The panel works but she can't see buffers | Her editor bridge isn't on, or her model isn't reported as local |
 | `<F9>` says she isn't connected | She is running without the bridge (`CERYS_EDIT_AGENT_FD` not used) |
 | A change shows as stale | You edited those lines after she proposed |
