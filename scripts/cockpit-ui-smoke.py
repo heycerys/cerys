@@ -168,11 +168,27 @@ class Driver:
         if not result:
             raise AssertionError(f"missing tab: {label}")
 
+    def tap(self, css: str, words: str) -> None:
+        """Clicks the button that says this, once it can be clicked: a click on a grey one is lost."""
+        find = f"[...document.querySelectorAll({json.dumps(css)})].find(x=>x.textContent.includes({json.dumps(words)}))"
+        self.wait(f"{find}?.disabled === false", 15)
+        self.js(f"{find}.click(); return true")
+
     def close(self) -> None:
         try:
             self.call("DELETE", "")
         except Exception:
             pass
+
+
+def on_disk(path: Path, there) -> dict:
+    """What this file says, once `there` is true of it: a save waits for the disk, and a busy one takes its time."""
+    deadline = time.time() + 15
+    while True:
+        found = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        if there(found) or time.time() > deadline:
+            return found
+        time.sleep(0.1)
 
 
 def check(condition: bool, message: str) -> None:
@@ -233,12 +249,14 @@ def main() -> int:
         return 0
 
     work = Path(tempfile.mkdtemp(prefix="cerys-ui-smoke-"))
-    gateway = driver_proc = None
+    gateway = driver_proc = run = None
     gateway_log = driver_log = None
     driver = None
     try:
         (work / "state").mkdir()
-        (work / "run").mkdir(mode=0o700)
+        # In memory, as on a real computer (/run/user): the login is marked as in use with every request, and each time that waits for the disk.
+        memory = Path("/dev/shm")
+        run = Path(tempfile.mkdtemp(prefix="cerys-ui-run-", dir=memory if os.access(memory, os.W_OK) else work))
         editor = work / "editor"
         (editor / "src").mkdir(parents=True)
         (editor / "README.md").write_text("# smoke\n", encoding="utf-8")
@@ -260,7 +278,7 @@ def main() -> int:
         for _row, module in extra:
             module.prepare(work)
         os.environ["XDG_STATE_HOME"] = str(work / "state")
-        os.environ["XDG_RUNTIME_DIR"] = str(work / "run")
+        os.environ["XDG_RUNTIME_DIR"] = str(run)
         os.environ["CERYS_APP_EDITOR_ROOT"] = str(editor)
 
         from shared.auth.entry_gate import EntryGate
@@ -386,10 +404,14 @@ def main() -> int:
         driver.type(".note textarea", " last words")
         driver.click_tab("Model")               # leave before the autosave timer fires
         driver.wait("!!document.querySelector('.model-view')")
-        time.sleep(0.4)
+        deadline, saved = time.time() + 10, []  # a save waits for the disk, and a busy one takes its time
+        while time.time() < deadline and not any(text.endswith("last words") for text in saved):
+            time.sleep(0.1)
+            saved = [p.read_text(encoding="utf-8") for p in (planner_root / "notes").glob("*.md")]
+        time.sleep(0.4)                         # a second copy would come right after it
         saved = [p.read_text(encoding="utf-8") for p in (planner_root / "notes").glob("*.md")]
         check(len(saved) == 1 and saved[0].endswith("last words"),
-              "leaving the tab saves the last keystrokes, once")
+              f"leaving the tab saves the last keystrokes, once ({[text[-60:] for text in saved]})")
         modes = {oct(p.stat().st_mode & 0o777) for p in planner_root.rglob("*") if p.is_file()}
         check(modes == {"0o600"}, f"Planner files are owner-only: {modes}")
 
@@ -501,6 +523,10 @@ def main() -> int:
         driver.wait("!document.querySelector('.ctx-menu')", 3)
 
         # the sketchboard: write, draw, saved owner-only, Send, her answer on the board
+        # The saved one is slow to arrive here: what is written before it does has to stay, and so has what was there.
+        driver.js("window.realFetch = window.fetch; window.saved = window.fetch('/api/command', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({type: 'brain_board_save', text: 'from before'})}).then(() => { window.boardSaved = true; });"
+                  " window.fetch = async (u, o) => { const r = await window.realFetch(u, o); if (String(o?.body || '').includes('\"brain_board\"')) await new Promise((done) => setTimeout(done, 2500)); return r; }; return true")
+        driver.wait("window.boardSaved === true", 10)
         driver.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'b', bubbles: true})); true")
         driver.wait("!!document.querySelector('.board:not(.hidden) .board-canvas')", 5)
         check(True, "B opens the sketchboard")
@@ -516,20 +542,18 @@ def main() -> int:
             "ev('pointerdown',.2,.8); ev('pointermove',.5,.2); ev('pointermove',.8,.8); ev('pointermove',.2,.8);"
             "ev('pointerup',.2,.8); return true;")
         board_file = work / "state" / "cerys-desktop" / "brain-board.json"
-        deadline = time.time() + 5
-        while time.time() < deadline and not (board_file.exists() and "triangle" in board_file.read_text()):
-            time.sleep(0.2)
+        saved = on_disk(board_file, lambda b: "triangle" in b.get("text", "") and b.get("strokes"))
         check(board_file.exists() and (board_file.stat().st_mode & 0o777) == 0o600
               and (board_file.parent.stat().st_mode & 0o777) == 0o700,
               "the board is saved owner-only (0600 in 0700)")
-        saved = json.loads(board_file.read_text())
-        check(saved["text"] == "smoke: a triangle" and len(saved["strokes"]) == 1
-              and len(saved["strokes"][0]["p"]) >= 4, "the board keeps the text and the drawing")
+        check(saved["text"] == "from before\nsmoke: a triangle" and len(saved["strokes"]) == 1
+              and len(saved["strokes"][0]["p"]) >= 4, f"the board keeps the text and the drawing, also what came before it was read ({saved.get('text')!r}, {len(saved.get('strokes') or [])} strokes)")
+        driver.js("window.fetch = window.realFetch; return true")
         # Her answer may be here before the app has finished sending: it must not be written over by the board from before it.
         driver.js("window.realFetch = window.fetch; window.fetch = async (u, o) => { const r = await window.realFetch(u, o);"
                   " if (String(o?.body || '').includes('brain_board_send')) await new Promise((done) => setTimeout(done, 2500)); return r; }; return true")
         driver.click(".board-send")
-        driver.wait("(document.querySelector('.board-reply')?.innerText || '').includes('Nice sketch')", 10)
+        driver.wait("(document.querySelector('.board-reply')?.innerText || '').includes('Nice sketch')", 20)
         time.sleep(2.7)
         check(driver.js("window.fetch = window.realFetch; return document.querySelector('.board-reply')?.innerText || ''").find("Nice sketch") >= 0,
               "a quick answer stays on the board")
@@ -661,13 +685,11 @@ def main() -> int:
         driver.wait("!!document.querySelector('.cv-line')", 10)
         check(driver.js("return document.querySelectorAll('.cv-chamber .cv-seat .seat-shape canvas').length") == 3,
               "the chamber seats three councillors with their shapes")
-        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
-                  ".find(x=>x.textContent.trim()==='Stop'); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-chamber .cv-controls .btn", "Stop")
         driver.wait("!!document.querySelector('.cv-chamber.ended')", 10)
         check("No verdict" in driver.js("return document.querySelector('.cv-chamber').innerText"),
               "Stop ends the council without a verdict")
-        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
-                  ".find(x=>x.textContent.trim()==='New council'); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-chamber .cv-controls .btn", "New council")
         driver.wait("!!document.querySelector('.cv-convene')", 5)
         check(driver.js("return document.querySelectorAll('.cv-convene ~ .scan-card .cv-seat').length") == 3,
               "the Council page shows its seats before convening")
@@ -675,12 +697,10 @@ def main() -> int:
                   "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
                   "set.call(t,'Build a tool library for the street');"
                   "t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
-        driver.js("const b=[...document.querySelectorAll('.cv-convene .scan-actions .btn')]"
-                  ".find(x=>x.textContent.trim()==='Convene'); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-convene .scan-actions .btn", "Convene")
         driver.wait("!!document.querySelector('.cv-chamber')", 10)
         driver.wait("!!document.querySelector('.cv-line')", 10)
-        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
-                  ".find(x=>x.textContent.includes('Gavel')); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-chamber .cv-controls .btn", "Gavel")
         driver.wait("!!document.querySelector('.cv-floor')", 5)
         check("paused" in driver.js("return document.querySelector('.cv-chamber').innerText"),
               "the gavel pauses the chamber and hands over the floor")
@@ -696,11 +716,9 @@ def main() -> int:
         # The line can be here before the answer to the command is, and until then the buttons are off: a click would be lost.
         driver.wait("[...document.querySelectorAll('.cv-floor .cv-controls .btn')]"
                     ".find(x=>x.textContent.includes('Resume'))?.disabled === false", 5)
-        driver.js("const b=[...document.querySelectorAll('.cv-floor .cv-controls .btn')]"
-                  ".find(x=>x.textContent.includes('Resume')); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-floor .cv-controls .btn", "Resume")
         driver.wait("!document.querySelector('.cv-floor')", 5)
-        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
-                  ".find(x=>x.textContent.includes('Adjourn')); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-chamber .cv-controls .btn", "Adjourn")
         driver.wait("!!document.querySelector('.cv-verdict')", 15)
         check("Adopt with changes" in driver.js("return document.querySelector('.cv-verdict').innerText"),
               "adjourn goes straight to the Scribe's verdict")
@@ -715,8 +733,7 @@ def main() -> int:
         check(driver.js("return document.querySelectorAll('.cv-detail .cv-line').length") > 0
               and "Download Markdown" in driver.js("return document.querySelector('.cv-detail').innerText"),
               "a past council opens its full transcript")
-        driver.js("const b=[...document.querySelectorAll('.cv-detail .section-head .btn')]"
-                  ".find(x=>x.textContent.includes('Council')); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-detail .section-head .btn", "Council")
         driver.wait("!document.querySelector('.cv-detail')", 5)
         driver.js("document.querySelector('.cv-settings summary').click(); true")
         driver.wait("document.querySelectorAll('.cv-seat-setting').length === 4", 5)
@@ -728,12 +745,10 @@ def main() -> int:
                   "const inp=[...row.querySelectorAll('input')].find(x=>x.type!=='number');"
                   "const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
                   "set.call(inp,'critic-model'); inp.dispatchEvent(new Event('input',{bubbles:true})); return true;")
-        driver.js("const b=[...document.querySelectorAll('.cv-settings-actions .btn')]"
-                  ".find(x=>x.textContent.includes('Save council settings')); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-settings-actions .btn", "Save council settings")
         driver.wait("(document.querySelector('.cv-settings')?.innerText || '').includes('Saved. New councils use these settings.')", 10)
         check(True, "council settings save a model per seat")
-        driver.js("const b=[...document.querySelectorAll('.cv-chamber .cv-controls .btn')]"
-                  ".find(x=>x.textContent.trim()==='New council'); if(b){b.click(); return true;} return false;")
+        driver.tap(".cv-chamber .cv-controls .btn", "New council")
         driver.wait("!!document.querySelector('.cv-convene')", 5)
         check("api/critic-model" in driver.js("return document.querySelector('.cv-convene ~ .scan-card').innerText"),
               "the seat roster shows the seat's own route")
@@ -1073,6 +1088,9 @@ def main() -> int:
             time.sleep(0.2)
         check(driver.js("return document.documentElement.dataset.theme") == "widow",
               "theme cycle reaches Widow")
+        kept = on_disk(work / "state" / "cerys-desktop" / "settings.json", lambda s: s.get("theme") == "widow")
+        time.sleep(0.3)
+        check(kept.get("theme") == "widow" and driver.js("return document.documentElement.dataset.theme") == "widow", f"and stays there, on the disk too, after three quick clicks ({kept.get('theme')})")
         external = driver.js(
             "return performance.getEntriesByType('resource').map(e=>e.name)"
             ".filter(n=>!n.startsWith(location.origin) && !n.startsWith('data:'));")
@@ -1174,8 +1192,7 @@ def main() -> int:
         set_value("#set-start", "planner", "change")
         driver.js("[...document.querySelectorAll('.settings-view .seg button')].find(b=>b.innerText==='Graphite').click(); true")
         driver.wait("document.documentElement.dataset.theme === 'graphite'", 5)
-        time.sleep(0.3)
-        stored = json.loads(saved_settings.read_text(encoding="utf-8"))
+        stored = on_disk(saved_settings, lambda s: (s.get("theme"), s.get("start_tab")) == ("graphite", "planner"))
         check((stored["theme"], stored["start_tab"]) == ("graphite", "planner"), "theme and start tab are saved")
         check(oct(saved_settings.stat().st_mode & 0o777) == "0o600", "the settings file is owner-only")
         shot("general")
@@ -1183,7 +1200,7 @@ def main() -> int:
                               ("Privacy and security", "Network log"), ("Keys", "Think Tank settings"),
                               ("Shortcuts", "Command palette"), ("About", "Network log")):
             settings_section(label)
-            time.sleep(0.4)
+            driver.wait(f"(document.querySelector('.settings-view')?.innerText || '').includes({json.dumps(needle)})", 8)
             check(needle in settings_text(), f"Settings · {label}")
             shot(label.lower().replace(" ", "-"))
         # Her Telegram, on the demo's made-up one: nobody is asked anything.
@@ -1268,9 +1285,9 @@ def main() -> int:
         driver.wait(f"(document.querySelector('{slot(1)}')?.innerText || '').includes('demo-spare')", 5)
         check(driver.js(f"return document.querySelector('{slot(2)}').classList.contains('active')"), "she still runs Model 2")
         shot("models")
-        driver.js("window.confirm = (text) => { window.asked = text; return false; }; true")
+        driver.js("window.asked = ''; window.confirm = (text) => { window.asked = text; return false; }; true")
         set_value(f"{slot(2)} select", "demo-small", "change")
-        time.sleep(0.4)
+        driver.wait("!!window.asked", 8)
         check("Switch Cerys to Demo Small?" in driver.js("return window.asked"), "changing the active slot asks first")
         check(driver.js(f"return document.querySelector('{slot(2)} select').value") == "demo-large", "saying no changes nothing")
         driver.js("window.confirm = () => true; true")
@@ -1324,7 +1341,7 @@ def main() -> int:
         driver.wait(f"(document.querySelector('{slot(3)}')?.innerText || '').includes('it runs at api.example.com')", 5)
         driver.js("window.asked = []; window.confirm = (text) => { window.asked.push(text); return false; }; true")
         press("Make active", slot(3))
-        time.sleep(0.4)
+        driver.wait("window.asked.length > 0", 8)
         check("not on this computer" in driver.js("return window.asked[0]") and
               driver.js(f"return document.querySelector('{slot(2)}').classList.contains('active')"), "making it active asks, and no means no")
         driver.js("window.confirm = () => true; true")
@@ -1425,8 +1442,7 @@ def main() -> int:
 
         settings_section("Privacy and security")
         set_value("#set-autolock", "5", "change")
-        time.sleep(0.4)
-        check(json.loads(saved_settings.read_text(encoding="utf-8"))["autolock_min"] == 5, "auto-lock is saved")
+        check(on_disk(saved_settings, lambda s: s.get("autolock_min") == 5).get("autolock_min") == 5, "auto-lock is saved")
         for field, value in (("old", "not the password"), ("new", PASSWORD + "-2"), ("again", PASSWORD + "-2")):
             set_value(f"#set-{field}", value)
         driver.js("document.querySelector('.settings-view form button[type=submit]').click(); true")
@@ -1505,6 +1521,8 @@ def main() -> int:
                 except Exception:
                     pass
         shutil.rmtree(work, ignore_errors=True)
+        if run is not None:
+            shutil.rmtree(run, ignore_errors=True)
 
 
 if __name__ == "__main__":

@@ -61,14 +61,23 @@
     } catch { /* not kept: fine */ }
   }
 
-  async function load() {
+  let opening = null;         // the saved board, while it is being read
+
+  function load() {
+    return (opening ??= read().finally(() => { opening = null; }));
+  }
+
+  async function read() {
+    if (loaded) return;
     try {
       const r = await onCommand({ type: "brain_board" });
-      text = r?.board?.text || "";
-      strokes = r?.board?.strokes || [];
+      // What was written or drawn in the meantime stays, below what was there.
+      text = [r?.board?.text, text].filter(Boolean).join("\n");
+      strokes = [...(r?.board?.strokes || []), ...strokes];
       thread = r?.board?.thread || [];
       sending = !!r?.sending;
       loaded = true;
+      if (dirty) scheduleSave();
       onStrokes(strokes);
       await tick();
       redraw();
@@ -86,6 +95,8 @@
 
   async function save() {
     if (!dirty) return;
+    if (!loaded) await load();
+    if (!loaded) return;      // it couldn't be read: this must not be written over it
     dirty = false;
     try {
       await onCommand({ type: "brain_board_save", text, strokes });
@@ -204,6 +215,7 @@
     if (!canSend) return;
     clearTimeout(saveTimer);
     await save();
+    if (!loaded) return;
     error = "";
     sending = true;
     status = "she's reading…";

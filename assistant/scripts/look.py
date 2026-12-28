@@ -16,6 +16,7 @@ Nothing is written but the profile. The caller gets the picture's bytes and deci
 from __future__ import annotations
 
 import base64
+import contextlib
 import fcntl
 import html as html_mod
 import json
@@ -564,9 +565,12 @@ def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int 
             time.sleep(min(float(wait), max(0.0, end - time.monotonic())))
         patience = min(end, time.monotonic() + 5)                     # on a busy computer tmux learns of the end, and then of the exit code, a while later
         while True:
-            dead, code, killed, whole, pid = (tmux("display-message", "-p", "-t", "0", "#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}|#{alternate_on}|#{pane_pid}").strip() + "||||").split("|")[:5]
+            dead, code, killed, whole, pid, server = (tmux("display-message", "-p", "-t", "0", "#{pane_dead}|#{pane_dead_status}|#{pane_dead_signal}|#{alternate_on}|#{pane_pid}|#{pid}").strip() + "|||||").split("|")[:6]
             if code or killed or time.monotonic() > patience or (dead != "1" and not _is_over(pid)):
                 break
+            if server.isdigit() and int(server) > 1:                 # tmux 3.4 (Ubuntu 24.04) misses the end of a program now and then, and never asks how it ended until it is told once more
+                with contextlib.suppress(OSError):
+                    os.kill(int(server), signal.SIGCHLD)
             time.sleep(0.05)
         reach = [] if whole == "1" else ["-S", "-90"]               # an ordinary program: also what has scrolled by
         screen = tmux("capture-pane", "-e", "-N", "-p", *reach, "-t", "0").rstrip("\n")

@@ -3,6 +3,7 @@
   // optional Pragmatist argue an idea or any motion; the Scribe chairs and delivers the verdict. The owner holds
   // the gavel (button or G) to pause, speak to a seat or set a constraint, resume, adjourn or stop.
   // All state comes through thinktank_council_* commands and the thinktank_council event stream (thinktank_control.py).
+  import { beginLive, idleLive, isAboutAnother, mergeLive, normalizeLive } from "../../lib/council.js";
   import { onDestroy, onMount, tick } from "svelte";
   import { relativeTime } from "../../lib/format.js";
   import { ctx, copyText, askCerys, deleteItem, deleteThing, toast } from "../../lib/contextmenu.js";
@@ -26,48 +27,6 @@
     partial: "warn", failed: "crit", busy: "warn" };
   const STATUS_LABELS = { running: "in session", completed: "completed", adjourned: "adjourned",
     stopped: "stopped", partial: "partial", failed: "failed", busy: "busy" };
-
-  function idleLive() {
-    return { running: false, council_id: null, motion: "", idea_id: null, status: "", seats: [], rounds: 0,
-      phase: "", round: 0, phase_label: "", paused: false, ending: "", lines: [], current: null, usage: {},
-      verdict: null, notes: [], error: "", warning: "", started_at: null, log: [] };
-  }
-
-  function normalizeLive(raw) {
-    const base = idleLive();
-    if (!raw || typeof raw !== "object") return base;
-    return {
-      ...base, ...raw,
-      lines: Array.isArray(raw.lines) ? raw.lines : [],
-      seats: Array.isArray(raw.seats) ? raw.seats : [],
-      notes: Array.isArray(raw.notes) ? raw.notes : [],
-      log: Array.isArray(raw.log) ? raw.log : [],
-      usage: raw.usage && typeof raw.usage === "object" ? raw.usage : {},
-    };
-  }
-
-  function mergeLive(prev, next) {
-    const incoming = normalizeLive(next);
-    if (!prev || !prev.council_id || !incoming.council_id || prev.council_id !== incoming.council_id) {
-      return incoming;
-    }
-    const bySeq = new Map();
-    for (const line of prev.lines || []) bySeq.set(line.seq, line);
-    for (const line of incoming.lines || []) bySeq.set(line.seq, line);
-    const lines = [...bySeq.values()].sort((a, b) => (a.seq || 0) - (b.seq || 0));
-    let current = incoming.current || null;
-    if (prev.current && (!current || prev.current.seq === current.seq)) {
-      if (!current || (prev.current.text || "").length > (current.text || "").length) current = prev.current;
-    }
-    const out = { ...incoming, lines, current };
-    const prevDone = !prev.running && prev.status && prev.status !== "running";
-    const nextLive = incoming.running || incoming.status === "running";
-    if (prevDone && nextLive) {
-      out.running = false;
-      out.status = prev.status;
-    }
-    return out;
-  }
 
   function copyCouncilSettings(defaults) {
     const d = defaults || {};
@@ -113,6 +72,7 @@
   let floorTarget = $state("all");
   let floorText = $state("");
   let sending = $state(false);
+  let putAway = null;                    // the ended council that "New council" cleared from the page
 
   // council settings
   let settingsOpen = $state(false);
@@ -227,7 +187,7 @@
     try {
       const data = await onCouncil("thinktank_council");
       page = data || null;
-      live = mergeLive(live, data?.live);
+      live = mergeLive(live, data?.live, putAway);
       if (page?.meta) {
         if (!settingsForm || !settingsDirty) settingsForm = copyCouncilSettings(page.meta.defaults);
         if (!formSynced) {
@@ -360,6 +320,7 @@
     }
     if (kind === "launch") return;
     if (kind === "exit") {
+      if (isAboutAnother(live, ev)) return;             // the one before, while the next has begun already
       live.running = false;
       live.paused = false;
       live.current = null;
@@ -371,16 +332,7 @@
     if (!live) live = idleLive();
     switch (kind) {
       case "created":
-        live.council_id = ev.council_id || live.council_id;
-        live.motion = ev.motion || live.motion;
-        live.idea_id = ev.idea_id ?? live.idea_id;
-        live.seats = ev.seats || [];
-        live.rounds = ev.rounds || live.rounds;
-        live.warning = ev.warning || "";
-        live.usage = ev.usage || live.usage;
-        live.started_at = ev.started_at || live.started_at;
-        live.running = true;
-        live.status = "running";
+        live = beginLive(live, ev);
         break;
       case "phase":
         live.phase = ev.phase || "";
@@ -799,7 +751,7 @@
           {/if}
         {:else}
           <div class="cv-controls">
-            <button class="btn sm" onclick={() => { live = idleLive(); detail = null; stick = true; }}>New council</button>
+            <button class="btn sm" onclick={() => { putAway = live.council_id; live = idleLive(); detail = null; stick = true; }}>New council</button>
             {#if live.council_id}
               <button class="btn sm" onclick={() => openCouncil(live.council_id)}>Open saved council</button>
             {/if}

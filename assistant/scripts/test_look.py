@@ -117,6 +117,14 @@ check("ended" in got["colours"] and got["colours"]["code"] == "3" and got["colou
       {k: v for k, v in got["colours"].items() if k != "png"})
 check("exit code 3" in look.words(got["colours"], "x") and "SIGSEGV" in look.words(got["crash"], "x") and "exit code" not in look.words(got["crash"], "x"), "a crash isn't told as a success", look.words(got["crash"], "x"))
 check("isn't known" in look.words({**got["colours"], "code": ""}, "x"), "and an exit code nobody knows isn't told as 0")
+shoot, look._shoot = look._shoot, lambda *a, **k: {"png": b"", "width": 1, "height": 1}          # without pictures it is quick: tmux 3.4 loses about one end in twenty
+try:
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        ends = [pool.submit(look.terminal, c) for c in ["printf red; kill -SEGV $$"] * 20 + ["exit 3"] * 20]
+        ends = [(r["signal"], r["code"]) for r in (f.result() for f in ends)]
+finally:
+    look._shoot = shoot
+check(all(s for s, _ in ends[:20]) and all(c == "3" for _, c in ends[20:]), "how a program ended is known every time", [e for n, e in enumerate(ends) if not (e[0] if n < 20 else e[1] == "3")])
 check("got hello" in got["keys"]["text"] and not got["keys"]["ended"], "keys are pressed, and a program that goes on is stopped", got["keys"]["text"][:80])
 html = look.ansi_html("\x1b[1;31mred\x1b[0m\x1b[38;5;196mx\x1b[48;2;1;2;3my\x1b[7mz\x1b[0m <i>\x1b]0;title\x07\x1b[2J")
 check("&lt;i&gt;" in html and "title" not in html and "\x1b" not in html and "#ff0000" in html and "#010203" in html, "colours become HTML, everything else stays text", html)
