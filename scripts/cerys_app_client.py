@@ -35,16 +35,16 @@ def default_socket() -> str:
         return override
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
-        return str(Path(runtime) / "cerys-app" / "cerysd.sock")
+        return str(Path(runtime) / "cerys-desktop" / "cerysd.sock")
     state = os.environ.get("XDG_STATE_HOME")
     base = Path(state) if state else Path.home() / ".local" / "state"
-    return str(base / "cerys-app" / "run" / "cerysd.sock")
+    return str(base / "cerys-desktop" / "run" / "cerysd.sock")
 
 
 def state_dir() -> Path:
     state = os.environ.get("XDG_STATE_HOME")
     base = Path(state) if state else Path.home() / ".local" / "state"
-    return base / "cerys-app"
+    return base / "cerys-desktop"
 
 
 def status_path(socket_path: str | None = None) -> str:
@@ -71,10 +71,10 @@ def read_status(socket_path: str | None = None) -> dict:
     """
     path = Path(status_path(socket_path))
     if not _owner_only(path):
-        raise FileNotFoundError(f"no owner-only Cerys status file at {path}")
+        raise FileNotFoundError(f"no owner-only Cerys Desktop status file at {path}")
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("socket"), str):
-        raise ValueError(f"malformed Cerys status file at {path}")
+        raise ValueError(f"malformed Cerys Desktop status file at {path}")
     return data
 
 
@@ -97,7 +97,7 @@ def identity_path() -> Path:
         return Path(override).expanduser()
     config = os.environ.get("XDG_CONFIG_HOME")
     base = Path(config) if config else Path.home() / ".config"
-    return base / "cerys-app" / "identity.key"
+    return base / "cerys-desktop" / "identity.key"
 
 
 def call(socket_path: str, method: str, params: dict | None = None,
@@ -226,7 +226,7 @@ def load_identity(path: Path | None = None) -> HumanIdentity:
     path = path or identity_path()
     if not path.is_file():
         raise FileNotFoundError(
-            f"no Cerys identity at {path}; run scripts/cerys-app-identity.py init")
+            f"no Cerys Desktop identity at {path}; run scripts/cerys-desktop-identity.py init")
     mode = path.stat().st_mode
     if stat.S_IMODE(mode) & 0o077:
         raise ValueError(f"{path} can be read by others; run: chmod 600 {path}")

@@ -1,10 +1,10 @@
 """The cockpit's own preferences: one small owner-only file.
 
-``$XDG_STATE_HOME/cerys-app/settings.json`` (0600) holds only what has no other home. The voice, the reminders, program
+``$XDG_STATE_HOME/cerys-desktop/settings.json`` (0600) holds only what has no other home. The voice, the reminders, program
 keys and the rest stay where they already live, and the Settings page calls the commands that own them.
 
 A missing or damaged file, or a damaged field, reads as its default. A wrong value is never saved. It holds no
-secret, so it is not sealed: the auto-lock time has to be readable while the app is locked.
+secret, so it is not sealed: the auto-lock time has to be readable while Cerys Desktop is locked.
 """
 
 from __future__ import annotations

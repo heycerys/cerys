@@ -1,4 +1,4 @@
-"""Cerys contract validator runtime (Python).
+"""Cerys Desktop contract validator runtime (Python).
 
 Validates JSON instances against the schemas in ``contracts/v0``. Deliberately
 dependency-free: the same subset is implemented in the Nim runtime, and the

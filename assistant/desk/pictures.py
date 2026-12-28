@@ -1,4 +1,4 @@
-"""The pictures she looked at, shown to the owner too: in the terminal itself where it can draw, as a card in the app's Repl.
+"""The pictures she looked at, shown to the owner too: in the terminal itself where it can draw, as a card in Cerys Desktop's Repl.
 
 Whatever a tool showed her (look_at, look_at_terminal, screenshot, view_image, pages of a PDF) is a cleaned JPEG in $CERYS_CACHE_DIR/images already
 (media.py: owner-only, at most 200 and 7 days, gone with "Forget everything"). Nothing more is stored for this: here is only which ones this session

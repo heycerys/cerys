@@ -123,7 +123,7 @@ def _normalize(text: str) -> str:
 
 
 # ---------- context for voice turns (Whisper initial_prompt + transcript fixer) ----------
-VOICE_TERMS = ("Cerys, Hyprland, Waybar, Firefox, Chromium, Kokoro, Parakeet, Strata, "
+VOICE_TERMS = ("Cerys, Cerys Desktop, Hyprland, Waybar, Firefox, Chromium, Kokoro, Parakeet, Strata, "
                "SearXNG, Tailscale, GitHub, OpenCode, Claude, ChatGPT")
 
 

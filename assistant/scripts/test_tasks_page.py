@@ -109,7 +109,7 @@ try:
             b.js(f"const e = document.querySelector('#tkForm').elements[{json.dumps(name)}]; e.value = {json.dumps(value)}; e.dispatchEvent(new Event('change', {{bubbles: true}})); return 1")
     click("#plTabTasks")
     check(b.wait("document.querySelector('#tkSummary').innerText.includes('Nothing runs by itself yet')"), "an empty list says what a task is", text("#tkSummary"))
-    check(b.js("return document.querySelector('#plLocked').hidden && !document.querySelector('#plAdd').hidden"), "the tab needs no unlock of the app's data")
+    check(b.js("return document.querySelector('#plLocked').hidden && !document.querySelector('#plAdd').hidden"), "the tab needs no unlock of Cerys Desktop's data")
     click("#plAdd")
     check(b.js("return document.querySelector('#tkSheet').open"), "plus opens a new task")
     click("#tkForm button[type=submit]")

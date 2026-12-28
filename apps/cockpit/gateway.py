@@ -1,4 +1,4 @@
-"""Cerys cockpit gateway.
+"""Cerys Desktop gateway.
 
 A loopback-only HTTP + Server-Sent-Events facade over ``CerysSession`` and the
 local entry gate. The packaged desktop app will speak the same command/event
@@ -23,7 +23,7 @@ Run it with the real session (from Cerys's venv):
 
     apps/cerys/venv/bin/python apps/cockpit/gateway.py --session cerys
 
-The first launch still requires a local login created by ``cerys-app auth enrol``.
+The first launch still requires a local login created by ``cerys-desktop auth enrol``.
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ COOKIE = "cerys_session"
 
 
 def launch_workdir() -> Path | None:
-    """The folder `cerys-app` was launched from (set by the launcher), if valid."""
+    """The folder `cerys-desktop` was launched from (set by the launcher), if valid."""
     raw = (os.environ.get("CERYS_APP_WORKDIR") or "").strip()
     if not raw:
         return None
@@ -139,7 +139,7 @@ CSP = (
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 
-ADDONS = addon_classes()                     # what this copy of the app has besides its own tabs
+ADDONS = addon_classes()                     # what this copy of Cerys Desktop has besides its own tabs
 
 ALLOWED_COMMANDS = frozenset().union(*(kind.commands for kind in ADDONS.values())) | frozenset({
     "input", "cancel", "next_mode", "set_mode", "snapshot", "heartbeat",
@@ -445,21 +445,21 @@ class SessionHost:
         except (state_crypto.StateCryptoError, OSError):
             raise ValueError("the state key could not be read") from None
         if self.gate is not None and self.gate.check_session(touch=False) is None:
-            state_crypto.lock_state()          # the app was locked while this ran
+            state_crypto.lock_state()          # Cerys Desktop was locked while this ran
         return True
 
     def start_kernel(self) -> None:
         """After a login: have ``cerysd`` running, off this thread, for the editor's ``:handoff`` and the plugins. Nothing in
-        the cockpit waits for it, and Cerys doesn't go through it. ``cerys-app doctor`` says whether it runs."""
+        the cockpit waits for it, and Cerys doesn't go through it. ``cerys-desktop doctor`` says whether it runs."""
         if self.running is not None:           # only a real cockpit starts it, not a demo or a test
             threading.Thread(target=kernel_daemon.ensure, name="cockpit-kernel", daemon=True).start()
 
     def note_session(self, session: Any) -> None:
-        """Remember how long the session was good for, to tell an auto-lock from ``cerys-app lock`` later."""
+        """Remember how long the session was good for, to tell an auto-lock from ``cerys-desktop lock`` later."""
         self._session_until = min(session.expires_at, session.idle_expires_at)
 
     def lapse(self) -> None:
-        """The session is gone. Its time ran out: an auto-lock. It ended early: someone locked the app on purpose."""
+        """The session is gone. Its time ran out: an auto-lock. It ended early: someone locked Cerys Desktop on purpose."""
         self.lock(auto=time.time() >= self._session_until - 1)
 
     def lock(self, *, auto: bool = False) -> None:
@@ -700,7 +700,7 @@ class SessionHost:
             self._live_stop = stop
         if LIVE_POLL_INTERVAL > 0:
             threading.Thread(target=self._live_loop, args=(stop,),
-                             name="cerys-app-live-usage", daemon=True).start()
+                             name="cerys-desktop-live-usage", daemon=True).start()
 
     def _live_end(self) -> None:
         with self._usage_lock:
@@ -2308,7 +2308,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.server.gate.has_credential():
                 self._json(HTTPStatus.CONFLICT, {
-                    "error": "no local login; run: bin/cerys-app auth enrol",
+                    "error": "no local login; run: bin/cerys-desktop auth enrol",
                 })
                 return
         except AuthError as exc:
@@ -2497,7 +2497,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cockpit: {exc}", file=sys.stderr)
         has_credential = True
     if not has_credential:
-        print("cockpit: no local login yet; run: bin/cerys-app auth enrol",
+        print("cockpit: no local login yet; run: bin/cerys-desktop auth enrol",
               file=sys.stderr)
     if not args.no_open:
         try:

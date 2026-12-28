@@ -55,7 +55,7 @@
       </svg>
     </span>
     <div>
-      <div class="word">Cerys</div>
+      <div class="word">Cerys Desktop</div>
       <div class="sub">local cockpit</div>
     </div>
   </div>

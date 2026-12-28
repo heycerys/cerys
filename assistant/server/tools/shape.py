@@ -1,7 +1,7 @@
-"""Her shape in the app's Brain: the live picture of her brain can become another form.
+"""Her shape in Cerys Desktop's Brain: the live picture of her brain can become another form.
 
 She calls `shape` when the owner asks her to become or show something ("turn into a galaxy", "spell hi"), or now and
-then on her own when it really fits. It only tells whoever has the app's Brain open (the activity feed: a form name, and
+then on her own when it really fits. It only tells whoever has Cerys Desktop's Brain open (the activity feed: a form name, and
 for "word" the word itself, never stored or logged). Nothing runs, nothing is sent anywhere else.
 
 A plain ask in their own words ("turn into a galaxy", "spell hi", "go back to your brain") doesn't wait for her to call
@@ -35,14 +35,14 @@ def shape(form: str, word: str = "", asked=False) -> str:
     activity.publish(event)
     what = DESCRIPTIONS[form] + (f' ("{event["word"]}")' if form == "word" else "")
     if not activity.watching():
-        return (f"Set to {what}, but nobody has the app's Brain open right now, so nobody saw it. "
+        return (f"Set to {what}, but nobody has Cerys Desktop's Brain open right now, so nobody saw it. "
                 "Say so briefly if it matters.")
-    return f"Done: the app's Brain now shows you as {what}. It returns to your brain by itself after a while."
+    return f"Done: Cerys Desktop's Brain now shows you as {what}. It returns to your brain by itself after a while."
 
 
 register(Tool(
     name="shape",
-    description=("Change how you look in the owner's Cerys Brain tab (the live picture of your brain). Call it whenever "
+    description=("Change how you look in the owner's Cerys Desktop Brain tab (the live picture of your brain). Call it whenever "
                  "the owner asks you to become, show or turn into something (asked=true); saying you changed isn't "
                  "enough. You may also call it on your own, now and then, when the topic fits a form (asked=false). "
                  "'brain' brings you home. 'word' spells a short word (<= 16 characters). 'sketch' takes the shape of "

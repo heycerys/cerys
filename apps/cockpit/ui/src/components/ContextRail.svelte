@@ -135,7 +135,7 @@
         The editor lists, reads and saves text files under one confined root;
         writes are atomic and sensitive paths are refused. The integrated
         terminal is a local shell at the workspace root. The original editor
-        TUI is separate: run <code>cerys-app editor</code> or use the workspace.
+        TUI is separate: run <code>cerys-desktop editor</code> or use the workspace.
       </p>
     </div>
     <div class="card">

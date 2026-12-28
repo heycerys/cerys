@@ -1,4 +1,4 @@
-## Cerys contract validator runtime (Nim).
+## Cerys Desktop contract validator runtime (Nim).
 ##
 ## Mirrors `contracts/runtime/python/validator.py` over the same JSON Schema
 ## subset. Both runtimes are exercised by the contract fixtures; behaviour is

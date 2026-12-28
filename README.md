@@ -50,7 +50,7 @@ line, what left it.
   <img src="docs/images/phone.png" width="760" alt="Three phone screens: an answer with the steps she took, a command waiting for a tap, and hands-free voice chat">
 </p>
 
-## In the app
+## In Cerys Desktop
 
 | | |
 |---|---|
@@ -72,7 +72,7 @@ The short version. **[The full list, module by module](docs/FEATURES.md)**, says
 | [Hands](docs/FEATURES.md#hands) | Files, commands, windows, typing, mouse and screenshots, on this computer and a second one |
 | [Phone](docs/FEATURES.md#phone) | A web app for iPhone and Android, an Android app with widgets, notifications, Telegram |
 | [Terminal](docs/FEATURES.md#terminal) | A coding and research agent with plan, build, research and auto modes |
-| [The app](docs/FEATURES.md#the-app) | Home, Brain, Think Tank, Model, Planner, Agents, Editor, Repl and Settings in one window |
+| [Cerys Desktop](docs/FEATURES.md#cerys-desktop) | Home, Brain, Think Tank, Model, Planner, Agents, Editor, Repl and Settings in one window |
 | [Think Tank](docs/FEATURES.md#think-tank) | Hard questions, research and a council that argues, on your own model, with every search shown first |
 | [Editor](docs/FEATURES.md#terminal-editor) | A terminal editor with Vim's keys, where her changes wait for your yes |
 | [Coding jobs](docs/FEATURES.md#coding-jobs) | Work that goes on without you, in a copy of the project, by Cerys, Claude Code or OpenCode |
@@ -88,7 +88,7 @@ The app, with made-up data and no model. You need Python 3.13 or newer, Node and
 git clone <the address of this repository> ~/cerys
 cd ~/cerys
 npm --prefix apps/cockpit/ui ci && npm --prefix apps/cockpit/ui run build
-python3 bin/cerys-app auth set-password        # the app always has a login, the demo too
+python3 bin/cerys-desktop auth set-password        # the app always has a login, the demo too
 python3 apps/cockpit/gateway.py --demo         # opens in your browser, on this computer only
 ```
 

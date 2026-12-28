@@ -32,7 +32,7 @@ class SurfaceRegistryTest(unittest.TestCase):
 
     def test_cerys_headless_binds_the_root(self):
         cerys = Surface(id="cerys", label="Cerys", detail="",
-                        cmd=("/usr/bin/cerys-app",), cwd=Path("/tmp"),
+                        cmd=("/usr/bin/cerys-desktop",), cwd=Path("/tmp"),
                         ready=True, hint="", headless="cerys-task")
         argv = headless_argv(cerys, "summarise the tree", root="/tmp/project")
         self.assertEqual(argv[argv.index("--task") + 1], "summarise the tree")

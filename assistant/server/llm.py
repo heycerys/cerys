@@ -61,7 +61,7 @@ _engine_conf = {"path": None, "mtime": None, "name": None}
 
 
 def model_name() -> str:
-    """The model her engine runs now. One brain, one model: a switch (/model in the REPL or the app, scripts/use_model.py)
+    """The model her engine runs now. One brain, one model: a switch (/model in the REPL or Cerys Desktop, scripts/use_model.py)
     rewrites engine.json beside the engine key ([model] key_file), and its model_name is the name to ask for. Re-read
     when the file changes, so the phone follows a switch without a restart. [model] name on Ollama or without it."""
     key_file = (M.get("key_file") or "").strip()
@@ -264,7 +264,7 @@ SUPERSEDED_RESULT = ("Not run: they said something new before this step, so you 
 # A call whose result never got stored (the answer was cut off mid-step): _paired fills the gap for the model.
 INTERRUPTED_RESULT = ("[No result was recorded: the answer was cut off at this step (they spoke again or the app closed), "
                       "so it may or may not have finished. Check before assuming either way.]")
-# Two listeners (the app's voice mode and the wake word's voice session, or the phone and the desk) can hear the same
+# Two listeners (Cerys Desktop's voice mode and the wake word's voice session, or the phone and the desk) can hear the same
 # sentence and send it twice a second apart; two answers then raced each other on their desktop (Firefox opened twice,
 # the address typed twice). A message this close to the previous one with the same words is dropped. "The same" is strict: "volume down" after
 # "volume up" is a new wish. Only for spoken ones a word may also be one that sounds alike (DUP_WORD), never a number and never its opposite.

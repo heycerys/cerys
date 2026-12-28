@@ -57,7 +57,7 @@ class RenderTest(unittest.TestCase):
 class ActionTest(unittest.TestCase):
     def test_open_focuses_with_lua_dispatch(self):
         with mock.patch.object(wb, "_hypr_clients",
-                               return_value=[{"class": "cerys-cockpit", "title": "Cerys", "address": "0xabc"}]), \
+                               return_value=[{"class": "cerys-cockpit", "title": "Cerys Desktop", "address": "0xabc"}]), \
              mock.patch.object(wb.subprocess, "run") as run:
             wb.action_open()
         run.assert_called_once()

@@ -1,7 +1,7 @@
 """What this cockpit's add-ons are running, for the phone's Overview.
 
 They live in this process or its child, so nothing outside can see them. (A Think Tank run is visible by its own lock.) While
-the cockpit is open, ``running.json`` in the app's runtime folder (0600, in memory, gone after a reboot) says for each one its
+the cockpit is open, ``running.json`` in Cerys Desktop's runtime folder (0600, in memory, gone after a reboot) says for each one its
 state and when it started. It never holds a target, a name or a finding. A reader treats a file that stopped changing as
 "unknown"; the file is removed when the cockpit closes.
 """

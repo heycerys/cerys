@@ -2,7 +2,7 @@
 """Cerys's Waybar module: always-visible status on the desktop.
 
 Output (default / `json`): Waybar custom-module JSON with text, tooltip and CSS classes.
-Actions: `open` (toggle/focus Cerys Cockpit), `repl` (open Cerys REPL in a terminal),
+Actions: `open` (toggle/focus Cerys Desktop), `repl` (open Cerys REPL in a terminal),
 `pending` (confirm/cancel confirmation cards), `menu` (small wofi/rofi menu), `status` (notification).
 
 Privacy: talks only to the local brain (127.0.0.1:8190); reads the token from config/secrets.toml in
@@ -172,10 +172,10 @@ def _launch(argv: list[str]) -> None:
 
 
 def action_open() -> None:
-    """Focus an existing the app/Cockpit window if there is one, else launch the app."""
+    """Focus an existing Cerys Desktop/Cockpit window if there is one, else launch Cerys Desktop."""
     for c in _hypr_clients():
         hay = (str(c.get("class", "")) + " " + str(c.get("title", ""))).lower()
-        if "cerys-app" in hay or "cockpit" in hay:
+        if "cerys-desktop" in hay or "cockpit" in hay:
             addr = str(c.get("address", ""))
             if not re.fullmatch(r"0x[0-9a-fA-F]+", addr):
                 continue
@@ -186,7 +186,7 @@ def action_open() -> None:
                 return
             except Exception:  # noqa: BLE001
                 pass
-    exe = shutil.which("cerys-app") or str(Path.home() / ".local/bin/cerys-app")
+    exe = shutil.which("cerys-desktop") or str(Path.home() / ".local/bin/cerys-desktop")
     _launch([exe])
 
 

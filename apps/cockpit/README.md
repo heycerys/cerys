@@ -17,7 +17,7 @@ One window for Cerys and everything around her. A Python gateway does the work a
 npm --prefix apps/cockpit/ui ci
 npm --prefix apps/cockpit/ui run build
 python3 apps/cockpit/gateway.py --demo        # made-up data, in your browser
-bin/cerys-app cockpit --build                 # the desktop window
+bin/cerys-desktop cockpit --build                 # the desktop window
 ```
 
 ## Tests

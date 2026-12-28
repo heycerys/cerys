@@ -1,9 +1,9 @@
 'use strict';
-// Cerys on the phone: the nodes of the app's brain (apps/cockpit/ui/src/lib/brain/geometry.js and plexus.js),
+// Cerys on the phone: the nodes of Cerys Desktop's brain (apps/cockpit/ui/src/lib/brain/geometry.js and plexus.js),
 // node for node: the same seed, sizes, regions, threads, motion and activity rules. The owner's choice:
 // at home she is the **core** (forms.js "core"), and she becomes the **lattice** while she thinks and the **activity
 // constellation** while her tools run, morphing the same nodes (forms.js / plexus.js createShaper, ported below), so
-// her activity still lights the same regions. app.js feeds it her live activity (GET /api/activity, the feed the app's
+// her activity still lights the same regions. app.js feeds it her live activity (GET /api/activity, the feed Cerys Desktop's
 // Brain watches) plus this phone's own voice (your level, her voice's envelope).
 // The page's theme colours it (CSS custom properties --brain-*): glowing threads on dark themes, ink on light ones.
 // Nothing here keeps or sends anything: it draws and forgets.
@@ -93,7 +93,7 @@
     return !test(x + (dx / len) * step, y + (dy / len) * step, z + (z / len) * step);
   }
 
-  // The app's buildBrain() with its defaults: the same brain, node for node.
+  // Cerys Desktop's buildBrain() with its defaults: the same brain, node for node.
   function buildBrain({ seed = 1729, cortex = 1900, cbl = 280, stem = 72 } = {}) {
     const rand = rng(seed);
     const pos = [];
@@ -244,7 +244,7 @@
   }
 
   // ------------------------------------------------------------------------------------------------ her forms
-  // the app's forms.js, the three the phone uses. A builder returns points (and a per-frame animation); buildForm assigns
+  // Cerys Desktop's forms.js, the three the phone uses. A builder returns points (and a per-frame animation); buildForm assigns
   // them to the brain's nodes (region by region, so each region stays one contiguous part of the form), links threads
   // and works out where each region now sits. The constellation is node-indexed: each node keeps its own region.
   const TAU = Math.PI * 2;
@@ -467,7 +467,7 @@
     };
   }
 
-  // The app's createShaper: the same nodes morph from one form to the next. Positions live here, per frame.
+  // Cerys Desktop's createShaper: the same nodes morph from one form to the next. Positions live here, per frame.
   const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - ((-2 * x + 2) ** 3) / 2);
   const smooth = (a, b, x) => {
     const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -570,7 +570,7 @@
   }
 
   // ------------------------------------------------------------------------------------------------ her activity
-  // the app's createActivity(): what she is doing → how bright each region is. Same events, same rules.
+  // Cerys Desktop's createActivity(): what she is doing → how bright each region is. Same events, same rules.
   const MAX_RIPPLES = 8;
   const MAX_SPARKS = 260;
   const TRAIL = 3;
@@ -627,7 +627,7 @@
         case 'status': {
           const was = state.engine;
           if (ev.busy === false) {
-            for (const s of ['app', 'cerys-app-voice', 'door', 'desk']) {
+            for (const s of ['app', 'cerys-desktop-voice', 'door', 'desk']) {
               turns.set(s, 0);
               release(`turn:${s}`);
               release(`tool:${s}`);
@@ -849,7 +849,7 @@
   }
 
   // ------------------------------------------------------------------------------------------------ theme
-  // The theme's colours come from CSS (styles.css, --brain-*). Hex or rgb(); anything unreadable keeps the app's.
+  // The theme's colours come from CSS (styles.css, --brain-*). Hex or rgb(); anything unreadable keeps Cerys Desktop's.
   function parseColor(text) {
     const s = String(text || '').trim();
     let m = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -942,7 +942,7 @@ void main() {
 }`;
 
   // Premultiplied output on a transparent canvas, so the theme's background shows through. Glow (dark themes): added
-  // light, like the app's. Ink (light themes): laid over the page like ink, never brighter than the colour itself.
+  // light, like Cerys Desktop's. Ink (light themes): laid over the page like ink, never brighter than the colour itself.
   const PLEXUS_FS = `
 precision mediump float;
 varying vec3 vCol; varying float vA; uniform float uMode; uniform float uFade; uniform float uInk; uniform float uGain;
@@ -1303,7 +1303,7 @@ void main() {
       const voicePulse = Math.max(st.her * 0.9, st.you * 0.6);
       const base = { awake: 0.78, waking: 0.78, asleep: 0.6, off: 0.42, unknown: 0.7 }[st.engine] ?? 0.7;
       const busyLift = activity.busy() ? 1.08 : 1;
-      // Point size follows the brain's width on screen (the app's is ~745 CSS px wide at size 1; a phone's smaller brain
+      // Point size follows the brain's width on screen (Cerys Desktop's is ~745 CSS px wide at size 1; a phone's smaller brain
       // keeps its points a little larger than that ratio, or the glow would thin out).
       const aspect = width / height;
       const brainCss = ((height / dpr) * 1.04 * 2) / (2 * Math.tan(FOV / 2) * fit(aspect));

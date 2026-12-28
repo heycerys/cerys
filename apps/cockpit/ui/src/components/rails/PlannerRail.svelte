@@ -77,7 +77,7 @@
         <div class="rail-note-top">Local files · encrypted</div>
       {:else}
         <div class="rail-note-top">Local files · not encrypted</div>
-        <div class="rail-note-preview">Only your account can open them, but they are plain text on the disk. <code>cerys-app state init</code> sets up encryption for all of the app.</div>
+        <div class="rail-note-preview">Only your account can open them, but they are plain text on the disk. <code>cerys-desktop state init</code> sets up encryption for all of Cerys Desktop.</div>
       {/if}
     </div>
   {/if}

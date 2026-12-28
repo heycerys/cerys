@@ -328,7 +328,7 @@ def words():
     check(not b.get(f"/[*`#|]|\\[tts\\]\\(/.test({msg}.innerText.replace(/\\* 2|# arr|\\*chuckles\\*/g, ''))"), "with no symbols left over", b.get(f"{msg}.innerText"))
     check(b.get(f"{q('p code')}.textContent") == "speed" and b.get(f"getComputedStyle({q('p code')}).color === getComputedStyle({q('.tip') + '||document.body'}).color") is False, "the little highlight is there")
     colour = "(() => {{ const e = document.createElement('i'); e.style.color = 'var({})'; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }})()"
-    check(b.get(f"getComputedStyle({q('p code')}).color") == b.get(colour.format("--accent-2")), "in mint, as in the app")
+    check(b.get(f"getComputedStyle({q('p code')}).color") == b.get(colour.format("--accent-2")), "in mint, as in Cerys Desktop")
     check(b.wait(f"{q('.code .hljs-keyword')}?.textContent === 'def'") and b.get(f"getComputedStyle({q('.code .hljs-keyword')}).color") == b.get(colour.format("--brain-think")), "code has its colours")
     code = WORDS.split("```python\n")[1].split("\n```")[0]
     check(b.get(f"{q('.code pre code')}.textContent") == code, "and is exactly the code, brackets and tags too", b.get(f"{q('.code pre code')}.textContent"))

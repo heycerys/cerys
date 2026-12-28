@@ -1,15 +1,15 @@
-"""API models: a model the owner added by its address and key (the app's Settings).
+"""API models: a model the owner added by its address and key (Cerys Desktop's Settings).
 
 This is the only thing here that can send her conversations off this computer, so the rules live in one file that her engine
-scripts, the desk, the brain and the app all load:
+scripts, the desk, the brain and Cerys Desktop all load:
 
 - Nothing exists until the owner adds one, and none is ever used because something else failed.
 - An address is HTTPS, or a program on this computer. Redirects are refused, so the key can't follow one to another host.
 - A key is its own 0600 file in a 0700 folder (~/.config/cerys/api-keys). It is never in a list, an error or a log. It
-  is not sealed with the app's encryption: the phone has to work while the app is locked, as with her engine's own key.
+  is not sealed with Cerys Desktop's encryption: the phone has to work while Cerys Desktop is locked, as with her engine's own key.
 - `remote(entry)`: everything counts as leaving this computer, except an address on this computer which the owner said runs
   the model itself. A home network address is remote. A local program could pass things on, and nothing here can tell.
-- Every request to another computer gets a row in the app's network log: where, when, how much; never what.
+- Every request to another computer gets a row in Cerys Desktop's network log: where, when, how much; never what.
 - A model that a program on this computer runs for her (`runner`: Ollama or llama.cpp; scripts/local_models.py) is an entry too, so
   there is one way to talk to a model. It always has an address on this computer, is never remote, and is made by one click.
 
@@ -279,7 +279,7 @@ def consent(entry: dict) -> str:
     if not remote(entry):
         return ""
     return (f"{entry['title']} runs at {host_of(entry)}, not on this computer. While it is active, everything you say to Cerys in "
-            "The app and on your phone is sent there, together with her instructions, what she remembers about you, and "
+            "Cerys Desktop and on your phone is sent there, together with her instructions, what she remembers about you, and "
             "everything her tools read for it. The Planner stays closed to it. A new conversation starts, so nothing you "
             "said before is sent.")
 
@@ -306,7 +306,7 @@ def explain(status: int, body: object, *secrets: str) -> str:
     if status in (401, 403):
         return "it refused the key"
     if status in (301, 302, 303, 307, 308):
-        return "it wants to send this somewhere else, which the app doesn't follow; use the final address"
+        return "it wants to send this somewhere else, which Cerys Desktop doesn't follow; use the final address"
     known = {404: "there is nothing at that address, or no such model", 429: "it says there were too many requests, or no credit left"}
     message = ""
     if isinstance(body, (bytes, str)):
@@ -321,7 +321,7 @@ def explain(status: int, body: object, *secrets: str) -> str:
 
 
 def log(entry: dict, sent: int, ok: bool, purpose: str = "cerys.llm.api") -> None:
-    """One row in the app's network log. Never fails a request, and holds no text."""
+    """One row in Cerys Desktop's network log. Never fails a request, and holds no text."""
     try:
         root = str(Path(os.environ.get("CERYS_APP_ROOT") or Path(__file__).resolve().parents[2]))
         if root not in sys.path:

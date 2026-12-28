@@ -3,7 +3,7 @@
 Creating or changing a task always waits for the owner's tap (``needs_confirmation``): she never sets
 one up on her own. A command task is accepted only if the hands policy would run it unattended; an AI
 task runs on her engine with no tools (server/scheduled.py). Pausing, running-now and deleting are done
-from the app's Planner, the phone, /tasks in the Repl, or the API, not from here. A command that can delete
+from Cerys Desktop's Planner, the phone, /tasks in the Repl, or the API, not from here. A command that can delete
 files or send data out stays paused until the owner approves that there too (scheduled.risks).
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ def _build_schedule(args: dict) -> dict:
 def _ask(args: dict) -> dict:
     """The card. What can't be scheduled is refused here, so the owner never taps on something that then fails."""
     if len(json.dumps(args)) > MAX_ARGS:
-        raise ToolError("that is too long for one confirmation; set it up in the app's Planner instead")
+        raise ToolError("that is too long for one confirmation; set it up in Cerys Desktop's Planner instead")
     name = " ".join(str(args.get("name") or "").split()) or "a task"
     try:
         when = scheduled.when_text(scheduled._clean_schedule(_build_schedule(args)))
@@ -62,7 +62,7 @@ def _confirmed(_shown: dict | None = None, **args) -> str:
     said = f"Scheduled “{t['name']}” (#{t['id']}), {t['when']}."
     if t["needs_approval"]:
         said += (f" It is paused: it {' and '.join(t['risks'])}, and only the owner can approve that, in Planner → Tasks "
-                 "(the app or the phone) or with /tasks in the Repl.")
+                 "(Cerys Desktop or the phone) or with /tasks in the Repl.")
     if not scheduled.list_tasks()["enabled"]:
         said += " Scheduled tasks are switched off right now; the owner turns them on in Planner → Tasks."
     return said

@@ -527,8 +527,8 @@ class Generator:
             ),
             NIM_DIR.parent / "cerys_contracts.nimble": (
                 'version       = "0.1.0"\n'
-                'author        = "Cerys"\n'
-                'description   = "Generated Cerys contract bindings"\n'
+                'author        = "Cerys Desktop"\n'
+                'description   = "Generated Cerys Desktop contract bindings"\n'
                 'license       = "Apache-2.0"\n'
                 'srcDir        = "."\n'
                 'requires      = "nim >= 2.2.14"\n'

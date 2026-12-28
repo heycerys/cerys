@@ -371,10 +371,10 @@ _CLASS_ALIASES = {
     "browser": _BROWSERS, "web browser": _BROWSERS, "terminal": _TERMINAL_CLASSES,
     "vs code": _CODE, "vscode": _CODE, "visual studio code": _CODE,
     "file manager": _FILE_MANAGERS, "files": _FILE_MANAGERS,
-    "cerys-app": tuple(COCKPIT_CLASSES), "cockpit": tuple(COCKPIT_CLASSES),
-    "cerys cockpit": tuple(COCKPIT_CLASSES), "chrome": ("google-chrome", "chromium"),
+    "cerys-desktop": tuple(COCKPIT_CLASSES), "cerys desktop": tuple(COCKPIT_CLASSES), "cockpit": tuple(COCKPIT_CLASSES),
+    "cerys-desktop cockpit": tuple(COCKPIT_CLASSES), "chrome": ("google-chrome", "chromium"),
 }
-_PRETTY = {"firefox": "Firefox", "cerys-cockpit": "Cerys", "kitty": "kitty (terminal)",
+_PRETTY = {"firefox": "Firefox", "cerys-cockpit": "Cerys Desktop", "kitty": "kitty (terminal)",
            "code": "VS Code", "org.gnome.nautilus": "Files", "google-chrome": "Chrome",
            "chromium": "Chromium", "spotify": "Spotify", "discord": "Discord",
            "obsidian": "Obsidian", "thunar": "Thunar", "librewolf": "LibreWolf",
@@ -992,7 +992,7 @@ def focus_window(query: str) -> str:
 
 def _names_cockpit(query: str) -> bool:
     q = _norm_query(query)
-    return any(w in q for w in ("cerys-app", "cockpit")) or q.startswith("0x")
+    return any(w in q for w in ("cerys-desktop", "cerys desktop", "cockpit")) or q.startswith("0x")
 
 
 def close_window(query: str) -> str:
@@ -1001,8 +1001,8 @@ def close_window(query: str) -> str:
     c = matches[0]
     if _is_cockpit(c) and not _names_cockpit(query):
         others = [x for x in clients if not _is_cockpit(x)]
-        raise DesktopError("that's the app, the window you talk to me in, so I left it open (use "
-                           "window 'cerys-app' only if you really want the app closed). "
+        raise DesktopError("that's Cerys Desktop, the window you talk to me in, so I left it open (use "
+                           "window 'cerys-desktop' only if you really want Cerys Desktop closed). "
                            + _open_summary(others))
     hyprctl = _binary("hyprctl")
     addr = str(c.get("address") or "")
@@ -1384,9 +1384,9 @@ def _input_target(window: str = "") -> str:
         raise DesktopError("no window is in front, so the keys would go nowhere. Pass window "
                            "(e.g. 'firefox'). " + _open_summary(clients))
     if _is_cockpit(c):
-        raise DesktopError("The app is in front (you're talking to me there), so the keys would land "
-                           "in the app. Pass window with the app to use, e.g. window 'firefox' (or "
-                           "window 'cerys-app' if the app really is the target). "
+        raise DesktopError("Cerys Desktop is in front (you're talking to me there), so the keys would land "
+                           "in Cerys Desktop. Pass window with the app to use, e.g. window 'firefox' (or "
+                           "window 'cerys-desktop' if Cerys Desktop really is the target). "
                            + _open_summary([x for x in clients if not _is_cockpit(x)]))
     return _label(c)
 

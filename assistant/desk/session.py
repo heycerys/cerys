@@ -31,7 +31,7 @@ import tools
 MAX_EVENT_TEXT = 20_000
 MAX_EDITS = 100
 
-# /attach: the same limits as the app's Attach button (apps/cockpit/attachments.py).
+# /attach: the same limits as Cerys Desktop's Attach button (apps/cockpit/attachments.py).
 ATTACH_MAX_FILES = 3
 ATTACH_MAX_BYTES = 2 * 1024 * 1024
 
@@ -312,7 +312,7 @@ class CerysSession:
         return str(self.prompt_callback(prompt, secret=secret))
 
     def _ask_question(self, payload: dict):
-        """Structured ask_user hook for frontends (e.g. Cerys SessionHost.prompt)."""
+        """Structured ask_user hook for frontends (e.g. Cerys Desktop SessionHost.prompt)."""
         if self.question_callback is None:
             return cerys._cli_ask_question(payload)
         try:
@@ -415,7 +415,7 @@ class CerysSession:
             self.emit({"type": "done", "text": ""})
         return handled
 
-    # -- commands about this session, the same in the line REPL and the app's Repl tab --
+    # -- commands about this session, the same in the line REPL and Cerys Desktop's Repl tab --
     def _session_command(self, line: str) -> bool:
         parts = line.split(maxsplit=1)
         name, arg = parts[0].lower(), (parts[1].strip() if len(parts) > 1 else "")
@@ -573,7 +573,7 @@ class CerysSession:
         elif arg and arg.lower() != "all":
             self._say("Usage: /copy   (the last code block) · /copy <n> · /copy all", "yellow")
             return
-        if self._capture is not None:                  # the app's window (or the TUI) has the clipboard
+        if self._capture is not None:                  # Cerys Desktop's window (or the TUI) has the clipboard
             self.emit({"type": "clipboard", "text": text})
         elif not ui.to_clipboard(text):
             self._say("This terminal can't reach the clipboard.", "yellow")
@@ -586,7 +586,7 @@ class CerysSession:
         for text, style in pictures.command(arg, cerys._cfg):
             self._say(text, style)
 
-    # The app's cards for them: only ever by id, never by a path from the window.
+    # Cerys Desktop's cards for them: only ever by id, never by a path from the window.
     def picture(self, ident: str) -> str:
         import pictures
         try:
@@ -630,7 +630,7 @@ class CerysSession:
         for number, f in enumerate(attach.MADE, 1):
             self._say(f"  {number}  {f['name']}  ({f['kind']}, {attach.store_rules.size_words(f['size'])})  {f['path']}")
 
-    # The app's card for such a file: only by its id, never by a path from the window.
+    # Cerys Desktop's card for such a file: only by its id, never by a path from the window.
     def save_attachment(self, ident: str) -> str:
         import attach
         try:
@@ -646,7 +646,7 @@ class CerysSession:
             raise ValueError(str(exc)) from None
 
     def _cmd_agents(self, arg: str) -> None:
-        """Agent View (../server/agents.py), as on the phone and in the app."""
+        """Agent View (../server/agents.py), as on the phone and in Cerys Desktop."""
         import time
         from brain_link import BrainClient, BrainError
         words = arg.lower().split()
@@ -684,7 +684,7 @@ class CerysSession:
                       + (f" ({minutes} min)" if minutes else ""), {"waiting": "bold yellow", "working": "green"}.get(a["state"], "dim"))
 
     def _cmd_tasks(self, arg: str) -> None:
-        """What runs by itself (../server/scheduled.py), as in the app's Planner and on the phone."""
+        """What runs by itself (../server/scheduled.py), as in Cerys Desktop's Planner and on the phone."""
         import scheduled_tools
         from brain_link import BrainError
         try:
@@ -694,7 +694,7 @@ class CerysSession:
             self._say(f"The scheduled tasks: {exc}", "yellow")
 
     def _cmd_telegram(self, arg: str) -> None:
-        """Her Telegram (../server/telegram.py), as in the app's Settings and on the phone."""
+        """Her Telegram (../server/telegram.py), as in Cerys Desktop's Settings and on the phone."""
         import telegram_link
         from brain_link import BrainError
         try:

@@ -120,7 +120,7 @@ proc publish*(bus: Bus, envelope: JsonNode): int64 =
 
   if keyLocked(bus.keyfilePath, bus.stateKeyPath):
     raise newException(BusFault,
-      "bus content is encrypted and the state is locked; run `cerys-app state unlock` first")
+      "bus content is encrypted and the state is locked; run `cerys-desktop state unlock` first")
   let key = activeKey(bus.stateKeyPath)
   if key.len == 0 and
      bus.db.scalarInt("SELECT COUNT(*) AS n FROM envelopes WHERE sealed = 1") > 0:
@@ -201,7 +201,7 @@ proc migrateSealed*(bus: Bus, apply = false): JsonNode =
   let key = activeKey(bus.stateKeyPath)
   if key.len == 0:
     raise newException(BusFault,
-      "bus state is locked; run `cerys-app state unlock` first")
+      "bus state is locked; run `cerys-desktop state unlock` first")
   let rows = bus.db.query(
     "SELECT * FROM envelopes WHERE sealed = 0 ORDER BY seq ASC", [])
   var planned = 0
@@ -248,7 +248,7 @@ proc rollbackSealed*(bus: Bus): JsonNode =
   let key = activeKey(bus.stateKeyPath)
   if key.len == 0:
     raise newException(BusFault,
-      "bus state is locked; rollback needs `cerys-app state unlock`")
+      "bus state is locked; rollback needs `cerys-desktop state unlock`")
   let rows = bus.db.query(
     "SELECT * FROM envelopes WHERE sealed = 1 ORDER BY seq ASC", [])
   var restored = 0
@@ -290,7 +290,7 @@ proc forget*(bus: Bus, id = "", task = "", before = ""): int =
   ## the bus by number notices. The caller truncates the WAL afterwards.
   if keyLocked(bus.keyfilePath, bus.stateKeyPath):
     raise newException(BusFault,
-      "bus content is encrypted and the state is locked; run `cerys-app state unlock` first")
+      "bus content is encrypted and the state is locked; run `cerys-desktop state unlock` first")
   let (clause, value) =
     if id.len > 0: ("id = ?", id)
     elif task.len > 0: ("task_id = ?", task)

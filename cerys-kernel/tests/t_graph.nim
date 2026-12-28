@@ -5,7 +5,7 @@ import cerys_kernel/[audit, bus, db, graph, ulid]
 import ./helpers
 
 let dir = tempDir("graph")
-let database = openDb(dir / "cerys-app.db")
+let database = openDb(dir / "kernel.db")
 let trail = openAudit(database, dir / "audit")
 let messageBus = openBus(database)
 let store = openGraph(database, trail, messageBus)

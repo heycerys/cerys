@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:cerys-app:contracts:v0:primitives",
+  "$id": "urn:cerys:contracts:v0:primitives",
   "title": "Cerys Shared Primitives v0",
   "description": "Language-neutral value types exchanged on the bus and stored by the kernel. Secrets never travel as values; only SecretRef handles do.",
   "type": "object",

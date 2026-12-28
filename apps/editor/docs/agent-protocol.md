@@ -14,7 +14,7 @@ her file edits arrive as **changes the user accepts or rejects**.
 ## Transport
 
 - The editor starts the agent's normal interactive command (`[agent] command`,
-  `cerys-app` by default) in a **pseudo-terminal** in the agent panel, in the
+  `cerys-desktop` by default) in a **pseudo-terminal** in the agent panel, in the
   project root. Her REPL draws itself there exactly as in her own terminal:
   chat, slash commands, modes, subagents, research, skills, memory, model
   switching, safety confirmations, voice and ears (F9 and the wake word run

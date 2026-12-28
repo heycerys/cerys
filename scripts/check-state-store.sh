@@ -9,7 +9,7 @@ echo "== state store: unit =="
 "$PY" -m unittest apps.cockpit.tests.test_sealed_store -v
 
 echo "== state store: CLI seal/unseal =="
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/cerys-app-state-store.XXXXXX")
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/cerys-desktop-state-store.XXXXXX")
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
 export XDG_STATE_HOME="$WORK/state"
@@ -29,18 +29,18 @@ conn.close()
 PY
 
 printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | \
-  ./bin/cerys-app state init >/dev/null 2>>"$WORK/state.log"
+  ./bin/cerys-desktop state init >/dev/null 2>>"$WORK/state.log"
 printf '%s\n' "$PASSWORD" | \
-  ./bin/cerys-app state unlock >/dev/null 2>>"$WORK/state.log"
+  ./bin/cerys-desktop state unlock >/dev/null 2>>"$WORK/state.log"
 
-./bin/cerys-app state store "$DB" --status > "$WORK/status-before.json"
+./bin/cerys-desktop state store "$DB" --status > "$WORK/status-before.json"
 "$PY" - "$WORK/status-before.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 assert data["plaintext"] is True and data["sealed"] is False, data
 PY
 
-./bin/cerys-app state store "$DB" --seal > "$WORK/seal.json"
+./bin/cerys-desktop state store "$DB" --seal > "$WORK/seal.json"
 "$PY" - "$WORK/seal.json" "$DB" <<'PY'
 import json, sys
 from pathlib import Path
@@ -53,7 +53,7 @@ assert sealed.is_file(), sealed
 assert b"sealed-store-target" not in sealed.read_bytes()
 PY
 
-./bin/cerys-app state store "$DB" --unseal > "$WORK/unseal.json"
+./bin/cerys-desktop state store "$DB" --unseal > "$WORK/unseal.json"
 "$PY" - "$DB" <<'PY'
 import sqlite3, sys
 conn = sqlite3.connect(sys.argv[1])
@@ -64,7 +64,7 @@ finally:
 PY
 
 # store-run: unseal, run one command against the live store, reseal on exit.
-./bin/cerys-app state store "$DB" --seal >/dev/null
+./bin/cerys-desktop state store "$DB" --seal >/dev/null
 cat > "$WORK/insert.py" <<'PY'
 import sqlite3, sys
 conn = sqlite3.connect(sys.argv[1])
@@ -74,10 +74,10 @@ try:
 finally:
     conn.close()
 PY
-./bin/cerys-app state store-run "$DB" -- "$PY" "$WORK/insert.py" "$DB"
+./bin/cerys-desktop state store-run "$DB" -- "$PY" "$WORK/insert.py" "$DB"
 [ ! -e "$DB" ]
 [ -f "$DB.enc" ]
-./bin/cerys-app state store "$DB" --unseal >/dev/null
+./bin/cerys-desktop state store "$DB" --unseal >/dev/null
 "$PY" - "$DB" <<'PY'
 import sqlite3, sys
 conn = sqlite3.connect(sys.argv[1])
@@ -88,8 +88,8 @@ finally:
 assert values == ["sealed-store-target", "store-run-target"], values
 PY
 
-./bin/cerys-app state lock >/dev/null
-if ./bin/cerys-app state store "$DB" --seal >/dev/null 2>"$WORK/locked.err"; then
+./bin/cerys-desktop state lock >/dev/null
+if ./bin/cerys-desktop state store "$DB" --seal >/dev/null 2>"$WORK/locked.err"; then
   echo "state store: sealed while locked" >&2
   exit 1
 fi

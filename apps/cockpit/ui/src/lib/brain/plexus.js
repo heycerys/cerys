@@ -74,7 +74,7 @@ export function createActivity(geo, now = () => performance.now() / 1000) {
       case "status": {
         const was = state.engine;
         if (ev.busy === false) {                     // the brain's own replies are done (a lost end event)
-          for (const src of ["app", "cerys-app-voice", "door"]) {   // door: a local tool on her model (the think-tank)
+          for (const src of ["app", "cerys-desktop-voice", "door"]) {   // door: a local tool on her model (the think-tank)
             turns.set(src, 0);
             release(`turn:${src}`);
             release(`tool:${src}`);

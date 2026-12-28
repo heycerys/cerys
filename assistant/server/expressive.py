@@ -5,7 +5,7 @@ She writes them inline in phone replies (config/system_prompt.md, "Your voice").
   [chuckle] is a real chuckle in her voice and [sarcastic] colours the words after it.
 - Kokoro can't laugh or change tone, so for Kokoro a cue never gets read out. A sound becomes a short pause, a tone
   changes the pace (and [whispering] the loudness) of the words after it.
-- The phone and the app show sounds as small italic cues and hide tones (web/words.js has every word of this list).
+- The phone and Cerys Desktop show sounds as small italic cues and hide tones (web/words.js has every word of this list).
 
 Only letters and spaces count as a cue ("[1]" or "[link](...)" stay text). Common variants are mapped to the model's
 tags ([laughs] -> [laugh], [whispers] -> [whispering]); a cue the model doesn't know is dropped from speech.

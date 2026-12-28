@@ -307,10 +307,10 @@ def main() -> None:
         check(mh._last["key"] is None, "while the history is off, her engine isn't even asked")
         mh.httpx.AsyncClient = real_client
 
-        # the script, as the Repls and the app run it
+        # the script, as the Repls and Cerys Desktop run it
         run = lambda *a: subprocess.run([sys.executable, str(tm.HERE / "model_tools.py"), "--json", *a], capture_output=True, text=True)  # noqa: E731
         r = json.loads(run("all").stdout)
-        check(r["ok"] and {"status", "scores", "library", "history", "suggest"} <= set(r), "The app gets everything in one answer", list(r))
+        check(r["ok"] and {"status", "scores", "library", "history", "suggest"} <= set(r), "Cerys Desktop gets everything in one answer", list(r))
         r = run("pref", "m35", "--context", "9999k")
         check(r.returncode == 1 and json.loads(r.stdout)["ok"] is False, "a refusal is one line of JSON", r.stdout)
         srv.shutdown()

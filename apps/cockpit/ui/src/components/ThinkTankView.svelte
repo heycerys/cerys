@@ -1,5 +1,5 @@
 <script>
-  // The Think Tank: the owner's ~/cerys/think-tank in the app. Pick an industry; it hunts the web for early signs of trouble,
+  // The Think Tank: the owner's ~/cerys/think-tank in Cerys Desktop. Pick an industry; it hunts the web for early signs of trouble,
   // forecasts what breaks, pitches software ideas, lets a critic attack them and a judge rank the survivors.
   // It runs on Cerys's brain unless its settings say otherwise. Everything here comes through typed thinktank_*
   // commands (thinktank_control.py); web addresses are text to copy, never links.
@@ -332,7 +332,7 @@
       <div class="card">
         <h3>The think-tank isn't here</h3>
         <p class="muted">{overview.error}</p>
-        <p class="fine faint">The app reads the think-tank in place (default <span class="mono">~/cerys/think-tank</span>; set
+        <p class="fine faint">Cerys Desktop reads the think-tank in place (default <span class="mono">~/cerys/think-tank</span>; set
           <span class="mono">CERYS_APP_THINKTANK_ROOT</span> for another folder).</p>
       </div>
     {:else if section === "ask"}

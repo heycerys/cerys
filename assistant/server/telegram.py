@@ -160,7 +160,7 @@ def status() -> dict:
 # ---------- talking to Telegram ----------
 
 async def _log_row(method: str, sent: int, ok: bool) -> None:
-    """A row in the app's network log for what is sent. For asking and "typing…", which say nothing, one an hour."""
+    """A row in Cerys Desktop's network log for what is sent. For asking and "typing…", which say nothing, one an hour."""
     global _logged_poll
     quiet = method in ("getUpdates", "sendChatAction")
     if quiet and time.monotonic() - _logged_poll <= 3600:

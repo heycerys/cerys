@@ -5,7 +5,7 @@ While they can type, prompt_toolkit owns the bottom of the screen. So:
   half, the next redraw would wipe it out.
 - `Asker`: a question of hers ("allow it?", ask_user) is answered in the same prompt. Reading the keyboard from her thread instead got nothing: the
   prompt had it, and she waited for ever.
-- the menu for `/commands`, skills and `@files` (mentions.py, the same in the app's Repl), a new line, Esc to stop her, pictures from the clipboard.
+- the menu for `/commands`, skills and `@files` (mentions.py, the same in Cerys Desktop's Repl), a new line, Esc to stop her, pictures from the clipboard.
 """
 from __future__ import annotations
 

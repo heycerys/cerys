@@ -8,15 +8,15 @@ over the Unix-socket JSON-RPC contract; nothing Python runs inside this process.
 ```bash
 cd cerys-kernel
 nimble build                       # bin/cerysd (Nim 2.2.14, --mm:orc, checks on)
-./bin/cerysd --state-dir /tmp/cerys-app --socket /tmp/cerys-kernel/s.sock
-./bin/cerysd --state-dir /tmp/cerys-app --socket /tmp/cerys-kernel/s.sock \
+./bin/cerysd --state-dir /tmp/cerys-desktop --socket /tmp/cerys-kernel/s.sock
+./bin/cerysd --state-dir /tmp/cerys-desktop --socket /tmp/cerys-kernel/s.sock \
                --issuer human:owner:<hex-ed25519-public-key>
 ```
 
 State:
 
 ```
-<state>/cerys-app.db        bus + policy + audit index + entity graph (0600)
+<state>/kernel.db        bus + policy + audit index + entity graph (0600)
 <state>/audit/            audit trail segments                    (0600, dir 0700)
 <state>/artifacts/        content-addressed blobs             (0600, dir 0700)
 <socket>                  Unix socket                           (0600)
@@ -55,7 +55,7 @@ opens egress is `task.run_net`:
 `env`, `egress`, `rate` and `scope`, computes the bound resource
 (`net:sha256:<sha256(canonical JSON)>`) and returns the raw command, egress,
 rate and scope in the owner-only `detail` the human reviews. The human signs the
-receipt; `../scripts/cerys-app-capability.py mint --egress HOST:PORT ...` emits one
+receipt; `../scripts/cerys-desktop-capability.py mint --egress HOST:PORT ...` emits one
 standing `net.outbound` token per declared endpoint. The kernel proves the
 receipt and exactly one token per endpoint (no wildcard, duplicate, surplus or
 uncovered endpoint) before spending either and calling the sandbox with

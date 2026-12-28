@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:cerys-app:contracts:v0:manifest",
-  "title": "Cerys Plugin Manifest v0",
+  "$id": "urn:cerys:contracts:v0:manifest",
+  "title": "Cerys Desktop Plugin Manifest v0",
   "description": "Declares a plugin's identity, entrypoint, artifact types and the capabilities it may ever request. A manifest grants nothing; every capability still needs a human-signed token.",
   "type": "object",
   "additionalProperties": false,

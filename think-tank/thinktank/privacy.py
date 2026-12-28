@@ -1,6 +1,6 @@
 """What may leave this computer.
 
-The owner's rule: what they ask, their scenarios and anything about the app stay here. A web search goes out only when they have seen its
+The owner's rule: what they ask, their scenarios and anything about Cerys Desktop stay here. A web search goes out only when they have seen its
 exact words and said yes.
 
 - :func:`outside` says which models of a run aren't on this computer. A private run (thinktank/ask.py, and a council on one) refuses to start

@@ -1,6 +1,6 @@
 // Her words: Markdown in, a small tree out. Nothing here touches the page, makes HTML or loads anything, so Node can test it.
-// THE SAME FILE is in Cerys's repo (web/words.js, the phone) and in the app's (apps/cockpit/ui/src/lib/words.js): change both together
-// (scripts/test_words.mjs and the app's ui/tests/words.mjs compare them). A plain script, because the phone has no build step.
+// THE SAME FILE is in Cerys's repo (web/words.js, the phone) and in Cerys Desktop's (apps/cockpit/ui/src/lib/words.js): change both together
+// (scripts/test_words.mjs and Cerys Desktop's ui/tests/words.mjs compare them). A plain script, because the phone has no build step.
 //
 // Blocks:  {t:'p',c} {t:'h',n,c} {t:'ul'|'ol',start,items:[{task,c}]} {t:'quote',c} {t:'table',align,head,rows} {t:'hr'}
 //          {t:'code',lang,s,open}; at the top level also `raw` (its source) and `live` (still being written).

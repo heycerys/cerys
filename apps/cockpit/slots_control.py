@@ -504,7 +504,7 @@ class ModelSlots:
         return self.get()
 
     def close(self) -> None:
-        """The app is closing: a setup must not go on with nobody to see it."""
+        """Cerys Desktop is closing: a setup must not go on with nobody to see it."""
         with self._lock:
             self._cancelled, stop = True, self._stop
         if stop is not None:

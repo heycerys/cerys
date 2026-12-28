@@ -7,7 +7,7 @@ from __future__ import annotations
 import difflib
 import re
 
-FIXED = ("Cerys", "Hyprland", "Waybar", "Firefox", "Chromium", "Kokoro",
+FIXED = ("Cerys", "Cerys Desktop", "Hyprland", "Waybar", "Firefox", "Chromium", "Kokoro",
          "Parakeet", "Strata", "SearXNG", "Tailscale", "GitHub", "OpenCode", "Claude", "ChatGPT",
          "Python", "JSON")
 

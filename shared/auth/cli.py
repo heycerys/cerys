@@ -1,6 +1,6 @@
 """Command-line helpers for the local entry gate.
 
-Used by ``cerys-app auth`` and by tests. It never echoes or prints a password.
+Used by ``cerys-desktop auth`` and by tests. It never echoes or prints a password.
 """
 
 from __future__ import annotations
@@ -83,12 +83,12 @@ def reset(gate: EntryGate, *, yes: bool = False) -> int:
             print("Cancelled.", file=sys.stderr)
             return 1
     gate.reset(confirm=True)
-    print("Local login removed. Set a new one with: cerys-app auth set-password")
+    print("Local login removed. Set a new one with: cerys-desktop auth set-password")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="cerys-app auth",
+    ap = argparse.ArgumentParser(prog="cerys-desktop auth",
                                  description="Local entry gate")
     ap.add_argument("--state-root", help="override the auth state directory")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
             return set_password(gate, with_state=args.state_root is None)
         if args.cmd == "lock":
             closed = gate.lock()
-            # The key to the encrypted data goes with it, like `cerys-app lock`. A gate in another folder has none.
+            # The key to the encrypted data goes with it, like `cerys-desktop lock`. A gate in another folder has none.
             if args.state_root is None:
                 closed = state_crypto.lock_state() or closed
             print("Locked." if closed else "Already locked.")

@@ -32,12 +32,12 @@ type
 
 proc defaultStateDir(): string =
   let xdg = getEnv("XDG_STATE_HOME")
-  if xdg.len > 0: xdg / "cerys-app"
-  else: getHomeDir() / ".local" / "state" / "cerys-app"
+  if xdg.len > 0: xdg / "cerys-desktop"
+  else: getHomeDir() / ".local" / "state" / "cerys-desktop"
 
 proc defaultSocket(stateDir: string): string =
   let runtime = getEnv("XDG_RUNTIME_DIR")
-  if runtime.len > 0: runtime / "cerys-app" / "cerysd.sock"
+  if runtime.len > 0: runtime / "cerys-desktop" / "cerysd.sock"
   else: stateDir / "run" / "cerysd.sock"
 
 proc defaultStatus(socketPath: string): string =
@@ -181,7 +181,7 @@ proc installStopSignals() =
 
 proc stateRuntimeKey(stateDir: string): string =
   let runtime = getEnv("XDG_RUNTIME_DIR")
-  if runtime.len > 0: runtime / "cerys-app" / "state.key"
+  if runtime.len > 0: runtime / "cerys-desktop" / "state.key"
   else: stateDir / "state.key"
 
 proc stateKeyfile(stateDir: string): string =
@@ -221,7 +221,7 @@ proc run(config: Config) =
   createDir(config.stateDir)
   setFilePermissions(config.stateDir, {fpUserRead, fpUserWrite, fpUserExec})
   holdStateDir(config.stateDir)
-  let dbPath = config.stateDir / "cerys-app.db"
+  let dbPath = config.stateDir / "kernel.db"
   let database = openDb(dbPath)
   for path in [dbPath, dbPath & "-wal", dbPath & "-shm"]:
     if fileExists(path):

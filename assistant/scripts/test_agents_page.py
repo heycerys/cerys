@@ -147,7 +147,7 @@ try:
     wide = b.js("return document.documentElement.scrollWidth <= innerWidth")
     check(wide, "nothing is wider than the phone")
 
-    # Activity: a tab for each add-on the app has, drawn from what it says, and none when it has none
+    # Activity: a tab for each add-on Cerys Desktop has, drawn from what it says, and none when it has none
     b.js("showView('activity'); return 1")
     tabs = "[...document.querySelectorAll('#activityView [data-act]')].map(x => x.innerText).join()"
     check(b.wait(f"{tabs} === 'Think Tank,Garden,Shed'"), "the page has a tab for each add-on", b.js(f"return {tabs}"))

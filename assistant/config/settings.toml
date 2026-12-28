@@ -223,7 +223,7 @@ hidden_allow = [".config", ".local", ".cache", ".bashrc", ".profile", ".zshrc", 
 # "~/private-lessons", name it here by its exact path. Keys and secrets inside it stay off limits.
 not_private = []
 # Folders she can't read at all. The calendar and notes have tools of their own (server/tools/planner.py), so she doesn't need the files.
-deny_paths = ["~/.local/state/cerys-app/planner"]
+deny_paths = ["~/.local/state/cerys-desktop/planner"]
 command_timeout_s = 30
 confirmed_timeout_s = 120
 # Other computers she may work on, over your own SSH: copy
@@ -236,7 +236,7 @@ confirmed_timeout_s = 120
 
 [peers]
 # Messages between two of her, on one computer, through the app's local mailbox. Text only, owner-only, no network. Off: there is
-# one Cerys. dir = "" is ~/.local/state/cerys-app/peers.
+# one Cerys. dir = "" is ~/.local/state/cerys-desktop/peers.
 enabled = false
 name = "cerys-phone"
 desktop = "cerys"

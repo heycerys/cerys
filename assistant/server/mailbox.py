@@ -1,7 +1,7 @@
-"""Local peer mailbox shared with desktop Cerys (the app).
+"""Local peer mailbox shared with desktop Cerys (Cerys Desktop).
 
 Text-only, owner-local and asynchronous: one immutable JSON file per message
-under ``$CERYS_APP_PEER_DIR`` (default ``~/.local/state/cerys-app/peers``), directories
+under ``$CERYS_APP_PEER_DIR`` (default ``~/.local/state/cerys-desktop/peers``), directories
 0700 and files 0600, capped at 200 messages / 14 days. No daemon, socket or
 network. Desktop Cerys's ``peer_send``/``peer_list``/``peer_read`` tools and the
 phone's message tools read and write the same directory.
@@ -9,7 +9,7 @@ phone's message tools read and write the same directory.
 The format matches ``shared/peers.py`` in the app; keep the two compatible. A
 message is data, never authority: reading one never runs anything.
 
-When the app's state key is set up, messages are written sealed as
+When Cerys Desktop's state key is set up, messages are written sealed as
 ``<id>.enc``. While it is locked, sending and reading are refused: never a
 plaintext fallback, never an empty inbox that is really a locked one, and never
 a deletion of something that couldn't be read.
@@ -37,10 +37,10 @@ TOPIC_RE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,47}$")
 
 
 class MailboxLocked(ValueError):
-    """The app's encrypted state is locked."""
+    """Cerys Desktop's encrypted state is locked."""
 
     def __init__(self) -> None:
-        super().__init__("messages are encrypted and the app is locked; log in to the app on the PC first")
+        super().__init__("messages are encrypted and Cerys Desktop is locked; log in to Cerys Desktop on the PC first")
 
 
 class MailboxCorrupt(ValueError):
@@ -65,7 +65,7 @@ def peer_root() -> Path:
         return Path(override).expanduser()
     state = os.environ.get("XDG_STATE_HOME")
     base = Path(state) if state else Path.home() / ".local" / "state"
-    return base / "cerys-app" / "peers"
+    return base / "cerys-desktop" / "peers"
 
 
 def max_messages() -> int:
@@ -116,7 +116,7 @@ def _atomic_write(path: Path, payload: bytes) -> None:
 
 
 class PeerMailbox:
-    """A compatible subset of the app's mailbox (send/list/read/prune + forget)."""
+    """A compatible subset of Cerys Desktop's mailbox (send/list/read/prune + forget)."""
 
     def __init__(self, root: str | Path | None = None, *,
                  max_messages: int | None = None, max_age_days: int | None = None):

@@ -122,7 +122,7 @@
     <FirstModel info={models} onUse={onUseModel} {onModels} />
     <header class="home-hero">
       <div class="hero-copy">
-        <div class="hero-kicker">cerys · local cockpit</div>
+        <div class="hero-kicker">cerys desktop · local cockpit</div>
         <h1>{greeting(new Date().getHours())}, {username || "owner"}</h1>
         <p class="hero-meta">
           <span class="hero-local">{local ? "local" : "cloud"}</span>
@@ -246,14 +246,14 @@
           <span class="sub">local · metadata only</span>
         </div>
         <div class="home-empty" style="text-align:left">
-          <p style="margin:0 0 8px">Requests the app and Cerys make to the outside each write one owner-only row:
+          <p style="margin:0 0 8px">Requests Cerys Desktop and Cerys make to the outside each write one owner-only row:
             destination, purpose, class, bytes, task/receipt and outcome. For a program that goes online by itself,
             like a coding job, the local search or curl in a command of Cerys's, the row names the program.</p>
           <p style="margin:0 0 8px">No URLs, payloads, DNS names in filenames or credentials are stored.
             A denied authorization writes no row because nothing left the machine. Her commands are
-            recognised by their text, so a program the app doesn't know can be missing, and so is what you type yourself.</p>
-          <p style="margin:0">Read it from a terminal with <code>cerys-app egress</code> or
-            <code>cerys-app egress --summary</code>.</p>
+            recognised by their text, so a program Cerys Desktop doesn't know can be missing, and so is what you type yourself.</p>
+          <p style="margin:0">Read it from a terminal with <code>cerys-desktop egress</code> or
+            <code>cerys-desktop egress --summary</code>.</p>
         </div>
       </section>
     </div>

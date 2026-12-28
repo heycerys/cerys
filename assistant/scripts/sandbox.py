@@ -11,7 +11,7 @@ What it can't, and why that needs more than a read-only disk:
 - Sockets. A read-only disk doesn't stop a program from connecting to one, and Docker's, systemd's or their terminal's socket is full control of the
   computer. /run is empty in here, and the kernel refuses every socket that was made outside, wherever it is (/tmp has kitty's and tmux's), also those
   without a file. An older kernel can't tell them apart: there no unix sockets at all.
-- Git. `git status`, which they, the app or their prompt runs a second later outside, starts programs that .git/config names, and hooks. So those are
+- Git. `git status`, which they, Cerys Desktop or their prompt runs a second later outside, starts programs that .git/config names, and hooks. So those are
   read-only, .git can't be swapped for another, and a repository that a command made with such settings is set aside (Box.after).
 - Build caches are her own (~/.cache/cerys/sandbox), not theirs: their next build outside would run what a command left in their.
 
@@ -42,7 +42,7 @@ HER_CODE = ("desk", "scripts", "server", "config", "web", "skills", "systemd")  
 KEY_FOLDERS = (".ssh", ".gnupg", ".password-store", ".pki", ".aws", ".azure", ".kube", ".docker", ".mozilla", ".librewolf", ".thunderbird", ".zen", ".tor", ".android",
                ".config/gh", ".config/glab-cli", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".config/vivaldi", ".config/microsoft-edge", ".config/librewolf",
                ".config/mozilla", ".config/rclone", ".config/gcloud", ".config/op", ".config/Bitwarden", ".config/1Password", ".config/keepassxc", ".config/discord", ".config/Signal",
-               ".config/Element", ".config/hub", ".local/share/keyrings", ".local/share/kwalletd", ".local/share/torbrowser", ".local/share/TelegramDesktop", ".local/state/cerys-app",
+               ".config/Element", ".config/hub", ".local/share/keyrings", ".local/share/kwalletd", ".local/share/torbrowser", ".local/share/TelegramDesktop", ".local/state/cerys-desktop",
                ".local/share/com.heycerys.app", ".cache/mozilla", ".cache/librewolf", ".cache/chromium")
 KEY_FILES = (".claude.json", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".local/share/opencode/auth.json", ".git-credentials", ".emulator_console_auth_token",
              ".config/git/credentials", ".pgpass", ".my.cnf", ".vault-token", ".bash_history", ".zsh_history", ".local/share/fish/fish_history", ".python_history", ".psql_history")

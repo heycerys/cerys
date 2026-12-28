@@ -1,6 +1,6 @@
 """The Council's seats and records, without any model code (standard library only).
 
-Shared by the council engine (council.py) and by the app's Think Tank tab, which reads the think-tank in place and runs
+Shared by the council engine (council.py) and by Cerys Desktop's Think Tank tab, which reads the think-tank in place and runs
 councils as `run.py council --events`. Nothing here calls a model or touches the network.
 """
 

@@ -192,8 +192,8 @@ def check_read(path: str, base: Path | None = None) -> Path:
 
 
 def suggest(path: str, limit: int = 5, base: Path | None = None) -> list[str]:
-    """Same-named folders/files near home, for a path that doesn't exist ("the cerys-app folder on the desktop"
-    means ~/cerys-app, not ~/Desktop/cerys-app). Looks two levels deep, skipping private and noise folders."""
+    """Same-named folders/files near home, for a path that doesn't exist ("the cerys-desktop folder on the desktop"
+    means ~/cerys-desktop, not ~/Desktop/cerys-desktop). Looks two levels deep, skipping private and noise folders."""
     name = Path(path.rstrip("/")).name.lower()
     if not name:
         return []
@@ -996,7 +996,7 @@ def run_command(command: str, cwd: str = "", confirmed: bool = False, timeout_s:
 GUI_WAIT_S = 12.0          # how long open_app/open_url wait for a window to appear
 HANDOFF_GRACE_S = 1.5      # after a launcher exits: how long a new window may still take before we use the open one
 CLOSE_WAIT_S = 3.0         # how long close_window waits for the window to go
-COCKPIT_CLASSES = {"cerys-cockpit"}   # the app: the window they talk to her through
+COCKPIT_CLASSES = {"cerys-cockpit"}   # Cerys Desktop: the window they talk to her through
 _OPENED: list[dict] = []   # {"address", "app", "t"}: windows she opened or brought up, newest last (memory only)
 _opened_lock = threading.Lock()
 
@@ -1017,10 +1017,10 @@ _CLASS_ALIASES = {
     "terminal": _TERMINAL_CLASSES,
     "vs code": _CODE, "vscode": _CODE, "visual studio code": _CODE,
     "file manager": _FILE_MANAGERS, "files": _FILE_MANAGERS,
-    "cerys-app": tuple(COCKPIT_CLASSES), "cockpit": tuple(COCKPIT_CLASSES), "cerys cockpit": tuple(COCKPIT_CLASSES),
+    "cerys-desktop": tuple(COCKPIT_CLASSES), "cerys desktop": tuple(COCKPIT_CLASSES), "cockpit": tuple(COCKPIT_CLASSES), "cerys-desktop cockpit": tuple(COCKPIT_CLASSES),
     "chrome": ("google-chrome", "chromium"),
 }
-_PRETTY = {"firefox": "Firefox", "cerys-cockpit": "Cerys", "kitty": "kitty (terminal)", "code": "VS Code",
+_PRETTY = {"firefox": "Firefox", "cerys-cockpit": "Cerys Desktop", "kitty": "kitty (terminal)", "code": "VS Code",
            "org.gnome.nautilus": "Files", "google-chrome": "Chrome", "chromium": "Chromium", "spotify": "Spotify",
            "discord": "Discord", "obsidian": "Obsidian", "thunar": "Thunar", "librewolf": "LibreWolf",
            "brave-browser": "Brave", "alacritty": "Alacritty (terminal)", "foot": "foot (terminal)"}
@@ -1289,7 +1289,7 @@ def _norm_query(q: str) -> str:
 def _find_windows(query: str, clients: list[dict] | None = None, strict_last: bool = False) -> list[dict]:
     """Windows matching `query`, best match first (then most recently focused). Raises with what IS open.
     'last'/'it' is the window she opened most recently; with nothing of hers open it falls back to the most recent
-    window that isn't the app, unless strict_last (closing): then she has to name it."""
+    window that isn't Cerys Desktop, unless strict_last (closing): then she has to name it."""
     raw = _norm_query(query)
     if not raw:
         raise HandsError("say which window (an app name like firefox, part of its title, 'active' or 'last')")
@@ -1691,7 +1691,7 @@ def focus_window(query: str) -> str:
 
 def _names_cockpit(query: str) -> bool:
     q = _norm_query(query)
-    return any(w in q for w in ("cerys-app", "cockpit")) or q.startswith("0x")
+    return any(w in q for w in ("cerys-desktop", "cerys desktop", "cockpit")) or q.startswith("0x")
 
 
 def close_window(query: str) -> str:
@@ -1700,8 +1700,8 @@ def close_window(query: str) -> str:
     c = matches[0]
     if _is_cockpit(c) and not _names_cockpit(query):
         others = [x for x in clients if not _is_cockpit(x)]
-        raise HandsError("that's the app, the window they're talking to me in, so I left it open (use window 'cerys-app' "
-                         "only if they really want the app closed). " + _open_summary(others))
+        raise HandsError("that's Cerys Desktop, the window they're talking to me in, so I left it open (use window 'cerys-desktop' "
+                         "only if they really want Cerys Desktop closed). " + _open_summary(others))
     hyprctl = _binary("hyprctl")
     addr = str(c.get("address") or "")
     try:
@@ -2085,8 +2085,8 @@ def _input_target(window: str = "") -> str:
         raise HandsError("no window is in front, so the keys would go nowhere. Pass window (e.g. 'firefox'). "
                          + _open_summary(clients))
     if _is_cockpit(c):
-        raise HandsError("The app is in front (they're talking to me there), so the keys would land in the app. Pass window "
-                         "with the app to use, e.g. window 'firefox' (or window 'cerys-app' if the app really is the target). "
+        raise HandsError("Cerys Desktop is in front (they're talking to me there), so the keys would land in Cerys Desktop. Pass window "
+                         "with the app to use, e.g. window 'firefox' (or window 'cerys-desktop' if Cerys Desktop really is the target). "
                          + _open_summary([x for x in clients if not _is_cockpit(x)]))
     return _label(c)
 

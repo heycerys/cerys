@@ -1,6 +1,6 @@
 """Shared test setup: nothing in the test run may talk to the running brain.
 
-Every desk process reports the kind of thing she is doing to the brain (brain_link.ActivityReporter, for the app's Brain
+Every desk process reports the kind of thing she is doing to the brain (brain_link.ActivityReporter, for Cerys Desktop's Brain
 visualizer). The tests drive the real rail, so reporting is off before anything imports cerys.
 """
 import os
@@ -16,7 +16,7 @@ for _name, _file in (("CERYS_USER_MEMORY", "mem.md"), ("CERYS_DESK_CONFIG_DIR", 
     if not _given or any(Path(_given).expanduser().resolve().is_relative_to(Path.home() / _real) for _real in
                          (".local/share/cerys", ".config/cerys", "cerys")):
         os.environ[_name] = os.path.join(_own, _file)
-# never the app's real state: its encryption key, Planner, mailbox or egress ledger
+# never Cerys Desktop's real state: its encryption key, Planner, mailbox or egress ledger
 os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="cerys-test-state-")
 # never her real engine.json (its model name and context window): a path that doesn't exist unless a test writes it
 os.environ.setdefault("CERYS_ENGINE_CONFIG", os.path.join(tempfile.mkdtemp(prefix="cerys-test-engine-"),

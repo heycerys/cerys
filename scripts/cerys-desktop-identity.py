@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Create or show the owner's Ed25519 identity for Cerys approvals.
+"""Create or show the owner's Ed25519 identity for Cerys Desktop approvals.
 
-    scripts/cerys-app-identity.py init
-    scripts/cerys-app-identity.py show --json
+    scripts/cerys-desktop-identity.py init
+    scripts/cerys-desktop-identity.py show --json
 
 The key is a 32-byte seed in hex, stored 0600 in a 0700 directory. It never
 leaves the machine; the kernel only ever registers the public half.
@@ -21,7 +21,7 @@ import cerys_app_client as mc  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Cerys human identity")
+    parser = argparse.ArgumentParser(description="Cerys Desktop human identity")
     parser.add_argument("action", choices=["init", "show"])
     parser.add_argument("--path", default=str(mc.identity_path()))
     parser.add_argument("--human", default=mc.human_id())

@@ -1,6 +1,6 @@
 // The Overview: is everything all right, and does anything need you (server/cerys_app_api.py). Memory only, like the Planner.
 // $, api, unreachable, loadPending, showView and AppData come from app.js and app-data.js.
-import { railWhen } from './planner-dates.js?v=cerys28';
+import { railWhen } from './planner-dates.js?v=cerys29';
 
 const EVERY = 15_000;                                   // while it is on screen, never in the background
 const NAMES = { thinktank: 'Think Tank run', council: 'Think Tank council' };
@@ -64,7 +64,7 @@ function drawNext(next) {
 function drawRunning(data) {
   const rows = data.running.map((r) => row(r.kind === 'job' ? `Coding job: ${r.name}` : NAMES[r.kind] || r.name || r.kind,
     `${STATES[r.state] || 'unknown'}${r.state === 'unknown' ? '' : since(r.started_at)}${typeof r.progress === 'number' ? `, ${r.progress}%` : ''}`));
-  if (data.running.some((r) => r.state === 'unknown')) rows.push(note("The app on your computer stopped reporting, so this may be old."));
+  if (data.running.some((r) => r.state === 'unknown')) rows.push(note("Cerys Desktop on your computer stopped reporting, so this may be old."));
   if (data.running_unknown) rows.push(note("Part of this can't be checked right now."));
   else if (!data.running.length) rows.push(note('Nothing is running.'));
   fill('#ovRunning', ...rows);
@@ -90,7 +90,7 @@ async function load() {
   loadPending();
   HerModels.load();
   try {
-    const data = await (await api('/api/cerys-app/overview')).json();
+    const data = await (await api('/api/cerys-desktop/overview')).json();
     if (mine !== asked || !here()) return;
     drawModel(data.model);
     drawNext(data.next);
@@ -106,7 +106,7 @@ async function load() {
 
 document.addEventListener('cerys-view', (e) => { if (e.detail === 'overview') load(); else { asked += 1; drop(); } });
 document.addEventListener('cerys-model', load);               // she changed models
-document.addEventListener('cerys-app-state', (e) => { if (e.detail.encryption === 'locked' && here()) load(); });
+document.addEventListener('cerys-desktop-state', (e) => { if (e.detail.encryption === 'locked' && here()) load(); });
 document.addEventListener('visibilitychange', () => {
   $('#ovCover').hidden = !(document.hidden && document.body.dataset.view === 'overview');
   if (!document.hidden) load();

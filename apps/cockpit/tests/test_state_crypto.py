@@ -58,7 +58,7 @@ class CryptoPrimitiveTest(unittest.TestCase):
 class KeyLifecycleTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self._tmp.name) / "cerys-app"
+        self.root = Path(self._tmp.name) / "cerys-desktop"
 
     def tearDown(self):
         self._tmp.cleanup()

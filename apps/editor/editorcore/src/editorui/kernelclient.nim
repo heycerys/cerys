@@ -1,4 +1,4 @@
-## Cerys RPC client for the editor front end.
+## Cerys Desktop RPC client for the editor front end.
 ##
 ## The editor is userland: it only speaks the kernel's NDJSON JSON-RPC over the
 ## Unix socket. This module also holds the small pieces a human client needs to
@@ -26,17 +26,17 @@ proc defaultSocket*(): string =
   let override = getEnv("CERYS_APP_SOCKET")
   if override.len > 0: return override
   let runtime = getEnv("XDG_RUNTIME_DIR")
-  if runtime.len > 0: return runtime / "cerys-app" / "cerysd.sock"
+  if runtime.len > 0: return runtime / "cerys-desktop" / "cerysd.sock"
   let state = getEnv("XDG_STATE_HOME")
   let base = if state.len > 0: state else: getHomeDir() / ".local" / "state"
-  base / "cerys-app" / "run" / "cerysd.sock"
+  base / "cerys-desktop" / "run" / "cerysd.sock"
 
 proc defaultIdentityPath*(): string =
   let override = getEnv("CERYS_APP_IDENTITY")
   if override.len > 0: return expandTilde(override)
   let config = getEnv("XDG_CONFIG_HOME")
   let base = if config.len > 0: config else: getHomeDir() / ".config"
-  base / "cerys-app" / "identity.key"
+  base / "cerys-desktop" / "identity.key"
 
 proc humanId*(): string =
   let explicit = getEnv("CERYS_APP_HUMAN")
@@ -159,11 +159,11 @@ proc loadSeed*(path = ""): seq[byte] =
   let source = if path.len > 0: expandTilde(path) else: defaultIdentityPath()
   if not fileExists(source):
     raise newException(IOError,
-      "no Cerys identity at " & source &
-      "; run scripts/cerys-app-identity.py init")
+      "no Cerys Desktop identity at " & source &
+      "; run scripts/cerys-desktop-identity.py init")
   result = decodeHex(readFile(source).strip)
   if result.len != 32:
-    raise newException(ValueError, "the Cerys identity seed must be 32 bytes")
+    raise newException(ValueError, "the Cerys Desktop identity seed must be 32 bytes")
 
 proc signDetached*(seed: seq[byte], message: string): string =
   ensureSodium()

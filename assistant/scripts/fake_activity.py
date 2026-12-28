@@ -1,4 +1,4 @@
-"""Made-up Think Tank results for the Activity page's tests, with things in them that must never come out. fill(folder) points the app's readers at them; call it before the server is used. Never the owner's real results."""
+"""Made-up Think Tank results for the Activity page's tests, with things in them that must never come out. fill(folder) points Cerys Desktop's readers at them; call it before the server is used. Never the owner's real results."""
 import json
 import os
 from pathlib import Path

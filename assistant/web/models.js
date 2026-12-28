@@ -1,6 +1,6 @@
 'use strict';
 // Her models, on the Overview and in Settings (server/model_switch.py): her slots, and what else the computer can run. One switch, and it is everyone's: this app,
-// the app and the programs that use her. Uses $, api, S, unreachable, loadModelStatus and scheduleReconnect from app.js.
+// Cerys Desktop and the programs that use her. Uses $, api, S, unreachable, loadModelStatus and scheduleReconnect from app.js.
 const HerModels = (() => {
   let slots = [], others = [], start = { chosen: true }, now = '', all = false, job = { running: false, error: '' }, note = '', timer = null, asked = 0, chosen = null;
 
@@ -88,7 +88,7 @@ const HerModels = (() => {
     chosen = s.other ? { name: s.name, other: true } : { slot: s.slot, name: s.name, agreed: false };
     $('#modelHead').textContent = s.other ? `Use ${s.title}?` : `Switch to ${s.title}?`;
     $('#modelText').textContent = s.remote ? '' : s.other ? 'Your computer loads it and tests it with a few fixed questions: does it answer, does it use tools, does it see '
-      + 'pictures. Then she uses it everywhere. If it doesn\'t work, she keeps the model she has.' : 'She changes everywhere: in this app, in the app and for programs that use her. Her engine restarts, '
+      + 'pictures. Then she uses it everywhere. If it doesn\'t work, she keeps the model she has.' : 'She changes everywhere: in this app, in Cerys Desktop and for programs that use her. Her engine restarts, '
       + 'so she can\'t answer for a moment, and her first answer takes longer while the model loads.';
     $('#modelYes').textContent = s.other ? 'Test and use' : 'Switch';
     $('#modelError').textContent = '';

@@ -1,4 +1,4 @@
-"""The owner's calendar and notes (the app's Planner), by voice in the app and on the phone.
+"""The owner's calendar and notes (Cerys Desktop's Planner), by voice in Cerys Desktop and on the phone.
 
 The logic is the desk's own (desk/planner_tools.py): the same five tools, time phrases, checks and questions over the
 same store. That file is loaded here as a second instance with this side's hooks, so there is one copy to keep right.
@@ -33,7 +33,7 @@ def _load():
 
 
 def closed() -> str | None:
-    """Why the Planner is closed to her right now, or None. Also puts the app's modules within reach."""
+    """Why the Planner is closed to her right now, or None. Also puts Cerys Desktop's modules within reach."""
     host = (urlsplit(str(settings["model"]["base_url"])).hostname or "").lower()
     if host not in ("127.0.0.1", "localhost", "::1"):
         return "the Planner stays on this computer, and the model in use runs somewhere else"
@@ -43,7 +43,7 @@ def closed() -> str | None:
     try:
         cerys_app_link.shared("planner")
     except ImportError:
-        return "The app isn't installed here"
+        return "Cerys Desktop isn't installed here"
     return None
 
 
@@ -52,8 +52,8 @@ logic = _load()
 
 def _why(e: Exception) -> str:
     if type(e).__name__ == "PlannerLocked":
-        return ("the Planner is encrypted and locked. The user can open it with their the app password: on the phone in Settings, "
-                "The app's data; on the computer by unlocking the app")
+        return ("the Planner is encrypted and locked. The user can open it with their Cerys Desktop password: on the phone in Settings, "
+                "Cerys Desktop's data; on the computer by unlocking Cerys Desktop")
     return str(e)
 
 
@@ -76,7 +76,7 @@ def _plan(name: str, args: dict):
 def _ask(name: str):
     def ask(args: dict) -> dict:
         if len(json.dumps(args)) > MAX_ARGS:
-            raise ToolError("that is too much text for one confirmation; ask the owner to edit it in the app")
+            raise ToolError("that is too much text for one confirmation; ask the owner to edit it in Cerys Desktop")
         question, version, _run = _plan(name, args)
         return {"question": question[0].upper() + question[1:], "version": version}
     return ask

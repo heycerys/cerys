@@ -7,7 +7,7 @@ Examples:
   python run.py --list-models                      list configured provider models
   python run.py --test-model                       test the configured model route
   python run.py --industry "developer tooling" --dry-run
-  python run.py --industry "farming" --events      JSON lines on stdout (the app's Think Tank tab runs this)
+  python run.py --industry "farming" --events      JSON lines on stdout (Cerys Desktop's Think Tank tab runs this)
   python run.py ask --question "..."               any question, or a situation to get out of (on this computer's models only)
   python run.py council --idea 12                  convene the council on idea 12 (the debate prints as it goes)
   python run.py council --motion "..." --events    JSON lines on stdout, gavel commands on stdin (see council.py)
@@ -238,7 +238,7 @@ def _run_events(args: argparse.Namespace, cfg: dict, industry: str) -> int:
     """One run, reporting as JSON lines on stdout: start, stage, progress, log, done (or error / busy), and search_request when it wants to
     search: the answer comes back on stdin (:func:`_answers`).
 
-    The app's Think Tank tab runs this and shows the events; SIGTERM (its Stop button) ends the run cleanly."""
+    Cerys Desktop's Think Tank tab runs this and shows the events; SIGTERM (its Stop button) ends the run cleanly."""
     lock = threading.Lock()
 
     def emit(event: dict) -> None:
@@ -363,7 +363,7 @@ def _council(args: argparse.Namespace) -> int:
 
 
 def _council_commands(chamber: "council.Council", emit) -> None:
-    """The parent process's commands, one JSON object per line on stdin (the app's gavel)."""
+    """The parent process's commands, one JSON object per line on stdin (Cerys Desktop's gavel)."""
     for raw in sys.stdin:
         raw = raw.strip()
         if not raw:
@@ -482,13 +482,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--role", choices=list(ROLE_KEYS), default=None, help="Role to test")
     parser.add_argument("--test-model", action="store_true", help="Send a tiny test request to the model")
     parser.add_argument("--events", action="store_true",
-                        help="Run with JSON-line events on stdout instead of a log (for the app's Think Tank tab)")
+                        help="Run with JSON-line events on stdout instead of a log (for Cerys Desktop's Think Tank tab)")
     parser.add_argument("--origin", default="command line", help=argparse.SUPPRESS)
     ask_args = parser.add_argument_group("ask", "with the 'ask' command (--constraint sets limits)")
     ask_args.add_argument("--question", "-q", default=None, help="Anything: a niche question, or a situation to get out of")
     ask_args.add_argument("--kind", choices=list(ask.KINDS), default="auto", help="ideas, scenario, or let it decide")
     ask_args.add_argument("--about-app", action=argparse.BooleanOptionalAction, default=None,
-                          help="Read the app's own documents first (default: when the question mentions Cerys)")
+                          help="Read Cerys Desktop's own documents first (default: when the question mentions Cerys)")
     council_args = parser.add_argument_group("council", "with the 'council' command")
     council_args.add_argument("--run", default=None, help="Let the council debate the best answers of this run or question")
     council_args.add_argument("--idea", type=int, default=None, help="Convene the council on this idea id")
@@ -498,7 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
                               help="Seat (or don't seat) the Pragmatist as a fourth seat")
     council_args.add_argument("--constraint", default=None, help="A constraint every seat must respect")
     council_args.add_argument("--from-stdin", action="store_true",
-                              help="Read {motion, constraint} as JSON from the first stdin line (the app uses this)")
+                              help="Read {motion, constraint} as JSON from the first stdin line (Cerys Desktop uses this)")
     parser.add_argument("--version", action="version", version=f"AI Think Tank {__version__}")
     return parser
 

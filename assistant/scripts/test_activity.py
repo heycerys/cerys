@@ -1,4 +1,4 @@
-"""Tests for her live activity feed (the Brain visualizer in the app) and her one shared voice.
+"""Tests for her live activity feed (the Brain visualizer in Cerys Desktop) and her one shared voice.
 
 - server/activity.py: the whitelist (kinds and tool names only, never words), watchers, bounded queues, threads.
 - The chat loop reports turn/tool/tokens/pending/error with who asked (X-Cerys-Client), and never the text.
@@ -6,7 +6,7 @@
   and the watcher is gone when the stream closes.
 - The voice socket reports hear/stt; /api/tts reports speak; /api/stt reports stt.
 - The phone's home-screen brain: at most two phone watchers (a newer one replaces the oldest), and web/brain.js is
-  the app's brain node for node.
+  Cerys Desktop's brain node for node.
 - One shared voice (data/voice.json, 0600): /api/voices shows it, PUT /api/voices/current sets it (known voices only),
   and a TTS request that names no voice uses it.
 
@@ -29,7 +29,7 @@ from pathlib import Path
 TMP = Path(tempfile.mkdtemp(prefix="assistant-activity-"))
 os.environ["ASSISTANT_DATA_DIR"] = str(TMP / "data")
 os.environ["ASSISTANT_WORKSPACE"] = str(TMP / "workspace")
-os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never the app's real state: its key, Planner or mailbox
+os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never Cerys Desktop's real state: its key, Planner or mailbox
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")  # never the owner's slots, API models or their keys
 os.environ.setdefault("CERYS_APP_PEER_DIR", str(TMP / "peers"))
 
@@ -106,11 +106,11 @@ def whitelist():
     check(c({"kind": "engine", "state": "waking"})["state"] == "waking", "engine waking passes")
     check(c({"kind": "voice", "voice": "../../etc"}) is None and c({"kind": "voice", "voice": "af_heart"}) is not None,
           "voice events carry only a voice name")
-    check(c({"kind": "turn", "phase": "start", "src": "cerys-app-voice"})["src"] == "cerys-app-voice"
+    check(c({"kind": "turn", "phase": "start", "src": "cerys-desktop-voice"})["src"] == "cerys-desktop-voice"
           and c({"kind": "turn", "src": "evil"})["src"] == "app", "sources are a fixed set (unknown = app)")
     check(c({"kind": "turn", "phase": "sideways"}) == {"type": "activity", "kind": "turn", "src": "app"},
           "unknown phases are dropped")
-    check(activity.source(" Cerys-App-Voice ") == "cerys-app-voice" and activity.source(None) == "app", "source() normalises")
+    check(activity.source(" Cerys-Desktop-Voice ") == "cerys-desktop-voice" and activity.source(None) == "app", "source() normalises")
     # her shapes: a known form, and for "word" a short clean word; anything else is dropped
     check(c({"kind": "form", "form": "galaxy", "text": "secret"}) == {"type": "activity", "kind": "form",
           "form": "galaxy", "src": "app"}, "a form event keeps only its form")
@@ -201,7 +201,7 @@ def chat_loop():
         return [ev async for ev in llm.chat(cid, "tell me about marmalade in zanzibar", src=src)]
 
     with Spy() as spy:
-        evs = asyncio.run(turn("cerys-app-voice"))
+        evs = asyncio.run(turn("cerys-desktop-voice"))
     kinds = spy.kinds()
     check(any(e["type"] == "done" for e in evs), "the turn itself still runs normally")
     check(kinds[0] == "turn" and spy.events[0]["phase"] == "start" and kinds[-1] == "turn"
@@ -213,7 +213,7 @@ def chat_loop():
     toks = [e for e in spy.events if e["kind"] == "tokens"]
     check(toks and sum(e["n"] for e in toks) >= 5, "the words are counted", str(toks))
     check(len(toks) <= 3, "word counts are coalesced, not one event per word", str(len(toks)))
-    check(all(e["src"] == "cerys-app-voice" for e in spy.events), "every event says who asked")
+    check(all(e["src"] == "cerys-desktop-voice" for e in spy.events), "every event says who asked")
     bad = leaks(spy.events)
     check(not bad, "no words, queries or results in any event", ", ".join(bad))
 
@@ -346,9 +346,9 @@ def routes():
 
         # sources on the voice routes
         with Spy() as spy:
-            r = client.post("/api/tts", headers={**h, "x-cerys-client": "cerys-app-voice"},
+            r = client.post("/api/tts", headers={**h, "x-cerys-client": "cerys-desktop-voice"},
                             json={"text": "Hello there.", "format": "wav"})
-        check(r.status_code == 200 and {"type": "activity", "kind": "speak", "src": "cerys-app-voice"} in spy.events,
+        check(r.status_code == 200 and {"type": "activity", "kind": "speak", "src": "cerys-desktop-voice"} in spy.events,
               "/api/tts reports speak with its source", str(spy.events))
         buf = io.BytesIO()
         with wave.open(buf, "wb") as w:
@@ -371,7 +371,7 @@ def routes():
             r = client.put("/api/voices/current", headers=h, json={"voice": pick})
         check(r.status_code == 200 and r.json()["current"] == pick, "PUT /api/voices/current sets her voice")
         check({"type": "activity", "kind": "voice", "src": "app", "voice": pick} in spy.events,
-              "a voice change is announced to watchers (the app's dropdown follows the phone)")
+              "a voice change is announced to watchers (Cerys Desktop's dropdown follows the phone)")
         p = DATA_DIR / "voice.json"
         check(p.exists() and stat.S_IMODE(p.stat().st_mode) == 0o600, "the choice is stored owner-only (0600)")
         j = client.get("/api/voices", headers=h).json()
@@ -416,7 +416,7 @@ def voice_socket():
     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2")
     with TestClient(app, base_url="https://workstation.example:8443") as client, Spy() as spy:
         with client.websocket_connect("/api/voice", headers={"tailscale-user-login": login,
-                                                             "x-cerys-client": "cerys-app-voice"}) as ws:
+                                                             "x-cerys-client": "cerys-desktop-voice"}) as ws:
             ws.send_json({"type": "auth", "token": TOKEN})
             check(ws.receive_json()["type"] == "ready", "voice socket ready")
             ws.send_json({"type": "resume"})
@@ -431,12 +431,12 @@ def voice_socket():
     kinds = [(e["kind"], e.get("phase")) for e in spy.events]
     check(("hear", None) in kinds and ("stt", "start") in kinds and ("stt", "done") in kinds,
           "the voice socket reports hearing and transcribing", str(kinds))
-    check(all(e["src"] == "cerys-app-voice" for e in spy.events), "with the source from X-Cerys-Client")
+    check(all(e["src"] == "cerys-desktop-voice" for e in spy.events), "with the source from X-Cerys-Client")
     check(not leaks(spy.events) and "weather" not in json.dumps(spy.events), "and never the words")
 
 
 def shape_tool():
-    """The `shape` tool (her form in the app's Brain): validates, publishes one whitelisted event, stores nothing."""
+    """The `shape` tool (her form in Cerys Desktop's Brain): validates, publishes one whitelisted event, stores nothing."""
     tool = tools.REGISTRY.get("shape")
     check(tool is not None and not tool.confirmable(), "the shape tool is registered and needs no tap")
     check(set(tool.parameters["properties"]["form"]["enum"]) == set(activity.FORMS), "its forms are the whitelist")
@@ -460,7 +460,7 @@ def shape_tool():
     if desk_app.exists():
         import re as _re
         ids = _re.findall(r'\{ id: "([a-z]+)", label: "[^"]*", family:', desk_app.read_text())
-        check(tuple(ids) == activity.FORMS, "the brain's forms match the app's Brain list", str(ids))
+        check(tuple(ids) == activity.FORMS, "the brain's forms match Cerys Desktop's Brain list", str(ids))
     prompt = (Path(__file__).resolve().parent.parent / "config" / "system_prompt.md").read_text()
     check("shape" in prompt and "asked=true" in prompt and "never just say you did" in prompt,
           "her prompt's tool list tells her to call shape when asked (the voice fix)")
@@ -509,7 +509,7 @@ def asked_shape():
 
     async def turn(text):
         cid = db.new_conversation()
-        return cid, [ev async for ev in llm.chat(cid, text, src="cerys-app-voice")]
+        return cid, [ev async for ev in llm.chat(cid, text, src="cerys-desktop-voice")]
 
     with Spy() as spy:
         cid, evs = asyncio.run(turn("Hey Cerys, turn into a galaxy"))
@@ -536,14 +536,14 @@ def asked_shape():
 
 # ---------------------------------------------------------------- the phone's home-screen brain
 def phone_watchers():
-    """The phone's brain watches the same feed as the app's: at most PHONE_WATCHERS at a time, a newer one replaces the
-    oldest (its stream is told to end), so a phone that slept with its stream open never blocks the app's Brain."""
+    """The phone's brain watches the same feed as Cerys Desktop's: at most PHONE_WATCHERS at a time, a newer one replaces the
+    oldest (its stream is told to end), so a phone that slept with its stream open never blocks Cerys Desktop's Brain."""
     async def run():
-        desk_app = activity.subscribe("cerys-app")
+        desk_app = activity.subscribe("cerys-desktop")
         p1 = activity.subscribe("phone")
         p2 = activity.subscribe("phone")
         try:
-            check(activity.watching() == 3, "The app's Brain and two phone brains watch together", str(activity.watching()))
+            check(activity.watching() == 3, "Cerys Desktop's Brain and two phone brains watch together", str(activity.watching()))
             p3 = activity.subscribe("phone")
             await asyncio.sleep(0.02)
             check(activity.watching() == 3, "a third phone watcher replaces the oldest", str(activity.watching()))
@@ -551,7 +551,7 @@ def phone_watchers():
             activity.publish({"kind": "think", "src": "desk"})
             await asyncio.sleep(0.02)
             got = [q.get_nowait()["kind"] if q.qsize() else None for q in (desk_app, p2, p3)]
-            check(got == ["think"] * 3 and p1.empty(), "events reach the app and the phones, not the replaced one", str(got))
+            check(got == ["think"] * 3 and p1.empty(), "events reach Cerys Desktop and the phones, not the replaced one", str(got))
             other = activity.subscribe()
             p4 = activity.subscribe("phone")             # the cap is full: a phone still gets in by replacing its own
             await asyncio.sleep(0.02)
@@ -609,7 +609,7 @@ import(pathToFileURL(desk_app).href).then((m) => {
 
 
 def phone_brain():
-    """web/brain.js is the app's brain node for node (same nodes, threads, regions), and keeps and sends nothing; the
+    """web/brain.js is Cerys Desktop's brain node for node (same nodes, threads, regions), and keeps and sends nothing; the
     phone watches the feed only while her brain is on screen."""
     import re
     import subprocess
@@ -624,14 +624,14 @@ def phone_brain():
     check("ev.kind !== 'form'" in app_js, "the phone's brain stays a brain (no shapes)")
     desk_app = Path(__file__).resolve().parents[2] / "apps/cockpit/ui/src/lib/brain/geometry.js"
     if not shutil.which("node") or not desk_app.exists():
-        print("skip: node or the app's geometry.js missing (the same-brain check)")
+        print("skip: node or Cerys Desktop's geometry.js missing (the same-brain check)")
         return
     r = subprocess.run(["node", "-e", PHONE_BRAIN_JS, str(root / "web/brain.js"), str(desk_app)],
                        capture_output=True, text=True, timeout=60)
     got = json.loads(r.stdout or "{}")
     check(got.get("count", [0, 1])[0] == got.get("count", [0, 1])[1] and all(
         got.get(k) for k in ("positions", "lines", "regions", "sizes", "phases")),
-        "the phone's brain is the app's brain, node for node", str(got) or r.stderr[-300:])
+        "the phone's brain is Cerys Desktop's brain, node for node", str(got) or r.stderr[-300:])
 
 
 def main():

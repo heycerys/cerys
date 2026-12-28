@@ -39,7 +39,7 @@ CONFIG_KEYS = ("model", "ollama_url", "num_ctx", "max_tool_rounds", "auto_compac
 _CERYS_CMD = jobs.agent_commands().get("cerys") or []
 _CERYS_BIN = _CERYS_CMD[0] if _CERYS_CMD else ""
 MARKERS = tuple(dict.fromkeys(
-    m for m in ("cerys-app/apps/cerys/cerys.py", "cerys-app/apps/cerys/cerys", _CERYS_BIN,
+    m for m in ("cerys-desktop/apps/cerys/cerys.py", "cerys-desktop/apps/cerys/cerys", _CERYS_BIN,
                 str(Path(_CERYS_BIN).with_suffix(".py")) if _CERYS_BIN else "")
     if m))
 THINK_LEVELS = ("off", "low", "medium", "high")

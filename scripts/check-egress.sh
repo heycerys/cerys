@@ -45,7 +45,7 @@ required = [
     (CERYS + "/skills.py", "net_ledger.record_url"),
     (CERYS + "/net_ledger.py", "def record_process"),
     ("apps/cockpit/gateway.py", 'if kind == "egress"'),
-    ("bin/cerys-app", "def cmd_egress("),
+    ("bin/cerys-desktop", "def cmd_egress("),
 ]
 missing = []
 for name, marker in required:

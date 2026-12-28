@@ -89,7 +89,7 @@ def _owner_dir(path: Path) -> Path:
 
 
 def _emit_notice(markup: str) -> None:
-    """Additive in-app notice for attached frontends (Cerys Cockpit/Repl via cerys.RAIL)."""
+    """Additive in-app notice for attached frontends (Cerys Desktop/Repl via cerys.RAIL)."""
     try:
         import sys
         cerys = sys.modules.get("cerys")

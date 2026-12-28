@@ -1,4 +1,4 @@
-"""Event reminders for the Planner: ``cerys-app planner remind`` and the switch that runs it each minute.
+"""Event reminders for the Planner: ``cerys-desktop planner remind`` and the switch that runs it each minute.
 
 Off until the owner turns it on. Turning it on installs a systemd **user** timer; turning it off removes the timer and
 its unit files. Nothing stays resident and nothing uses the network: each run reads the calendar, shows what came due
@@ -32,9 +32,9 @@ except ImportError:  # pragma: no cover - platform
     fcntl = None
 
 LATE = timedelta(hours=1)               # after a sleep, older ones stay quiet
-UNIT = "cerys-app-planner-remind"
-CERYS_APP = Path(__file__).resolve().parent.parent / "bin" / "cerys-app"
-PAUSED = "Reminders are paused while the app is locked"
+UNIT = "cerys-desktop-planner-remind"
+CERYS_APP = Path(__file__).resolve().parent.parent / "bin" / "cerys-desktop"
+PAUSED = "Reminders are paused while Cerys Desktop is locked"
 HIDDEN = "You have an event"
 
 
@@ -109,12 +109,12 @@ def turn_on() -> dict:
     folder = _units()
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{UNIT}.service").write_text(
-        f"[Unit]\nDescription=Cerys Planner reminders\n\n[Service]\nType=oneshot\n{env}"
+        f"[Unit]\nDescription=Cerys Desktop Planner reminders\n\n[Service]\nType=oneshot\n{env}"
         f"ExecStart={_quoted(CERYS_APP)} planner remind\n"
         # Without this the journal gets two lines every minute.
         "LogLevelMax=notice\nNoNewPrivileges=yes\nUMask=0077\n", encoding="utf-8")
     (folder / f"{UNIT}.timer").write_text(
-        "[Unit]\nDescription=Check the app's Planner for due reminders\n\n"
+        "[Unit]\nDescription=Check Cerys Desktop's Planner for due reminders\n\n"
         "[Timer]\nOnCalendar=*-*-* *:*:00\nAccuracySec=1s\n\n[Install]\nWantedBy=timers.target\n", encoding="utf-8")
     try:
         _systemctl("daemon-reload")
@@ -159,7 +159,7 @@ def _iso(moment: datetime) -> str:
 
 def _notify(title: str, body: str) -> bool:
     try:
-        return subprocess.run(["notify-send", "-a", "Cerys", "-t", "60000", "--", title, body],
+        return subprocess.run(["notify-send", "-a", "Cerys Desktop", "-t", "60000", "--", title, body],
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               timeout=10).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
@@ -187,7 +187,7 @@ def run(now: datetime | None = None, *, store: PlannerStore | None = None,
             found = (store or PlannerStore()).due(after, now)
         except PlannerLocked:
             if not data["paused"]:
-                data["paused"] = notify(PAUSED, "Log in to the app to get them again.")
+                data["paused"] = notify(PAUSED, "Log in to Cerys Desktop to get them again.")
             return 0
         data["paused"] = False
         shown = 0
@@ -202,7 +202,7 @@ def run(now: datetime | None = None, *, store: PlannerStore | None = None,
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="cerys-app planner")
+    parser = argparse.ArgumentParser(prog="cerys-desktop planner")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("remind", help="show reminders that are due now (the timer runs this)")
     p = sub.add_parser("reminders", help="turn event reminders on or off")

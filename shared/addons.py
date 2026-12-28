@@ -1,6 +1,6 @@
-"""Parts of the app that are not in every copy of it.
+"""Parts of Cerys Desktop that are not in every copy of it.
 
-Everything in ``addons/<name>/`` belongs to one add-on, and the rest of the app never names one: it asks this module what is there.
+Everything in ``addons/<name>/`` belongs to one add-on, and the rest of Cerys Desktop never names one: it asks this module what is there.
 The public copy is the same code without that folder. An add-on is its ``addon.json``::
 
     {"name": "garden", "label": "Garden", "tab": "garden", "order": 10, "aliases": ["plants"]}
@@ -9,11 +9,11 @@ and any of these files, each for one place that asks for it:
 
     cockpit.py     the cockpit's commands and what it runs (apps/cockpit/addon_api.py)
     surface.py     a tab of the terminal workspace (shared/surfaces.py)
-    state_cli.py   more ``cerys-app state`` commands (shared/state_cli.py)
+    state_cli.py   more ``cerys-desktop state`` commands (shared/state_cli.py)
     phone.py       a part of the phone's Activity page (Cerys's server/cerys_app_api.py)
     ui/index.js    its tab in the cockpit (apps/cockpit/ui/src/lib/addons.js)
 
-The app trusts an add-on as much as itself: it is code of the owner's, not a plugin. One that can't be loaded is left out with a
+Cerys Desktop trusts an add-on as much as itself: it is code of the owner's, not a plugin. One that can't be loaded is left out with a
 line on stderr, and nothing else stops working.
 """
 
@@ -41,7 +41,7 @@ def found() -> list[dict[str, Any]]:
             rows.append({"name": row["name"], "label": row["label"], "tab": row["tab"], "order": int(row.get("order", 100)),
                          "aliases": [str(x) for x in row.get("aliases", [])]})
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            print(f"cerys-app: the add-on {path.parent.name} is left out: {exc}", file=sys.stderr)
+            print(f"cerys-desktop: the add-on {path.parent.name} is left out: {exc}", file=sys.stderr)
     return sorted(rows, key=lambda row: (row["order"], row["name"]))
 
 
@@ -65,8 +65,8 @@ def each(module: str) -> list[tuple[dict[str, Any], ModuleType]]:
     for row in found():
         try:
             loaded = load(row["name"], module)
-        except Exception as exc:  # noqa: BLE001 - one broken add-on must not take the app with it
-            print(f"cerys-app: {row['name']}/{module}.py is left out: {type(exc).__name__}: {exc}", file=sys.stderr)
+        except Exception as exc:  # noqa: BLE001 - one broken add-on must not take Cerys Desktop with it
+            print(f"cerys-desktop: {row['name']}/{module}.py is left out: {type(exc).__name__}: {exc}", file=sys.stderr)
             continue
         if loaded is not None:
             out.append((row, loaded))

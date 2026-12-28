@@ -11,7 +11,7 @@ What a place can be: a path under the home folder, or a folder by its spoken nam
   like secrets are left out of it.
 - otherwise a new folder <place>/<name>.
 Why this is safe without the list: only the owner's own typed or spoken words name the folder. Her model still can't: its own calls
-stay limited to the projects on the list. Hidden folders, everything outside the home folder, and Cerys's and the app's own data stay out.
+stay limited to the projects on the list. Hidden folders, everything outside the home folder, and Cerys's and Cerys Desktop's own data stay out.
 
 Without an agent named, `default_agent` in [jobs] does the work: Cerys herself, on this computer. Claude Code sends the project's code to
 Anthropic, so it is only used when asked for.
@@ -155,7 +155,7 @@ def _first_commit(folder: Path) -> None:
     """A folder with files but no git history: give it one, without what looks like a secret. Its files aren't touched."""
     for root in jobs.PROTECTED_DIRS:
         if folder == root.resolve() or folder.is_relative_to(root.resolve()):
-            raise ValueError("that folder belongs to me or to the app; choose another one")
+            raise ValueError("that folder belongs to me or to Cerys Desktop; choose another one")
     count = size = 0
     for at, dirs, files in os.walk(folder):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]

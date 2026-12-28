@@ -90,7 +90,7 @@ class AutoLockTest(unittest.TestCase):
     def test_a_session_that_ran_out_is_an_auto_lock_and_one_ended_early_is_not(self):
         host = self.host()
         host.note_session(self.gate.check_session())
-        self.gate.lock()                                   # `cerys-app lock` in a terminal
+        self.gate.lock()                                   # `cerys-desktop lock` in a terminal
         host.lapse()
         self.assertEqual(len(self.stopped()), 3)
         host = self.host()

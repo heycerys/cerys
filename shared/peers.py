@@ -6,7 +6,7 @@ message, one read cursor per peer, no daemon, no socket, no telemetry.
 
 When the B3 state key is unlocked, message bodies are stored as
 ``inbox/<id>.enc``; legacy ``.json`` messages are readable and can
-be migrated explicitly with ``cerys-app state migrate-mailbox``. A keyfile that is
+be migrated explicitly with ``cerys-desktop state migrate-mailbox``. A keyfile that is
 present but locked refuses private mailbox content instead of falling back to
 plaintext.
 
@@ -55,7 +55,7 @@ def peer_root() -> Path:
         return Path(override).expanduser()
     state = os.environ.get("XDG_STATE_HOME")
     base = Path(state) if state else Path.home() / ".local" / "state"
-    return base / "cerys-app" / "peers"
+    return base / "cerys-desktop" / "peers"
 
 
 def _normalize(value: Any, *, label: str, pattern: re.Pattern,
@@ -141,7 +141,7 @@ class PeerMailbox:
     def _require_key(self, *, write: bool = False) -> None:
         if self.locked:
             raise PeerLockedError(
-                "encrypted state is locked; run `cerys-app state unlock` first")
+                "encrypted state is locked; run `cerys-desktop state unlock` first")
 
     def _paths(self) -> list[Path]:
         try:
@@ -160,7 +160,7 @@ class PeerMailbox:
         if path.suffix == ".enc":
             if self.key is None:
                 raise PeerLockedError(
-                    "encrypted state is locked; run `cerys-app state unlock` first")
+                    "encrypted state is locked; run `cerys-desktop state unlock` first")
             try:
                 raw = state_crypto.decrypt_blob(self.key, raw)
             except state_crypto.StateCryptoError as exc:
@@ -325,7 +325,7 @@ class PeerMailbox:
         self._require_key(write=True)
         if self.key is None:
             raise PeerLockedError(
-                "no state key is available; run `cerys-app state unlock` first")
+                "no state key is available; run `cerys-desktop state unlock` first")
         planned: list[str] = []
         skipped: list[str] = []
         errors: list[dict] = []

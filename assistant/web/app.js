@@ -3,7 +3,7 @@
 // Voice path: MediaRecorder (audio/mp4 on iOS) -> /api/stt (faster-whisper) -> /api/chat (SSE)
 //             -> sentence chunks -> /api/tts (Kokoro) -> one reused <audio> element.
 // Three views: her brain (home: tap her to talk, hands-free), the chat, and settings, reached from the
-// menu at the top left. The brain is the app's brain (brain.js) and lights up from the same live feed (GET /api/activity).
+// menu at the top left. The brain is Cerys Desktop's brain (brain.js) and lights up from the same live feed (GET /api/activity).
 
 const $ = (s) => document.querySelector(s);
 const store = {
@@ -18,7 +18,7 @@ const S = {
   cid: null,
   phase: 'idle',
   speak: store.get('speak', true),
-  // Her voice is one shared choice on the brain (set here or in the app's Brain module). A voice this phone chose before
+  // Her voice is one shared choice on the brain (set here or in Cerys Desktop's Brain module). A voice this phone chose before
   // that is moved to the brain once (loadVoices) and then forgotten here.
   oldVoice: store.get('voice', null),
   speed: store.get('speed', null),
@@ -49,8 +49,8 @@ async function api(path, opts = {}) {
 }
 
 // ---------------- Her brain (home) ----------------
-// brain.js draws the app's brain. What lights it up: her activity from the brain's live feed (GET /api/activity, kinds
-// only, never words; the same feed the app's Brain watches), and this phone's own voice chat (your mic level, her voice's
+// brain.js draws Cerys Desktop's brain. What lights it up: her activity from the brain's live feed (GET /api/activity, kinds
+// only, never words; the same feed Cerys Desktop's Brain watches), and this phone's own voice chat (your mic level, her voice's
 // loudness). When the feed isn't connected, this phone's own turns light it instead (localAct). Nothing is kept.
 const Brain = (() => {
   let b = null;
@@ -1733,7 +1733,7 @@ confirmTap($('#forgetAll'), 'Tap again to delete it all', async () => {
   updateBanner();
   renderEmpty();
   $('#forgetMsg').textContent = 'Done. Conversations, photos, logs, latency numbers, reminders, pending actions, coding jobs, what scheduled tasks printed, messages with desktop Cerys and background-reply scratch are gone, and what the Repls kept: saved chats, undo copies, command output, web searches and pictures. Your notes, memory, files, scheduled tasks and new project folders are still there. Telegram is unpaired; the chat over there is yours to delete.'
-    + (r.removed?.peer_messages_locked ? ' Messages with desktop Cerys are NOT deleted: they are encrypted and the app is locked. Log in to the app on the PC, then do this again.' : '');
+    + (r.removed?.peer_messages_locked ? ' Messages with desktop Cerys are NOT deleted: they are encrypted and Cerys Desktop is locked. Log in to Cerys Desktop on the PC, then do this again.' : '');
   loadReminders(); loadJobs(); updateNotifyStatus(); Telegram.load();
   loadSettingsLists();
 });
@@ -1778,7 +1778,7 @@ async function loadVoices() {
   }
   $('#speedOut').textContent = (+range.value).toFixed(2) + '×';
 }
-// One voice everywhere: picking it here changes it in the app's Brain module too (and the other way round).
+// One voice everywhere: picking it here changes it in Cerys Desktop's Brain module too (and the other way round).
 $('#voiceSelect').addEventListener('change', async (e) => {
   const sel = e.target;
   try {
@@ -2279,7 +2279,7 @@ $('#brainMute').addEventListener('click', toggleMute);
 $('#brainEnd').addEventListener('click', () => stopVoiceChat());
 
 // The shared feed, watched only while her brain is on screen and the app is in front. The server keeps at most two
-// phone watchers (a newer one replaces the oldest), so a phone that slept without closing it never blocks the app.
+// phone watchers (a newer one replaces the oldest), so a phone that slept without closing it never blocks Cerys Desktop.
 function feedWanted() { return S.view === 'brain' && !document.hidden && !!S.token; }
 function feedSync() { if (feedWanted()) feedOpen(); else feedClose(); }
 function feedClose() {
@@ -2311,7 +2311,7 @@ async function feedOpen() {
           if (!line.startsWith('data:')) continue;
           let ev;
           try { ev = JSON.parse(line.slice(5)); } catch { continue; }
-          // her own forms (core, lattice, constellation) follow her activity; the app's shape requests stay the app's
+          // her own forms (core, lattice, constellation) follow her activity; Cerys Desktop's shape requests stay Cerys Desktop's
           if (ev && ev.type === 'activity' && ev.kind !== 'form') Brain.activity(ev);
         }
       }
@@ -2447,7 +2447,7 @@ async function loadRecent() {
 }
 
 // ---------------- Themes ----------------
-// The owner's own: the app's (widow, moonsilk, graphite, parchment) and the desktop's. Kept on this phone only (a name).
+// The owner's own: Cerys Desktop's (widow, moonsilk, graphite, parchment) and the desktop's. Kept on this phone only (a name).
 const THEMES = [['widow', 'Widow'], ['moonsilk', 'Moonsilk'], ['graphite', 'Graphite'], ['parchment', 'Parchment'],
   ['stardrift', 'Stardrift'], ['nullroute', 'Nullroute'], ['fernlight', 'Fernlight'], ['phosphor', 'Phosphor'],
   ['redline', 'Redline']];

@@ -1,12 +1,12 @@
-"""Opening the app's encrypted data from the phone.
+"""Opening Cerys Desktop's encrypted data from the phone.
 
-The app locks itself while the owner is out, which is when they use the phone. With the app's password, the phone opens the data
+Cerys Desktop locks itself while the owner is out, which is when they use the phone. With the Cerys Desktop password, the phone opens the data
 key for itself: it is kept in this process's memory and nowhere else. The shared runtime key is not written, so the desktop and
 every other program stay locked.
 
 - It ends 15 minutes after the last use, 12 hours after the unlock, on "Lock now", and when this service stops. The clock also
   counts the time this computer sleeps.
-- Wrong passwords share the desktop login's counter and backoff (the app's EntryGate), so neither side helps guessing the other.
+- Wrong passwords share the desktop login's counter and backoff (Cerys Desktop's EntryGate), so neither side helps guessing the other.
 - The password is never kept, logged or repeated. The key's own memory is overwritten when it is dropped, as well as Python
   allows: copies made while decrypting may stay in memory for a while.
 - While it is open, her Planner tools work in the phone's chats too.
@@ -21,7 +21,7 @@ import time
 from . import cerys_app_link
 
 IDLE_S, MAX_S = 15 * 60, 12 * 3600
-log = logging.getLogger("assistant.cerys-app")
+log = logging.getLogger("assistant.cerys-desktop")
 
 
 class UnlockError(Exception):
@@ -70,14 +70,14 @@ class PhoneKey:
             if self._key is not None:
                 self._key[:] = bytes(len(self._key))
                 self._key = None
-                log.info("The app's data is locked for the phone")
+                log.info("Cerys Desktop's data is locked for the phone")
             if self._timer is not None:
                 self._timer.cancel()
                 self._timer = None
 
     def state(self) -> dict:
-        """For the app: {"cerys-app", "encryption": "none" | "locked" | "open", "minutes_left",
-        "by": "phone" | "computer" | ""}. While the app is unlocked on the computer, it is open here too. Looking is not using."""
+        """For the app: {"cerys-desktop", "encryption": "none" | "locked" | "open", "minutes_left",
+        "by": "phone" | "computer" | ""}. While Cerys Desktop is unlocked on the computer, it is open here too. Looking is not using."""
         try:
             crypto = cerys_app_link.shared("state_crypto")
         except ImportError:
@@ -96,11 +96,11 @@ class PhoneKey:
     def unlock(self, password: object) -> dict:
         """Slow on purpose (Argon2id): run it in a thread."""
         if not isinstance(password, str) or not password or len(password) > 1024:
-            raise UnlockError("enter your the app password")
+            raise UnlockError("enter your Cerys Desktop password")
         try:
             crypto, gate = cerys_app_link.shared("state_crypto"), cerys_app_link.shared("auth.entry_gate")
         except ImportError:
-            raise UnlockError("The app isn't installed on your computer") from None
+            raise UnlockError("Cerys Desktop isn't installed on your computer") from None
         if not crypto.key_path().exists():
             raise UnlockError("your data isn't encrypted, so there is nothing to unlock")
         if not self._trying.acquire(blocking=False):
@@ -130,7 +130,7 @@ class PhoneKey:
                 self._key = bytearray(found[0])
                 self._ends_idle, self._ends = now + IDLE_S, now + MAX_S
                 self._watch()
-            log.info("The app's data is open for the phone")
+            log.info("Cerys Desktop's data is open for the phone")
             return self.state()
         finally:
             self._trying.release()

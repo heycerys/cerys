@@ -47,7 +47,7 @@ def terminal_launch_cmd() -> list[str] | None:
 
 
 def voice_mode_on() -> bool:
-    """The app's Brain module is in voice mode (brain_link.MicClaim): it needs
+    """Cerys Desktop's Brain module is in voice mode (brain_link.MicClaim): it needs
     the same exclusive ALSA device, so the doorbell stands down."""
     try:
         import brain_link
@@ -126,7 +126,7 @@ def launch_repl(text: str) -> bool:
 
 def launch_wake(text: str) -> bool:
     if voice_mode_on() or voice_session_running():
-        # The app's voice mode (or a session) started while we listened: it heard them too, and answers.
+        # Cerys Desktop's voice mode (or a session) started while we listened: it heard them too, and answers.
         return False
     if launch_mode() == "repl":
         return launch_repl(text)
@@ -193,7 +193,7 @@ def main() -> int:
           f"{device or 'the system default mic'}", flush=True)
     while True:
         if mic_wanted():
-            time.sleep(1 if voice_mode_on() else 5)   # the REPL's ears or the app's voice mode own the mic
+            time.sleep(1 if voice_mode_on() else 5)   # the REPL's ears or Cerys Desktop's voice mode own the mic
             continue
         fired.clear()
         ears = listen.Ears(transcriber=transcriber, glossary=[], mode="wake",

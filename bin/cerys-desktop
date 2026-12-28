@@ -1,34 +1,34 @@
 #!/usr/bin/env python3
-"""`cerys-app` — the single human entry point.
+"""`cerys-desktop` — the single human entry point.
 
-Boots or attaches to the Cerys daemon, passes the local login gate, shows
+Boots or attaches to the Cerys Desktop daemon, passes the local login gate, shows
 health and opens the module workspace: one tab per surface, with Repl first.
 It is a launcher, not a second kernel: policy stays in `cerysd` and each app
 keeps its own surface.
 
-    cerys-app                  the desktop cockpit (GUI) in a graphical session; the
+    cerys-desktop                  the desktop cockpit (GUI) in a graphical session; the
                           workspace tabs over SSH or on a bare console
-    cerys-app --menu          Textual launcher menu (no tmux)
-    cerys-app workspace       attach/reconcile the workspace
-    cerys-app workspace --status|--list|--stop|--respawn MODULE|--no-attach|--control|--kitty
-    cerys-app peer            local peer mailbox (--list, --send, --read)
-    cerys-app bus forget      take the content of old messages out of the kernel's database
-    cerys-app egress          local egress ledger (rows, --summary, --json, --prune)
-    cerys-app cockpit         open the desktop cockpit detached from the terminal
+    cerys-desktop --menu          Textual launcher menu (no tmux)
+    cerys-desktop workspace       attach/reconcile the workspace
+    cerys-desktop workspace --status|--list|--stop|--respawn MODULE|--no-attach|--control|--kitty
+    cerys-desktop peer            local peer mailbox (--list, --send, --read)
+    cerys-desktop bus forget      take the content of old messages out of the kernel's database
+    cerys-desktop egress          local egress ledger (rows, --summary, --json, --prune)
+    cerys-desktop cockpit         open the desktop cockpit detached from the terminal
                             (--fullscreen, --demo, --status, --stop, --build, --log)
-    cerys-app --cli           plain line menu
-    cerys-app --health        daemon + surface health (still gated)
-    cerys-app doctor          readiness report (not gated)
-    cerys-app install         symlink into ~/.local/bin and check PATH
-    cerys-app approve         list pending approvals (read-only stub)
-    cerys-app auth status     local login state
-    cerys-app auth set-password
-    cerys-app planner reminders [on|off] [--titles show|hide]
+    cerys-desktop --cli           plain line menu
+    cerys-desktop --health        daemon + surface health (still gated)
+    cerys-desktop doctor          readiness report (not gated)
+    cerys-desktop install         symlink into ~/.local/bin and check PATH
+    cerys-desktop approve         list pending approvals (read-only stub)
+    cerys-desktop auth status     local login state
+    cerys-desktop auth set-password
+    cerys-desktop planner reminders [on|off] [--titles show|hide]
                          event reminders on this desktop (off by default)
-    cerys-app state           encrypted-state key lifecycle (init/unlock/lock/status)
-    cerys-app state store     seal/unseal one stopped app SQLite database
-    cerys-app state store-run unseal -> run one command -> reseal a SQLite database
-    cerys-app lock            forget the current unlock and detach the workspace
+    cerys-desktop state           encrypted-state key lifecycle (init/unlock/lock/status)
+    cerys-desktop state store     seal/unseal one stopped app SQLite database
+    cerys-desktop state store-run unseal -> run one command -> reseal a SQLite database
+    cerys-desktop lock            forget the current unlock and detach the workspace
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ from shared.surfaces import (  # noqa: E402
 )
 from shared.workspace import TmuxWorkspace, WorkspaceError  # noqa: E402
 
-# Cerys (assistant/desk) runs inside the app: everything started from here (the Cockpit, the Repl
+# Cerys (assistant/desk) runs inside Cerys Desktop: everything started from here (the Cockpit, the Repl
 # tab, headless tasks) inherits these unless they are already set.
 CERYS_VENV = Path.home() / ".local" / "share" / "cerys" / "desk-venv" / "bin" / "python"
 if CERYS_VENV.exists():
@@ -86,7 +86,7 @@ def _read_guard_pid() -> int:
 
 
 def _guardian_runs(pid: int) -> bool:
-    return kernel.pid_runs(pid, Path(__file__).resolve(), "cerys-app")
+    return kernel.pid_runs(pid, Path(__file__).resolve(), "cerys-desktop")
 
 
 def start_guardian() -> None:
@@ -192,10 +192,10 @@ def _path_has(directory: Path) -> bool:
 
 def install_path(*, bin_dir: str | None = None, force: bool = False,
                  uninstall: bool = False) -> int:
-    """Symlink `cerys-app` into a user bin directory and report PATH state."""
+    """Symlink `cerys-desktop` into a user bin directory and report PATH state."""
     directory = Path(bin_dir).expanduser() if bin_dir else _bin_dir()
-    target = directory / "cerys-app"
-    source = ROOT / "bin" / "cerys-app"
+    target = directory / "cerys-desktop"
+    source = ROOT / "bin" / "cerys-desktop"
 
     if uninstall:
         if target.is_symlink() and target.resolve() == source.resolve():
@@ -236,7 +236,7 @@ def install_path(*, bin_dir: str | None = None, force: bool = False,
         print(f"installed: {target} -> {source}")
 
     if _path_has(directory):
-        print(f"`cerys-app` is on PATH via {directory}")
+        print(f"`cerys-desktop` is on PATH via {directory}")
     else:
         print(f"{directory} is not on PATH. Add it, for example:")
         print(f'  export PATH="{directory}:$PATH"')
@@ -285,7 +285,7 @@ def doctor() -> int:
     binary = cockpit_binary()
     cockpit_pid = running_cockpit()
     cockpit_detail = (str(binary) if binary else
-                      "not built (run `cerys-app cockpit --build`)")
+                      "not built (run `cerys-desktop cockpit --build`)")
     if cockpit_pid:
         cockpit_detail += f" · running pid {cockpit_pid}"
     line(binary is not None, "cockpit desktop", cockpit_detail)
@@ -302,12 +302,12 @@ def doctor() -> int:
         line(False, "local login", str(exc))
     else:
         line(has_login, "local login",
-             "configured" if has_login else "run `cerys-app` once to enrol")
+             "configured" if has_login else "run `cerys-desktop` once to enrol")
     session = gate.check_session(touch=False)
     line(True, "session", f"unlocked as {session.username}" if session else "locked")
 
     # The workspace keeps the app names; the cockpit uses the technical tab
-    # names. Show both so `cerys-app doctor` matches whichever surface the human is
+    # names. Show both so `cerys-desktop doctor` matches whichever surface the human is
     # about to launch (and the entry gate can check for Repl).
     cockpit_names = {
         "cerys": "Repl",
@@ -323,7 +323,7 @@ def doctor() -> int:
     on_path = _path_has(ROOT / "bin") or _path_has(_bin_dir())
     line(on_path, "PATH",
          f"{_bin_dir()} is on PATH" if on_path else
-         "run `cerys-app install` or add bin/ to PATH")
+         "run `cerys-desktop install` or add bin/ to PATH")
     return 0 if py_ok else 1
 
 
@@ -333,7 +333,7 @@ def cmd_approve(args: list[str]) -> int:
         return 1
     status = daemon_status()
     if status is None:
-        print("approval: cerysd is not running (start `cerys-app` first)",
+        print("approval: cerysd is not running (start `cerys-desktop` first)",
               file=sys.stderr)
         return 2
 
@@ -369,7 +369,7 @@ def _gate_cli() -> bool:
     if gate.check_session() is not None:
         return True
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        print("locked: a local login is required (run `cerys-app` in a terminal)",
+        print("locked: a local login is required (run `cerys-desktop` in a terminal)",
               file=sys.stderr)
         return False
     try:
@@ -388,13 +388,13 @@ def run_cli() -> int:
     while True:
         if EntryGate().check_session(touch=False) is None:
             state_crypto.lock_state()
-            print("Locked (session expired). Reopen `cerys-app` to unlock.",
+            print("Locked (session expired). Reopen `cerys-desktop` to unlock.",
                   file=sys.stderr)
             return 1
         EntryGate().check_session()          # activity keeps the idle clock fresh
         data = health()
         print()
-        print(f"cerys-app · {message}")
+        print(f"cerys-desktop · {message}")
         print_health(data)
         print()
         for i, row in enumerate(rows, 1):
@@ -430,7 +430,7 @@ def run_cli() -> int:
 # ---------------------------------------------------------------------------
 def cmd_peer(argv: list[str]) -> int:
     """Read or write the owner-only local peer mailbox."""
-    ap = argparse.ArgumentParser(prog="cerys-app peer")
+    ap = argparse.ArgumentParser(prog="cerys-desktop peer")
     ap.add_argument("--as", dest="peer",
                     default=(os.environ.get("CERYS_APP_PEER_NAME") or "owner"),
                     help="peer name (default: $CERYS_APP_PEER_NAME or owner)")
@@ -480,7 +480,7 @@ def cmd_peer(argv: list[str]) -> int:
 
 def cmd_bus(argv: list[str]) -> int:
     """The kernel bus keeps every message. This takes out what was said, and keeps who, when and what kind."""
-    ap = argparse.ArgumentParser(prog="cerys-app bus")
+    ap = argparse.ArgumentParser(prog="cerys-desktop bus")
     ap.add_argument("action", choices=["forget"])
     which = ap.add_mutually_exclusive_group(required=True)
     which.add_argument("--days", type=int, help="messages older than this many days")
@@ -513,7 +513,7 @@ def cmd_bus(argv: list[str]) -> int:
 # ---------------------------------------------------------------------------
 def cmd_egress(argv: list[str]) -> int:
     """Read the local append-only egress ledger; never prints a payload."""
-    ap = argparse.ArgumentParser(prog="cerys-app egress")
+    ap = argparse.ArgumentParser(prog="cerys-desktop egress")
     ap.add_argument("--days", type=int, default=7,
                     help="newest ledger segments to read (default: 7)")
     ap.add_argument("--limit", type=int, default=50,
@@ -573,7 +573,7 @@ def cmd_egress(argv: list[str]) -> int:
 # ---------------------------------------------------------------------------
 def cmd_workspace(argv: list[str]) -> int:
     """Open, inspect or stop the module workspace."""
-    ap = argparse.ArgumentParser(prog="cerys-app workspace")
+    ap = argparse.ArgumentParser(prog="cerys-desktop workspace")
     ap.add_argument("--status", action="store_true", help="print the session state")
     ap.add_argument("--list", action="store_true", help="list open windows")
     ap.add_argument("--stop", action="store_true", help="kill the workspace server")
@@ -611,7 +611,7 @@ def cmd_workspace(argv: list[str]) -> int:
     if not _gate_cli():
         return 1
     if not ws.available():
-        print("workspace: tmux is not installed (use `cerys-app --menu`)",
+        print("workspace: tmux is not installed (use `cerys-desktop --menu`)",
               file=sys.stderr)
         return 2
 
@@ -662,7 +662,7 @@ def cmd_workspace(argv: list[str]) -> int:
 
     names = ", ".join(window["name"] for window in ws.windows())
     print(f"workspace · {message} · windows: {names}")
-    print("Alt+1..9 switch tabs · Ctrl+B d detach · `cerys-app workspace --stop` ends it")
+    print("Alt+1..9 switch tabs · Ctrl+B d detach · `cerys-desktop workspace --stop` ends it")
     if args.no_attach or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return 0
     start_guardian()
@@ -671,7 +671,7 @@ def cmd_workspace(argv: list[str]) -> int:
     except WorkspaceError as exc:
         print(f"workspace: {exc}", file=sys.stderr)
         return 2
-    print("detached · the modules keep running; `cerys-app workspace` reattaches")
+    print("detached · the modules keep running; `cerys-desktop workspace` reattaches")
     return code
 
 
@@ -747,7 +747,7 @@ def stop_cockpit() -> bool:
 
 def cmd_cockpit(argv: list[str]) -> int:
     """Open the packaged desktop cockpit, detached from the terminal."""
-    ap = argparse.ArgumentParser(prog="cerys-app cockpit")
+    ap = argparse.ArgumentParser(prog="cerys-desktop cockpit")
     ap.add_argument("--status", action="store_true",
                     help="report whether the desktop shell is running")
     ap.add_argument("--stop", action="store_true",
@@ -783,7 +783,7 @@ def cmd_cockpit(argv: list[str]) -> int:
             print(f"log · {_cockpit_log_path()}")
         binary = cockpit_binary()
         print(f"binary · {binary}" if binary else
-              "binary · not built (run `cerys-app cockpit --build`)")
+              "binary · not built (run `cerys-desktop cockpit --build`)")
         return 0
 
     if args.build:
@@ -809,10 +809,10 @@ def cmd_cockpit(argv: list[str]) -> int:
     binary = cockpit_binary()
     if binary is None:
         print("cockpit: the desktop binary is not built.", file=sys.stderr)
-        print("  build it with: cerys-app cockpit --build", file=sys.stderr)
+        print("  build it with: cerys-desktop cockpit --build", file=sys.stderr)
         return 2
 
-    # The desktop shell has its own Cerys login screen (Login.svelte + the
+    # The desktop shell has its own Cerys Desktop login screen (Login.svelte + the
     # gateway gate). Never ask for the password in the terminal here: the
     # cockpit starts locked and unlocks on its own login card. Only the very
     # first run on a machine (no local credential yet) enrols in the terminal.
@@ -829,7 +829,7 @@ def cmd_cockpit(argv: list[str]) -> int:
         print(f"log · {_cockpit_log_path()}")
         return 0
 
-    # Launch in the folder the human opened `cerys-app` from, not the Cerys repo, so
+    # Launch in the folder the human opened `cerys-desktop` from, not the Cerys Desktop repo, so
     # Cerys's tools, the editor and the shell start there.
     launch_cwd = Path.cwd().resolve()
     env = os.environ.copy()
@@ -881,7 +881,7 @@ def cmd_cockpit(argv: list[str]) -> int:
     print(f"cockpit · running in the background · pid {proc.pid}")
     print(f"fullscreen · {'on at start' if args.fullscreen else 'F11 toggles'}"
           f" · log · {log}")
-    print("stop · `cerys-app cockpit --stop` · status · `cerys-app cockpit --status`")
+    print("stop · `cerys-desktop cockpit --stop` · status · `cerys-desktop cockpit --status`")
     return 0
 
 
@@ -897,7 +897,7 @@ def _launcher_app():
     from shared.auth.screen import GateScreen
 
     class LauncherApp(App):
-        TITLE = "Cerys"
+        TITLE = "Cerys Desktop"
         SUB_TITLE = "local-first ecosystem"
         CSS = """
         Screen { layout: vertical; }
@@ -925,7 +925,7 @@ def _launcher_app():
 
         def compose(self) -> ComposeResult:
             yield Header(show_clock=True)
-            yield Static("Cerys — daemon, login, surfaces. "
+            yield Static("Cerys Desktop — daemon, login, surfaces. "
                          "Policy stays in the kernel; this is a launcher.",
                          id="banner")
             yield Static("starting…", id="health")
@@ -943,7 +943,7 @@ def _launcher_app():
 
         def on_mount(self) -> None:
             if self.gate.check_session() is None:
-                self.push_screen(GateScreen(self.gate, title="Cerys"),
+                self.push_screen(GateScreen(self.gate, title="Cerys Desktop"),
                                  self._after_gate)
                 return
             self._start()
@@ -969,7 +969,7 @@ def _launcher_app():
                 return
             self._last_touch = now
             if self.gate.check_session() is None:
-                self._locked("Locked (session expired). Reopen cerys-app.")
+                self._locked("Locked (session expired). Reopen cerys-desktop.")
 
         def _locked(self, message: str) -> None:
             state_crypto.lock_state()
@@ -979,7 +979,7 @@ def _launcher_app():
         def _watch_lock(self) -> None:
             session = self.gate.check_session(touch=False)
             if session is None:
-                self._locked("Locked (idle). Reopen cerys-app to unlock.")
+                self._locked("Locked (idle). Reopen cerys-desktop to unlock.")
                 return
             left = int(session.idle_expires_at - time.time())
             if left <= 60:
@@ -1028,7 +1028,7 @@ def _launcher_app():
 
         def _launch(self, row: dict) -> None:
             if self.gate.check_session(touch=False) is None:
-                self._locked("Locked (session expired). Reopen cerys-app.")
+                self._locked("Locked (session expired). Reopen cerys-desktop.")
                 return
             if not row.ready:
                 self._set_status(row.hint)
@@ -1043,7 +1043,7 @@ def _launcher_app():
                 self._set_status(f"{row.label} failed: {exc}")
                 return
             if self.gate.check_session(touch=False) is None:
-                self._locked("Locked (session expired). Reopen cerys-app.")
+                self._locked("Locked (session expired). Reopen cerys-desktop.")
                 return
             self.gate.check_session()
             self._last_touch = time.monotonic()
@@ -1082,8 +1082,8 @@ def main(argv: list[str] | None = None) -> int:
         from shared.state_cli import main as state_main
         return state_main(raw[1:])
 
-    ap = argparse.ArgumentParser(prog="cerys-app",
-                                 description="Cerys launcher and workspace")
+    ap = argparse.ArgumentParser(prog="cerys-desktop",
+                                 description="Cerys Desktop launcher and workspace")
     ap.add_argument("--cli", action="store_true", help="plain line menu")
     ap.add_argument("--menu", action="store_true",
                     help="Textual launcher menu instead of the workspace tabs")
@@ -1093,14 +1093,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bin-dir", default=None,
                     help="install: directory to link into (default: ~/.local/bin)")
     ap.add_argument("--force", action="store_true",
-                    help="install: replace an existing cerys-app entry")
+                    help="install: replace an existing cerys-desktop entry")
     ap.add_argument("--uninstall", action="store_true",
                     help="install: remove the launcher symlink")
     ap.add_argument("rest", nargs="*", help="auth subcommand or surface id")
     args = ap.parse_args(argv)
 
     if args.version:
-        print("cerys-app launcher 0.3")
+        print("cerys-desktop launcher 0.3")
         return 0
 
     if args.rest and args.rest[0] == "doctor":
@@ -1163,7 +1163,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     # Default: the desktop cockpit when there is
-    # a graphical session to show it in and it is built; `cerys-app workspace` still
+    # a graphical session to show it in and it is built; `cerys-desktop workspace` still
     # opens the module workspace (tmux tabs), which is also the default over SSH
     # or on a bare console. Fall back to the launcher menu when tmux is
     # unavailable so a fresh host still has one entry point.

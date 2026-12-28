@@ -12,7 +12,7 @@ network log, and files in her folder whose names say that they hold secrets ([pr
 
 It only runs when you start it, sends nothing anywhere, and never writes anything unencrypted on the way. The password is asked for, or read
 from a file that only you can open (--password-file), never taken from the command line. THERE IS NO WAY IN WITHOUT IT. What the app had
-encrypted already (`cerys-app state init`) stays encrypted inside with that password: you need both.
+encrypted already (`cerys-desktop state init`) stays encrypted inside with that password: you need both.
 
 The file: a line with the numbers for scrypt, then a tar in pieces of 1 MiB, each sealed with ChaCha20-Poly1305. A piece that is changed,
 missing, moved or cut off at the end is noticed, and then nothing is put back.
@@ -87,8 +87,8 @@ def parts() -> list[Part]:
         Part("workspace", "her memory, notes and files", _env("ASSISTANT_WORKSPACE", _first(share / "workspace", ROOT / "workspace")), (".history/", *logs), names_count=True),
         Part("settings", "the access token and the settings", ROOT / "config", only=("secrets.toml", "settings.toml", "system_prompt.md", "cerys_persona.md")),
         Part("keys", "her own settings, skills and keys", _env("CERYS_CONFIG_DIR", HOME / ".config/cerys"), logs),
-        Part("app", "the app: Planner, approvals, audit trail, login", state / "cerys-app", ("egress/", "*.plaintext.bak", *logs)),
-        Part("app-keys", "the app's key", HOME / ".config/cerys-app", logs),
+        Part("app", "the app: Planner, approvals, audit trail, login", state / "cerys-desktop", ("egress/", "*.plaintext.bak", *logs)),
+        Part("app-keys", "the app's key", HOME / ".config/cerys-desktop", logs),
         Part("think-tank", "the Think Tank's questions, runs and reports", tank, logs, only=("data/", "reports/")),
     ]
 
@@ -412,7 +412,7 @@ def running() -> list[str]:
         s.settimeout(1)
         if s.connect_ex(("127.0.0.1", int(os.environ.get("CERYS_BRAIN_PORT") or 8190))) == 0:
             busy.append("her brain (systemctl --user stop cerys)")
-    for name, how in (("cerysd", "the kernel (pkill -x cerysd)"), ("cerys-cockpit", "the app (cerys-app cockpit --stop)")):
+    for name, how in (("cerysd", "the kernel (pkill -x cerysd)"), ("cerys-cockpit", "the app (cerys-desktop cockpit --stop)")):
         if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", name[:15]], capture_output=True).returncode == 0:
             busy.append(how)
     return busy

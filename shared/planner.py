@@ -4,7 +4,7 @@ Everything lives under the owner-only state directory and nothing here opens a
 socket, keeps a cache, writes a log or runs in the background (reminders are
 ``shared/planner_remind.py``, off by default)::
 
-    $XDG_STATE_HOME/cerys-app/planner/            0700
+    $XDG_STATE_HOME/cerys-desktop/planner/            0700
       notes/<id>.md                          0600  Markdown with a small header
       calendar/YYYY-MM.json                  0600  events, by the month they start in
 
@@ -87,7 +87,7 @@ class PlannerUnreadable(ValueError):
     """A file exists but cannot be trusted. It is left exactly as it is."""
 
 
-LOCKED_MESSAGE = "the Planner is encrypted and locked; log in to the app to unlock it, or run `cerys-app state unlock`"
+LOCKED_MESSAGE = "the Planner is encrypted and locked; log in to Cerys Desktop to unlock it, or run `cerys-desktop state unlock`"
 
 
 def _same(stored: str, seen: Any, what: str) -> None:
@@ -759,7 +759,7 @@ class PlannerStore:
         done, skipped = 0, []
         with self._writing() as key:
             if key is None:
-                raise ValueError("no state key; run `cerys-app state init` first")
+                raise ValueError("no state key; run `cerys-desktop state init` first")
             bases = ([self.notes_dir / f"{s}.md" for s in
                       self._stems(self.notes_dir, ".md", _NOTE_STEM)]
                      + [self.calendar_dir / f"{s}.json" for s in

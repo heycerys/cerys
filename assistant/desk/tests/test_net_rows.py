@@ -1,4 +1,4 @@
-"""Her commands and the pages she opens, in the app's network log (net_ledger.record_command, ../scripts/net_words.py). `true || curl` names curl and
+"""Her commands and the pages she opens, in Cerys Desktop's network log (net_ledger.record_command, ../scripts/net_words.py). `true || curl` names curl and
 never starts it, so nothing here leaves this computer."""
 import os
 import tempfile
@@ -17,7 +17,7 @@ SENDS = "true || curl https://a.example/SECRETWORD"
 sandbox = safety.Safety.shared_rule("sandbox")
 
 
-@unittest.skipIf(net_ledger._egress is None, "The app isn't installed here, so there is no log")
+@unittest.skipIf(net_ledger._egress is None, "Cerys Desktop isn't installed here, so there is no log")
 class NetworkRows(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="cerys-net-rows-")

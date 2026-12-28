@@ -6,7 +6,7 @@ How far along each one is:
 - **Built**: works and has tests, but hasn't been used much outside them.
 - **Planned**: not there yet. The [roadmap](../ROADMAP.md) has these.
 
-**Contents:** [Cerys herself](#cerys-herself) · [Voice](#voice) · [Hands](#hands) · [Phone](#phone) · [Terminal](#terminal) · [The app](#the-app) ·
+**Contents:** [Cerys herself](#cerys-herself) · [Voice](#voice) · [Hands](#hands) · [Phone](#phone) · [Terminal](#terminal) · [Cerys Desktop](#cerys-desktop) ·
 [Terminal editor](#terminal-editor) · [Coding jobs](#coding-jobs) · [Her models](#her-models) · [Kernel](#kernel) · [Privacy and security](#privacy-and-security)
 
 ---
@@ -97,9 +97,9 @@ No port is opened to the internet: your phone reaches your computer through your
 | Settings | `/settings`: everything you can set and what it does. The menu shows names and values while you type | Built |
 | Looks | Three skins. Pictures show in the terminal when it can draw them | Ready |
 
-## The app
+## Cerys Desktop
 
-One window for all of it. `bin/cerys-app cockpit`. Code: `apps/cockpit/`.
+One window for all of it. `bin/cerys-desktop cockpit`. Code: `apps/cockpit/`.
 
 ### Home
 Greeting, what changed since you were last here, what is running, and a **Privacy** card with what was sent out today.
@@ -206,8 +206,8 @@ The whole story is in [PRIVACY.md](PRIVACY.md) and [SECURITY.md](../SECURITY.md)
 
 | Feature | What it does | State |
 |---|---|---|
-| Network log | Where something went, when, how much and why; never what. `bin/cerys-app egress`, kept for 30 days | Ready |
-| Encryption | Planner, mailbox, audit trail and more, with your password. Off until `bin/cerys-app state init` | Ready |
+| Network log | Where something went, when, how much and why; never what. `bin/cerys-desktop egress`, kept for 30 days | Ready |
+| Encryption | Planner, mailbox, audit trail and more, with your password. Off until `bin/cerys-desktop state init` | Ready |
 | Login and auto-lock | The app is behind a password and locks itself | Ready |
 | Cleaning up | Conversations, logs, photos and old versions go by themselves. Forget everything is one button | Ready |
 | Private names | Files called `.env`, `*.key` or `*secret*` are refused by every tool | Ready |

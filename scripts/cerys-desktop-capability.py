@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Mint local ``net.outbound`` capability tokens for one declared egress set, or take one back.
 
-    scripts/cerys-app-capability.py mint \\
+    scripts/cerys-desktop-capability.py mint \\
         --egress crt.sh:443 --egress cloudflare-dns.com:443 \\
         --subject plugin:example --rate 10/min --uses 20 \\
         --expires 2026-12-31T00:00:00Z --out tokens.json
 
-    scripts/cerys-app-capability.py revoke --id cap_...      # needs the running cerysd
+    scripts/cerys-desktop-capability.py revoke --id cap_...      # needs the running cerysd
 
 One token is minted per ``--egress`` endpoint, so the operator grants exactly
 the set the run will declare (no wildcard, no spare host). The owner's Ed25519

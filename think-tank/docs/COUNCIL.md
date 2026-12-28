@@ -16,7 +16,7 @@ Text only for now; voices may come later.
 
 Three seats to start, four at most. Seats on the same model differ only by their brief and temperature. With Cerys's
 brain, every seat is her one model, and the chamber says so. Give the Advocate (or the Scribe) its own provider and
-model in the **Council settings** (bottom of the app's Council page, or `council.seat_*` in `data/config.json`) if you
+model in the **Council settings** (bottom of Cerys Desktop's Council page, or `council.seat_*` in `data/config.json`) if you
 want a sharper argument.
 
 ## Order
@@ -49,7 +49,7 @@ for the verdict, which may go past the caps by its own call (and one retry if it
 
 ## Using it
 
-- **The app's Think Tank tab:** the **Council** section (rail and section tabs, before Settings). Pick an idea or write a
+- **Cerys Desktop's Think Tank tab:** the **Council** section (rail and section tabs, before Settings). Pick an idea or write a
   motion, add an optional constraint, choose the rounds and whether to seat the Pragmatist, then **Convene**. On an
   idea card, use **Convene the council**; the latest verdict shows on the idea. The chamber shows each seat's shape
   flickering while it speaks, lines stream as they are written, and **Gavel** (or **G**) hands you the floor. Past
@@ -57,22 +57,22 @@ for the verdict, which may go past the caps by its own call (and one retry if it
   settings (rounds, words per turn, caps, the Pragmatist, a model and temperature per seat) live on the same page.
 - **On the answers to a question, or a whole run**: **Let the council debate these**, or `run.py council --run ID`. The best answer is the motion and the others are its rivals, so the
   Advocate can argue for one of them.
-- **About the app, or on an Ask:** the seats get background from the app's own documents when it is about the app, and every seat has to be on a model of this computer; otherwise it says so and doesn't start.
+- **About Cerys Desktop, or on an Ask:** the seats get background from Cerys Desktop's own documents when it is about Cerys Desktop, and every seat has to be on a model of this computer; otherwise it says so and doesn't start.
 - **Command line:** `.venv/bin/python run.py council --idea 12` or `--motion "…"`. Also takes `--rounds N`,
   `--pragmatist/--no-pragmatist` and `--constraint "…"`. Lines print as they're written. Ctrl+C adjourns (the
   verdict on what was said); a second Ctrl+C stops.
-- One council at a time, across the app's Think Tank tab and the command line. It has its own lock (`data/council.lock`),
+- One council at a time, across Cerys Desktop's Think Tank tab and the command line. It has its own lock (`data/council.lock`),
   so a council and a research run can go at the same time. On one local model they'll queue for it.
 
-## Events protocol (what the app runs)
+## Events protocol (what Cerys Desktop runs)
 
-`run.py council (--idea ID | --motion TEXT) --events --origin Cerys` prints one JSON object per line:
+`run.py council (--idea ID | --motion TEXT) --events --origin Cerys Desktop` prints one JSON object per line:
 
-The app's Think Tank tab runs it in the think-tank's own venv as a child process in its own session, with
+Cerys Desktop's Think Tank tab runs it in the think-tank's own venv as a child process in its own session, with
 `--from-stdin`. For a typed motion the first stdin line is `{"motion": "...", "constraint": "..."}` (both keys
 optional); for an idea, `--idea ID` is in the arguments and only `{"constraint": "..."}` goes on stdin. That keeps
 the owner's words out of process arguments, which other local users can read. The owner's gavel commands follow on
-the same stdin. The child holds `data/council.lock`, so one council runs at a time across the app and the CLI.
+the same stdin. The child holds `data/council.lock`, so one council runs at a time across Cerys Desktop and the CLI.
 
 | event | fields |
 | --- | --- |
@@ -94,7 +94,7 @@ Commands go on **stdin**, one JSON object per line: `{"cmd":"gavel"}`,
 SIGTERM stops (no verdict). Statuses: `completed`, `adjourned` (cut short, with a verdict), `stopped` (no verdict),
 `partial` (argued, but the verdict failed) and `failed`.
 
-### Inside the app
+### Inside Cerys Desktop
 
 - **Commands:** `thinktank_council` (the Council page: seats and their routes, settings, past councils, the live
   state), `thinktank_council_get {id}` (one council: every line, verdict, Markdown transcript),
@@ -105,7 +105,7 @@ SIGTERM stops (no verdict). Statuses: `completed`, `adjourned` (cut short, with 
   cut down to known fields and capped before they reach the UI (4000 characters a line, 300 live lines, 20 log
   entries, 10 notes); the database keeps the full argument. Cockpit-added events are `launch` (a council started),
   `exit` (the child ended; status/code/error) and `deleted` (a council record was removed). Locking or quitting
-  the app stops the child with SIGTERM (no verdict; what was said is kept).
+  Cerys Desktop stops the child with SIGTERM (no verdict; what was said is kept).
 - **UI:** the **Council** section of the Think Tank tab (left rail and section tabs, before Settings, plus the
   command palette entry **Think Tank · Council**). `CouncilView.svelte` is the full page: convene form, live chamber,
   gavel/floor controls, verdict, past councils table with transcript detail and Markdown download, and the Council

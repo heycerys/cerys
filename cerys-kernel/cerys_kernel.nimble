@@ -1,7 +1,7 @@
 # Package
 
 version       = "0.1.0"
-author        = "Cerys"
+author        = "Cerys Desktop"
 description   = "Cerys kernel: bus, audit, policy, sandbox, RPC"
 license       = "Apache-2.0"
 srcDir        = "src"

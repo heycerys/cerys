@@ -5,7 +5,7 @@
   settings_think {level}             Cerys's thinking level, saved in her desk's own config
   settings_password {old, new, data_password?}    the login, and the encrypted data's key with it
   settings_egress_clear {confirm}    delete the network log
-  settings_health                    `cerys-app doctor`, as rows
+  settings_health                    `cerys-desktop doctor`, as rows
   settings_keys                      which programs have a key to her model
   settings_key_add {name, replace?}  make one; the answer says which file it is in, never what it is
   settings_key_revoke {name, confirm}
@@ -75,7 +75,7 @@ class SettingsController:
     def _places() -> list[dict]:
         state = state_crypto.state_root()
         return [{"what": what, "path": _tilde(path)} for what, path in (
-            ("Everything the app keeps", state),
+            ("Everything Cerys Desktop keeps", state),
             ("Calendar and notes", planner_root()),
             ("Network log", egress.ledger_dir()),
             ("These settings", settings.path()),
@@ -129,14 +129,14 @@ class SettingsController:
     @staticmethod
     def health() -> dict:
         try:
-            done = subprocess.run([sys.executable, str(ROOT / "bin" / "cerys-app"), "doctor"], capture_output=True,
+            done = subprocess.run([sys.executable, str(ROOT / "bin" / "cerys-desktop"), "doctor"], capture_output=True,
                                   text=True, timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.TimeoutExpired):
-            raise ValueError("cerys-app doctor didn't answer") from None
+            raise ValueError("cerys-desktop doctor didn't answer") from None
         rows = [{"ok": m[1] == "ok", "name": m[2], "detail": m[3] or ""}
                 for m in map(_DOCTOR.match, done.stdout.splitlines()) if m]
         if not rows:
-            raise ValueError("cerys-app doctor gave no report; run it in a terminal")
+            raise ValueError("cerys-desktop doctor gave no report; run it in a terminal")
         return {"rows": rows}
 
     # -- program keys (her model door) --------------------------------------

@@ -1,4 +1,4 @@
-// Her words: the reader the phone and the app's Repl share (web/words.js). No browser.   node scripts/test_words.mjs
+// Her words: the reader the phone and Cerys Desktop's Repl share (web/words.js). No browser.   node scripts/test_words.mjs
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -190,8 +190,8 @@ check(files.every((f) => existsSync(join(VENDOR, `languages/${f}.min.js`)) && lo
 const sums = readFileSync(join(VENDOR, 'SHA256SUMS'), 'utf8').trim().split('\n').map((l) => l.split('  '));
 check(sums.length > 160 && sums.every(([sum, f]) => createHash('sha256').update(readFileSync(join(VENDOR, f))).digest('hex') === sum), 'highlight.js is the files that were checked', sums.length);
 const desk_app = join(process.env.CERYS_APP_ROOT || join(ROOT, '..'), 'apps/cockpit/ui/src/lib/words.js');
-if (existsSync(desk_app)) check(readFileSync(desk_app, 'utf8') === readFileSync(join(ROOT, 'web/words.js'), 'utf8'), "The app's copy of words.js is the same", desk_app);
-else console.log("skip: the app's words.js isn't on this computer");
+if (existsSync(desk_app)) check(readFileSync(desk_app, 'utf8') === readFileSync(join(ROOT, 'web/words.js'), 'utf8'), "Cerys Desktop's copy of words.js is the same", desk_app);
+else console.log("skip: Cerys Desktop's words.js isn't on this computer");
 
 console.log(`\n${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

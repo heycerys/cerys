@@ -70,6 +70,15 @@ else
   ok "no distro package-manager calls in runtime"
 fi
 
+# The app had another name until 2026-12-27. It must not come back (written so that this line doesn't match itself).
+hits=$(git grep -nIE '(^|[^a-z])a[r]da|A[r]da|A[R]DA_' -- . ':!:*/vendor/*' ':!:*.dat' 2>/dev/null | cut -c1-160 || true)
+if [ -n "$hits" ]; then
+  bad "the app's old name is back:"
+  printf '%s\n' "$hits" | head -20 >&2
+else
+  ok "one name for the app"
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "portability: FAILED" >&2
   exit 1

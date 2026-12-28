@@ -132,7 +132,7 @@ def run_command(writer: Writer, host, data: dict, req_id: Any) -> None:
 
 
 def run(demo: bool = False) -> int:
-    # Start in the folder `cerys-app` was launched from (the launcher sets
+    # Start in the folder `cerys-desktop` was launched from (the launcher sets
     # CERYS_APP_WORKDIR). The desktop shell may otherwise spawn us from the repo.
     launch = (os.environ.get("CERYS_APP_WORKDIR") or "").strip()
     if launch:

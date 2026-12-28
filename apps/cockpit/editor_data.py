@@ -256,7 +256,7 @@ class EditorData:
                 existing_mode = stat.S_IMODE(target.stat().st_mode)
             except OSError:
                 existing_mode = None
-        fd, tmp_name = tempfile.mkstemp(prefix=".cerys-app-edit-", dir=str(parent))
+        fd, tmp_name = tempfile.mkstemp(prefix=".cerys-desktop-edit-", dir=str(parent))
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)

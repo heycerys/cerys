@@ -79,8 +79,8 @@
 <div class="scan-card">
   <div class="scan-card-head">
     <div class="grow"><h2>Locking</h2>
-      <p class="fine faint">The app locks itself when you haven't touched it for this long. Tabs that refresh by themselves don't
-        count. An answer that is still being written does. A Think Tank run and other long runs go on while the app is
+      <p class="fine faint">Cerys Desktop locks itself when you haven't touched it for this long. Tabs that refresh by themselves don't
+        count. An answer that is still being written does. A Think Tank run and other long runs go on while Cerys Desktop is
         locked; "Lock now" stops them.</p></div>
     <button class="btn sm" onclick={onLock}>Lock now</button>
   </div>
@@ -96,8 +96,8 @@
 <form class="scan-card" onsubmit={change}>
   <div class="scan-card-head"><div class="grow"><h2>Login password</h2>
     <p class="fine faint">{security.state === "none"
-      ? "Opens the app on this computer. There is no recovery, so keep it somewhere safe."
-      : "Opens the app and your encrypted data. Both change together. There is no recovery, so keep it somewhere safe."}</p></div></div>
+      ? "Opens Cerys Desktop on this computer. There is no recovery, so keep it somewhere safe."
+      : "Opens Cerys Desktop and your encrypted data. Both change together. There is no recovery, so keep it somewhere safe."}</p></div></div>
   <div class="scan-form">
     <label class="scan-field"><span>Current password</span>
       <input id="set-old" type="password" bind:value={old} autocomplete="current-password"></label>
@@ -123,11 +123,11 @@
     <div class="grow"><h2>Encryption</h2>
       {#if security.state === "none"}
         <p class="fine faint">Your calendar, notes and logs can only be opened by your account, but they are plain text on the disk.
-          To encrypt them, run <code>cerys-app state init</code> in a terminal and use your login password.</p>
+          To encrypt them, run <code>cerys-desktop state init</code> in a terminal and use your login password.</p>
       {:else if security.state === "locked"}
         <p class="fine faint">Your data is encrypted and locked. Use the bar at the top of the window to unlock it.</p>
       {:else}
-        <p class="fine faint">Your data is encrypted on the disk. It is open now, and locks together with the app.</p>
+        <p class="fine faint">Your data is encrypted on the disk. It is open now, and locks together with Cerys Desktop.</p>
       {/if}</div>
     <span class="chip" class:good={security.state === "unlocked"} class:warn={security.state !== "unlocked"}>
       {security.state === "none" ? "off" : security.state === "locked" ? "on · locked" : "on"}</span>
@@ -137,7 +137,7 @@
 <div class="scan-card">
   <div class="scan-card-head">
     <div class="grow"><h2>Network log</h2>
-      <p class="fine faint">Where the app sent something, when and how much; never what. Kept for 30 days, on this computer.</p></div>
+      <p class="fine faint">Where Cerys Desktop sent something, when and how much; never what. Kept for 30 days, on this computer.</p></div>
     <button class="btn sm danger" onclick={clearLog} disabled={!log || (!log.count && !log.missed)}>Delete the log</button>
   </div>
   {#if logError}

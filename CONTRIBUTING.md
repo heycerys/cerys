@@ -5,7 +5,7 @@ Thank you for looking. This is a young project with strong opinions about privac
 ## Before you start
 
 - Cerys is under the [Apache License 2.0](LICENSE). What you send in is under it too (its section 5); you keep your copyright.
-- A bug: open an issue with what you did, what happened and what you expected. `cerys-app doctor` prints useful facts and nothing private.
+- A bug: open an issue with what you did, what happened and what you expected. `cerys-desktop doctor` prints useful facts and nothing private.
 - A security problem: not in an issue, please. See [SECURITY.md](SECURITY.md).
 
 ## Setting up

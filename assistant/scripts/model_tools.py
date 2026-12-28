@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Look after her models: load and unload, a test with a scorecard, the library, settings per model, why she is slow, and the
-speed history. Both Repls (/model ...) and the app's Model tab run this; what it remembers is in scripts/model_store.py.
+speed history. Both Repls (/model ...) and Cerys Desktop's Model tab run this; what it remembers is in scripts/model_store.py.
 
     .venv/bin/python scripts/model_tools.py status                 # in memory or not, and when it unloads by itself
     .venv/bin/python scripts/model_tools.py load | unload          # unload gives the graphics card back at once
@@ -551,7 +551,7 @@ def card(e: dict) -> str:
 # ---------- the command line ----------
 
 def everything(e: dict) -> dict:
-    """All of it at once, for the app's Model tab."""
+    """All of it at once, for Cerys Desktop's Model tab."""
     rows = library(e)
     for r in rows:
         r["longest"] = longest_context(e, r["name"]) if r["status"] == "ready" else None

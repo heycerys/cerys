@@ -3,13 +3,13 @@
 The library behind scripts/use_model.py (list, switch, undo) and scripts/setup_engine.py (write engine.json). Standard
 library only, so the desk can run it from any Python 3.11+.
 
-One brain, one model. Her engine runs one model at a time (one big model fits on the GPU), and the phone, the app and the
+One brain, one model. Her engine runs one model at a time (one big model fits on the GPU), and the phone, Cerys Desktop and the
 REPL all talk to that engine, so a switch from any of them switches her everywhere. ~/.config/cerys/engine.json is
 the record of which model that is: the brain (server/llm.py model_name) and the desk (desk/llm.py cerys_model_id) read
 its model_name and follow it, with no restart.
 
 Where the models come from: the owner's Strata Terminal, which this file reads and never changes or starts. (One thing
-does write there: scripts/setup_model.py runs Strata's own setup for a new model, only when the owner taps "Set up" in the app's
+does write there: scripts/setup_model.py runs Strata's own setup for a new model, only when the owner taps "Set up" in Cerys Desktop's
 Settings. A switch still only reads.) Every model the
 Terminal has set up (run once: it fetched the model's engine and prepared the model) has a run config,
 <strata_root>/install/strata-<model>.json, naming its engine, its files and the flags the Terminal tuned for this PC. A
@@ -29,9 +29,9 @@ goes back to the model she had and tried.json marks it "didn't work".
 A switch that fails puts engine.json back and restarts the model she had. It waits for an answer she is giving, and never
 starts in the middle of one.
 
-Her three slots ("Model 1", "Model 2", "Model 3") are ~/.config/cerys/slots.json, chosen in the app's Settings; without
+Her three slots ("Model 1", "Model 2", "Model 3") are ~/.config/cerys/slots.json, chosen in Cerys Desktop's Settings; without
 that file, [engine] slots in config/settings.toml. A slot holds a kind and a name ({"kind": "strata", "name": ...}), or
-nothing. load_settings() gives every reader the same slots, so /model, the app and this file can't disagree.
+nothing. load_settings() gives every reader the same slots, so /model, Cerys Desktop and this file can't disagree.
 
 A model downloaded in the Terminal but never run there has no run config and no prepared pack; it is listed as "set it
 up in the Strata Terminal first".
@@ -530,20 +530,20 @@ def _runner_row(m: dict, current: str | None, asked: dict) -> dict:
 
 def _slotted(e: dict, entries: list[dict], slots: list[dict | None], current: str | None) -> list[dict]:
     """Her slots: /model shows exactly these, in this order (model 1, model 2, ...), so a number always means the same
-    slot however many models the Terminal has set up. The app's Settings changes them (set_slot below)."""
+    slot however many models the Terminal has set up. Cerys Desktop's Settings changes them (set_slot below)."""
     by = {en["name"]: en for en in entries}
     out = []
     for i, s in enumerate(slots, 1):
         if s is None:
             out.append({"name": "", "title": "Empty", "current": False, "default": False, "status": "empty",
                         "pinned": False, "size_bytes": 0, "kind": "",
-                        "note": f"slot {i} is empty; choose a model for it in the app's Settings"})
+                        "note": f"slot {i} is empty; choose a model for it in Cerys Desktop's Settings"})
             continue
         name = s["name"]
         out.append({**(by.get(name) or {
             "name": name, "title": name, "current": name == current, "default": name == e["default_model"],
             "status": "missing", "pinned": False, "size_bytes": 0,
-            "note": "Strata has no setup for it any more: set it up again, or choose another model for this slot (the app's "
+            "note": "Strata has no setup for it any more: set it up again, or choose another model for this slot (Cerys Desktop's "
                     "Settings, or [engine] slots in config/settings.toml)"}), "kind": s["kind"]})
     return out
 

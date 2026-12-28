@@ -141,7 +141,7 @@ class StoresThroughALock:
         self.assertEqual([row["preview"] for row in PeerMailbox().list("cerys")], ["sealed message"])
         ledger = self.command(type="egress", days=7)
         self.assertEqual((ledger["count"], ledger["missed"]), (1, 3))
-        content = [p for p in (self.home / "state" / "cerys-app" / "planner").rglob("*")
+        content = [p for p in (self.home / "state" / "cerys-desktop" / "planner").rglob("*")
                    if p.is_file() and p.stat().st_size and not p.name.startswith(".")]
         self.assertTrue(content and all(p.suffix == ".enc" for p in content), content)
         self.assertEqual(self.leaked(LOGIN, "sealed body", "sealed message", "two.example"), [])

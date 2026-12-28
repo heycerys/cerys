@@ -29,8 +29,8 @@ Never: telemetry, usage counts, crash reports, update checks, accounts.
 Each of these is a row: when, where to, why, how much, and whether it worked. Never what. The rows are kept for 30 days in a file that only you can read.
 
 ```bash
-cerys-app egress              # the rows
-cerys-app egress --summary    # per place
+cerys-desktop egress              # the rows
+cerys-desktop egress --summary    # per place
 ```
 
 The app's Home page and the phone's overview show today's.
@@ -62,7 +62,7 @@ so they never reach the model, the history or a backup. (A backup does hold her 
 
 ## Encryption
 
-Off until you turn it on with `cerys-app state init`. Then these are encrypted with your password: the Planner, the kernel's messages, approvals and audit trail, the mailbox, the network
+Off until you turn it on with `cerys-desktop state init`. Then these are encrypted with your password: the Planner, the kernel's messages, approvals and audit trail, the mailbox, the network
 log and the sketchboard. The phone can open them for a while with the same password; the key is only ever in memory.
 
 **Not covered:** her conversations, her memory, her notes, and what the Think Tank keeps. They are in files only your account can open, but not encrypted. Use an encrypted disk, whatever else you do.
@@ -76,7 +76,7 @@ log and the sketchboard. The phone can open them for a while with the same passw
 
 ## Checking it yourself
 
-- `ls -laR ~/.local/state/cerys-app ~/.local/share/cerys` shows what is there and who may read it.
+- `ls -laR ~/.local/state/cerys-desktop ~/.local/share/cerys` shows what is there and who may read it.
 - `ss -tlnp` shows what listens: only addresses on `127.0.0.1`.
 - `assistant/scripts/test_privacy.py`, `test_net_log.py` and `test_voice.py` are the promises above, as tests.
 - `scripts/check-egress.sh` counts every place in the code that opens a connection. A new one fails until it has a row in the network log.

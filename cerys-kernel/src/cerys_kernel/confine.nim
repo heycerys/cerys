@@ -29,8 +29,8 @@ const PrivateHome* = [
   # browsers and mail
   ".mozilla", ".thunderbird", ".config/mozilla", ".config/chromium",
   ".config/google-chrome", ".config/BraveSoftware",
-  # The app, Cerys and other agents
-  ".config/cerys-app", ".local/state/cerys-app", ".local/state/cerys-edit", ".config/cerys",
+  # Cerys Desktop, Cerys and other agents
+  ".config/cerys-desktop", ".local/state/cerys-desktop", ".local/state/cerys-edit", ".config/cerys",
   ".local/share/cerys", ".claude", ".claude.json",
   # what was typed in a shell
   ".bash_history", ".zsh_history", ".python_history", ".local/share/fish"]
@@ -43,14 +43,14 @@ proc realOf(path: string): string =
     result = normalizedPath(absolutePath(path))
 
 proc privatePlaces*(extra: openArray[string] = []): seq[string] =
-  ## Every path a sandbox must not open: the list above, the places the app's
+  ## Every path a sandbox must not open: the list above, the places Cerys Desktop's
   ## environment points to, and `extra` (the daemon's own state folder).
   let home = getHomeDir().strip(leading = false, chars = {'/'})
   var places: seq[string]
   if home.len > 1:
     for name in PrivateHome: places.add(home / name)
-  for (variable, below) in [("XDG_RUNTIME_DIR", ""), ("XDG_STATE_HOME", "cerys-app"), ("XDG_STATE_HOME", "cerys-edit"),
-                            ("XDG_CONFIG_HOME", "cerys-app"), ("CERYS_APP_IDENTITY", "")]:
+  for (variable, below) in [("XDG_RUNTIME_DIR", ""), ("XDG_STATE_HOME", "cerys-desktop"), ("XDG_STATE_HOME", "cerys-edit"),
+                            ("XDG_CONFIG_HOME", "cerys-desktop"), ("CERYS_APP_IDENTITY", "")]:
     let value = getEnv(variable)
     if value.len > 1 and value[0] == '/':
       places.add(if below.len > 0: value / below else: value)

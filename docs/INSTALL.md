@@ -58,7 +58,7 @@ sudo ln -s /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmo
 sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
 ```
 
-`/sandbox` in the terminal (part 4) and `cerys-app doctor` (part 5) say whether there is a sandbox.
+`/sandbox` in the terminal (part 4) and `cerys-desktop doctor` (part 5) say whether there is a sandbox.
 
 ## 1. The code
 
@@ -149,13 +149,13 @@ uv pip install --python ~/.local/share/cerys/desk-venv -r ~/cerys/assistant/desk
 cd ~/cerys
 npm --prefix apps/cockpit/ui ci
 npm --prefix apps/cockpit/ui run build
-python3 bin/cerys-app auth set-password
-python3 bin/cerys-app install                 # puts cerys-app in ~/.local/bin
-cerys-app cockpit --build                     # the window; Rust compiles for a few minutes
-cerys-app cockpit
+python3 bin/cerys-desktop auth set-password
+python3 bin/cerys-desktop install                 # puts cerys-desktop in ~/.local/bin
+cerys-desktop cockpit --build                     # the window; Rust compiles for a few minutes
+cerys-desktop cockpit
 ```
 
-`cerys-app doctor` says what is still missing. For approvals, the sandbox for plugins and the audit trail, build the kernel. It needs [Nim 2.2.14](https://nim-lang.org/install_unix.html),
+`cerys-desktop doctor` says what is still missing. For approvals, the sandbox for plugins and the audit trail, build the kernel. It needs [Nim 2.2.14](https://nim-lang.org/install_unix.html),
 and `libsodium-dev` and `libsqlite3-dev` on Ubuntu:
 
 ```bash
@@ -184,7 +184,7 @@ cd ~/cerys/think-tank && uv sync --frozen
 
 It shows you every web search before it goes out. More: [think-tank/README.md](../think-tank/README.md).
 
-To encrypt your calendar, notes and more on the disk: `cerys-app state init`. **There is no way back in without that password.**
+To encrypt your calendar, notes and more on the disk: `cerys-desktop state init`. **There is no way back in without that password.**
 
 The terminal editor is a part of its own: [apps/editor](../apps/editor/README.md).
 
@@ -232,10 +232,10 @@ systemctl --user start cerys
 ```bash
 systemctl --user disable --now cerys
 rm ~/.config/systemd/user/cerys.service ~/.local/bin/cerys
-cerys-app cockpit --stop; pkill -x cerysd              # the window and the kernel, if they run
+cerys-desktop cockpit --stop; pkill -x cerysd              # the window and the kernel, if they run
 docker rm -f cerys-searxng
-cerys-app install --uninstall
+cerys-desktop install --uninstall
 ```
 
-What she knows is in `~/.local/share/cerys`, `~/.config/cerys` and `~/.cache/cerys`; what the app keeps is in `~/.local/state/cerys-app` and `~/.config/cerys-app`. Deleting these
+What she knows is in `~/.local/share/cerys`, `~/.config/cerys` and `~/.cache/cerys`; what the app keeps is in `~/.local/state/cerys-desktop` and `~/.config/cerys-desktop`. Deleting these
 folders deletes your conversations, memory, notes and calendar for good. What the Think Tank made is in `~/cerys/think-tank/data` and `~/cerys/think-tank/reports`.

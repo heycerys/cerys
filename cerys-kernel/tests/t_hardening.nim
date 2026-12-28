@@ -148,7 +148,7 @@ block:
   let blob = decode(line[6 .. ^1])
   var hex = ""
   for c in blob[5 .. ^1]: hex.add(toHex(ord(c), 2).toLowerAscii)
-  check("in the format the rest of the app reads", blob.startsWith("SEAL1") and
+  check("in the format the rest of Cerys Desktop reads", blob.startsWith("SEAL1") and
         parseJson(openRaw(hex, raw))["destination"].getStr == "example.org:443")
   removeFile(runtime)
   refused("a locked state writes no row", "locked", proc() =
@@ -345,7 +345,7 @@ block:
   check("who, when and what kind stay", left["from"].getStr == "editor" and
         left["payload"]["method"].getStr == "redact/run")
   var found = false
-  for path in walkFiles(stateDir / "cerys-app.db*"):
+  for path in walkFiles(stateDir / "kernel.db*"):
     if "hunter2-on-the-bus" in readFile(path): found = true
   check("its text is not in the database files any more", not found)
   refused("forgetting needs to be told what", "say which", proc() =

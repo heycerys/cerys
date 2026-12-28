@@ -388,7 +388,7 @@ class GatewayTest(unittest.TestCase):
     def test_static_index_has_csp(self):
         response, raw = self.request("GET", "/")
         self.assertEqual(response.status, 200)
-        self.assertIn(b"Cerys cockpit", raw)
+        self.assertIn(b"Cerys Desktop", raw)
         self.assertIsNotNone(response.getheader("Content-Security-Policy"))
 
     def test_unknown_static_path_is_404(self):
@@ -954,7 +954,7 @@ class LiveUsageTest(unittest.TestCase):
             settled = strata.calls
             time.sleep(0.1)
         self.assertEqual(strata.calls, settled)
-        self.assertFalse(any(t.name == "cerys-app-live-usage" and t.is_alive()
+        self.assertFalse(any(t.name == "cerys-desktop-live-usage" and t.is_alive()
                              for t in threading.enumerate()))
 
     def test_btw_side_channel_does_not_move_main_usage(self):

@@ -31,7 +31,7 @@ PASSWORD = "correct horse"
 
 
 class Sandbox(unittest.TestCase):
-    """Every path of the app's in a folder of its own."""
+    """Every path of Cerys Desktop's in a folder of its own."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -126,12 +126,12 @@ class Shared(Sandbox):
         self.assertTrue(daemon.pid_runs(other.pid, "sleep"))
         self.assertFalse(daemon.pid_runs(other.pid, "cerys-cockpit"))
         self.assertFalse(daemon.pid_runs(0, "sleep"))
-        (self.dir / "state" / "cerys-app").mkdir(parents=True)
-        (self.dir / "state" / "cerys-app" / "cockpit.pid").write_text(f"{other.pid}\n")
-        out = subprocess.run([sys.executable, str(ROOT / "bin" / "cerys-app"), "cockpit", "--stop"], capture_output=True,
+        (self.dir / "state" / "cerys-desktop").mkdir(parents=True)
+        (self.dir / "state" / "cerys-desktop" / "cockpit.pid").write_text(f"{other.pid}\n")
+        out = subprocess.run([sys.executable, str(ROOT / "bin" / "cerys-desktop"), "cockpit", "--stop"], capture_output=True,
                              text=True, timeout=30)
         self.assertIn("not running", out.stdout)
-        self.assertIsNone(other.poll(), "cerys-app stopped a program that isn't its own")
+        self.assertIsNone(other.poll(), "cerys-desktop stopped a program that isn't its own")
 
     def test_a_private_file_follows_the_key(self):
         path = state_crypto.state_root() / "thing.json"

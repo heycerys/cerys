@@ -231,7 +231,7 @@ export function collect(target, event = null) {
   if (globalProvider) {
     const section = resolve(globalProvider, event, target);
     const items = section ? clean(section.items) : [];
-    if (items.length) sections.push({ title: section.title || "Cerys", items });
+    if (items.length) sections.push({ title: section.title || "Cerys Desktop", items });
   }
   return sections;
 }

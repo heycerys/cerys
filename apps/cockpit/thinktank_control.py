@@ -43,7 +43,7 @@ Events on the normal stream: ``thinktank_event`` (start, stage, progress, log, d
 log, done, error, busy, exit, deleted). The motion and constraint go to the child on stdin, never in its arguments.
 What leaves the computer is in the network log (shared/egress.py): a run's web research as ``process:think-tank`` (it
 picks its own pages), and each model address outside this computer by its host. Started in a terminal or from its own
-dashboard, the think-tank writes no rows: it is not part of the app.
+dashboard, the think-tank writes no rows: it is not part of Cerys Desktop.
 
 Nothing is searched before the owner has seen the exact words (``search_request`` on the stream) and said yes. The think-tank enforces it
 (its privacy.py); this module only carries the question and the answer. A question and its limits go to the child on stdin, like a motion.
@@ -391,7 +391,7 @@ class ThinkTankData:
         return self._meta().transcript_markdown(detail)
 
     def council_holder(self) -> dict | None:
-        """A council going anywhere (the app here, or `run.py council` in a terminal), from the think-tank's lock."""
+        """A council going anywhere (Cerys Desktop here, or `run.py council` in a terminal), from the think-tank's lock."""
         runlock = self.mods()["runlock"]
         name = getattr(runlock, "COUNCIL_LOCK", None)
         return runlock.current(name) if name else None
@@ -1394,11 +1394,11 @@ class ThinkTankController:
         if not python.exists():
             self._live = self._idle()
             raise ValueError(f"the think-tank's venv is missing ({python})")
-        cmd = [str(python), "run.py", "--industry", industry, "--events", "--origin", "Cerys"]
+        cmd = [str(python), "run.py", "--industry", industry, "--events", "--origin", "Cerys Desktop"]
         if ideas:
             cmd += ["--ideas", str(ideas)]
         if told is not None:
-            cmd = [str(python), "run.py", "ask", "--events", "--from-stdin", "--origin", "Cerys"]
+            cmd = [str(python), "run.py", "ask", "--events", "--from-stdin", "--origin", "Cerys Desktop"]
         try:
             self._ask_first = told is not None or (self.data.settings().get("search") or {}).get("ask_first") is not False
         except Exception:                          # noqa: BLE001 - an older think-tank
@@ -1650,7 +1650,7 @@ class ThinkTankController:
         if not python.exists():
             self._council = self._council_idle()
             raise ValueError(f"the think-tank's venv is missing ({python})")
-        cmd = [str(python), "run.py", "council", "--events", "--origin", "Cerys", "--from-stdin"]
+        cmd = [str(python), "run.py", "council", "--events", "--origin", "Cerys Desktop", "--from-stdin"]
         if run_id:
             cmd += ["--run", str(run_id)]
         elif idea_id:

@@ -1,11 +1,11 @@
-"""Agent View: every AI agent at work, live, for the phone and the app (adr/0036). Cerys, Claude Code, OpenCode, the Think
-Tank, the app's add-ons, and anything else that reports: which one, on which computer, in which project, what it is doing, since when.
+"""Agent View: every AI agent at work, live, for the phone and Cerys Desktop (adr/0036). Cerys, Claude Code, OpenCode, the Think
+Tank, Cerys Desktop's add-ons, and anything else that reports: which one, on which computer, in which project, what it is doing, since when.
 
   POST /api/agents/report    an agent says what it does (scripts/agent_report.py: Claude Code's hooks, OpenCode's plugin, or by hand)
   GET  /api/agents           everything known now; GET /api/agents/stream sends what changes, as it changes
   PUT  /api/agents/settings  {on?, details?, hidden?}
 
-Where it comes from: reports; Cerys's own activity feed (server/activity.py); what the Think Tank and the app's cockpit say about
+Where it comes from: reports; Cerys's own activity feed (server/activity.py); what the Think Tank and Cerys Desktop's cockpit say about
 themselves; and, on this computer, a look at the owner's running programs by name, so an agent that doesn't report still shows as
 "running". That look happens only while somebody watches.
 
@@ -219,12 +219,12 @@ class Hub:
         elif src == "door":
             row.update(session=f"door:{ev.get('via') or 'program'}", title=f"Cerys's model for {ev.get('via') or 'a program'}")
         else:
-            row.update(session=src, title="Cerys by voice in the app" if src == "cerys-app-voice" else "Cerys's phone chat")
+            row.update(session=src, title="Cerys by voice in Cerys Desktop" if src == "cerys-desktop-voice" else "Cerys's phone chat")
         self.report(row)
 
     # -- what is looked up while somebody watches ----------------------------
     def look(self, modules: list[dict] | None, programs: list[dict] | None) -> None:
-        """`modules`: the Think Tank's runs and those of the app's add-ons; `programs`: agent programs running on this computer. None: couldn't look."""
+        """`modules`: the Think Tank's runs and those of Cerys Desktop's add-ons; `programs`: agent programs running on this computer. None: couldn't look."""
         with self._lock:
             if not self.settings["on"]:
                 return
@@ -234,7 +234,7 @@ class Hub:
                 for m in modules:
                     key = f"{HERE}/{m['kind']}/module"
                     found.add(key)
-                    a = self._agents.get(key) or self._new(key, m["kind"], HERE, "module", "cerys-app")
+                    a = self._agents.get(key) or self._new(key, m["kind"], HERE, "module", "cerys-desktop")
                     state = {"running": "working", "paused": "idle", "stopping": "working"}.get(m.get("state"), "quiet")
                     doing = {"paused": "paused", "stopping": "stopping"}.get(m.get("state"), "running" if state == "working" else "")
                     now = (state, doing, m.get("progress"))
@@ -243,7 +243,7 @@ class Hub:
                         self._touch(a)
                     a["seen"] = time.time()
                 for key, a in list(self._agents.items()):
-                    if a["how"] == "cerys-app" and key not in found and a["state"] != "ended":
+                    if a["how"] == "cerys-desktop" and key not in found and a["state"] != "ended":
                         self._end(a)
             if programs is not None:
                 alive = {p["pid"] for p in programs}
@@ -380,8 +380,8 @@ def _look() -> None:
     modules = None
     try:
         modules = cerys_app_api._think_tank() + cerys_app_api._cockpit()
-    except Exception as err:  # noqa: BLE001 - the app isn't there, or is closed half-way
-        log.debug("The app's runs are unknown (%s)", type(err).__name__)
+    except Exception as err:  # noqa: BLE001 - Cerys Desktop isn't there, or is closed half-way
+        log.debug("Cerys Desktop's runs are unknown (%s)", type(err).__name__)
     try:
         seen = programs()
     except OSError:

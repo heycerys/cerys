@@ -107,7 +107,7 @@ class SafetyCheckTest(unittest.TestCase):
         self.assertEqual(verdict, "confirm")
 
     def test_outside_root_confirmed(self):
-        verdict, _ = self.s.check("chat", "write_file", {"path": "/tmp/cerys-app-elsewhere.txt"})
+        verdict, _ = self.s.check("chat", "write_file", {"path": "/tmp/cerys-desktop-elsewhere.txt"})
         self.assertEqual(verdict, "confirm")
 
     def test_own_source_confirmed(self):
@@ -144,7 +144,7 @@ class AutoModeTest(unittest.TestCase):
             self.assertEqual(verdict, "allow", cmd)
 
     def test_outside_root_write_is_auto_approved(self):
-        verdict, _ = self.s.check("auto", "write_file", {"path": "/tmp/cerys-app-auto-ok.txt"})
+        verdict, _ = self.s.check("auto", "write_file", {"path": "/tmp/cerys-desktop-auto-ok.txt"})
         self.assertEqual(verdict, "allow")
 
     def test_catastrophic_commands_still_confirm(self):
@@ -210,7 +210,7 @@ class TrustModeTest(unittest.TestCase):
             self.assertEqual(verdict, "allow", cmd)
 
     def test_outside_writes_and_reads_are_allowed(self):
-        self.assertEqual(self.s.check("chat", "write_file", {"path": "/tmp/cerys-app-trust-ok.txt"})[0], "allow")
+        self.assertEqual(self.s.check("chat", "write_file", {"path": "/tmp/cerys-desktop-trust-ok.txt"})[0], "allow")
         self.assertEqual(self.s.check("chat", "read_file", {"path": "/etc/hostname"})[0], "allow")
 
     def test_hard_floor_still_confirms(self):
@@ -282,7 +282,7 @@ class SelfEditGrantTest(unittest.TestCase):
 
     def test_outside_root_and_sensitive_still_guarded_under_grant(self):
         self.s.grant_selfedit("x", "abc")
-        self.assertEqual(self.s.check("chat", "write_file", {"path": "/tmp/cerys-app-grant-outside.txt"})[0],
+        self.assertEqual(self.s.check("chat", "write_file", {"path": "/tmp/cerys-desktop-grant-outside.txt"})[0],
                          "confirm")
         self.assertEqual(self.s.check("chat", "read_file",
                                       {"path": str(Path.home() / ".ssh" / "id_rsa")})[0], "confirm")

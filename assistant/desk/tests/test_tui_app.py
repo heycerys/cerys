@@ -238,7 +238,7 @@ class LauncherTest(unittest.IsolatedAsyncioTestCase):
         import sys
         from importlib.machinery import SourceFileLoader
 
-        loader = SourceFileLoader("cerys_app_launcher", str(ROOT / "bin" / "cerys-app"))
+        loader = SourceFileLoader("cerys_app_launcher", str(ROOT / "bin" / "cerys-desktop"))
         spec = importlib.util.spec_from_loader("cerys_app_launcher", loader)
         mod = importlib.util.module_from_spec(spec)
         sys.modules["cerys_app_launcher"] = mod
@@ -281,9 +281,9 @@ class LauncherTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bindir = Path(tmp) / "bin"
             self.assertEqual(self.mod.install_path(bin_dir=str(bindir)), 0)
-            link = bindir / "cerys-app"
+            link = bindir / "cerys-desktop"
             self.assertTrue(link.is_symlink())
-            self.assertEqual(link.resolve(), (ROOT / "bin" / "cerys-app").resolve())
+            self.assertEqual(link.resolve(), (ROOT / "bin" / "cerys-desktop").resolve())
             self.assertEqual(self.mod.install_path(bin_dir=str(bindir)), 0)
             self.assertEqual(self.mod.install_path(bin_dir=str(bindir),
                                                   uninstall=True), 0)

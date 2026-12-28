@@ -1,4 +1,4 @@
-"""Cerys's Planner tools: the owner's calendar and notes in the app.
+"""Cerys's Planner tools: the owner's calendar and notes in Cerys Desktop.
 
 The owner's rules: she reads and adds freely, asks before every change or delete, and nothing from the
 Planner goes to a cloud model.
@@ -74,7 +74,7 @@ def _store():
     try:
         from shared.planner import PlannerStore
     except ImportError:
-        raise ValueError("The app isn't installed here") from None
+        raise ValueError("Cerys Desktop isn't installed here") from None
     return PlannerStore(key=store_key) if store_key else PlannerStore()
 
 
@@ -181,7 +181,7 @@ def _reminder_note(event: dict) -> str:
     if event["remind"] == "none":
         return ""
     from shared import planner_remind
-    off = "" if planner_remind.status()["on"] else (" (but event reminders are turned off in the app's Planner, so it won't "
+    off = "" if planner_remind.status()["on"] else (" (but event reminders are turned off in Cerys Desktop's Planner, so it won't "
                                                     "show until the owner turns them on there)")
     return f", reminder {_reminds(event)}{off}"
 

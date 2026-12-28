@@ -42,7 +42,7 @@ class RecordingLink:
         link = self
 
         class BrainClient:
-            def __init__(self, client="cerys-app", **_kw):
+            def __init__(self, client="cerys-desktop", **_kw):
                 link.calls.append(("client", client))
 
             def voices(self):
@@ -322,7 +322,7 @@ class Board(unittest.TestCase):
         b = self.brain()
         self.assertEqual(b.board()["board"]["text"], "", "an empty board to start")
         b.board_save({"text": "plan: wire the hall", "strokes": [{"c": "#FFAA00", "w": 99, "p": [[-5, 20], [9999, 30]]}]})
-        path = Path(self.tmp.name) / "cerys-app" / "brain-board.json"
+        path = Path(self.tmp.name) / "cerys-desktop" / "brain-board.json"
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
         board = b.board()["board"]
@@ -351,7 +351,7 @@ class Board(unittest.TestCase):
 
     def test_symlinks_are_refused(self):
         b = self.brain()
-        root = Path(self.tmp.name) / "cerys-app"
+        root = Path(self.tmp.name) / "cerys-desktop"
         root.mkdir(mode=0o700)
         target = Path(self.tmp.name) / "elsewhere.json"
         target.write_text('{"text": "not mine"}')
@@ -389,7 +389,7 @@ class Board(unittest.TestCase):
         out = b.board_forget(0, thread[0]["at"])
         self.assertTrue(out["deleted"])
         self.assertEqual([t["who"] for t in b.board()["board"]["thread"]], ["cerys"])
-        path = Path(self.tmp.name) / "cerys-app" / "brain-board.json"
+        path = Path(self.tmp.name) / "cerys-desktop" / "brain-board.json"
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_send_refuses_bad_input_and_a_second_send(self):
@@ -434,7 +434,7 @@ class Board(unittest.TestCase):
                          {"nudges": True, "return_min": 120, "keywords": True, "barge": True})
         self.assertEqual(b.prefs_set({"keywords": False, "barge": "no"}),
                          {"nudges": True, "return_min": 120, "keywords": False, "barge": False})
-        path = Path(self.tmp.name) / "cerys-app" / "brain-prefs.json"
+        path = Path(self.tmp.name) / "cerys-desktop" / "brain-prefs.json"
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(b.prefs_set({"nudges": "yes"})["nudges"], False, "only a real true turns them on")
 

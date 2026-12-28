@@ -144,7 +144,7 @@ class SettingsPerModelTest(unittest.TestCase):
 
     def test_a_change_made_elsewhere_is_followed(self):
         cerys.set_think("low")
-        llm.model_store.set_pref("m1", think="medium")     # the app's Model tab, or another Repl
+        llm.model_store.set_pref("m1", think="medium")     # Cerys Desktop's Model tab, or another Repl
         cerys._refresh_model()
         self.assertEqual(cerys.THINK, "medium")
 

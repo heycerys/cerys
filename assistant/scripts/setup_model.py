@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set up a model she has never used, with Strata's own setup (the app's Settings, "Set up").
+"""Set up a model she has never used, with Strata's own setup (Cerys Desktop's Settings, "Set up").
 
     scripts/setup_model.py --json plan <id>                what it is, what would be chosen, and what stands in the way
     scripts/setup_model.py --json run <id> [--name NAME] [--download]
@@ -300,7 +300,7 @@ def _stop(proc: subprocess.Popen) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Set up a model with Strata's own setup.")
-    ap.add_argument("--json", action="store_true", help="machine-readable output (the app)")
+    ap.add_argument("--json", action="store_true", help="machine-readable output (Cerys Desktop)")
     ap.add_argument("action", choices=("plan", "run"))
     ap.add_argument("model", help="the model's id, from use_model.py --json --slots")
     ap.add_argument("--name", default="", help="what to call it")

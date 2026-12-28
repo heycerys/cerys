@@ -131,7 +131,7 @@ def main() -> int:
         bad += [f"{CERYS / name}: starts a program that goes online and no longer writes a row ({marker!r} is gone)"
                 for name, markers in PROGRAMS.items() for marker in markers if marker not in (CERYS / name).read_text(encoding="utf-8")]
     else:
-        print("egress calls: Cerys isn't installed here, only the app's own files were looked at")
+        print("egress calls: Cerys isn't installed here, only Cerys Desktop's own files were looked at")
     for line in bad:
         print(f"egress coverage: {line}", file=sys.stderr)
     if not bad:

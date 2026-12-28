@@ -1,4 +1,4 @@
-/* Cerys on the phone. Themes are the owner's own: the app's Cockpit (widow, moonsilk, graphite, parchment) and the
+/* Cerys on the phone. Themes are the owner's own: Cerys Desktop's Cockpit (widow, moonsilk, graphite, parchment) and the
    desktop's (stardrift, nullroute, fernlight, phosphor, redline). Widow is the default.
    Each theme also colours her brain (--brain-*, read by brain.js): glow on dark themes, ink on light ones. */
 
@@ -325,7 +325,7 @@ main > :first-child { margin-top: 8px; }
 .msg .box.ticked { background: var(--accent-2); box-shadow: none; }
 .msg .box.ticked::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 7.5px; border: solid var(--void); border-width: 0 1.8px 1.8px 0; transform: rotate(42deg); }
 
-/* the little highlight on a file name, a command, a setting (the same as in the app's Repl) */
+/* the little highlight on a file name, a command, a setting (the same as in Cerys Desktop's Repl) */
 .msg.assistant :not(pre) > code {
   font: .8em/1.4 var(--font-mono); padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--overlay); color: var(--accent-2);
   -webkit-box-decoration-break: clone; box-decoration-break: clone; overflow-wrap: anywhere;

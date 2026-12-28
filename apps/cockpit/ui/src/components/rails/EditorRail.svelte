@@ -46,8 +46,8 @@
   <div class="rail-note-top"><span class="rail-chip accent">editor</span><span>owner-only</span></div>
   <div class="rail-note-preview">
     The GUI editor is standalone; it does not embed the editor TUI. Run the
-    original TUI separately with <code>cerys-app editor</code> or from the
-    <code>cerys-app</code> workspace tabs.
+    original TUI separately with <code>cerys-desktop editor</code> or from the
+    <code>cerys-desktop</code> workspace tabs.
   </div>
 </div>
 

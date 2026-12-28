@@ -138,7 +138,7 @@ proc put*(store: Artifacts, content, mime, sensitivity: string,
     raise newException(ArtifactError, "origin object required")
   if store.keyLocked():
     raise newException(ArtifactError,
-      "artifact state is locked; run `cerys-app state unlock` first")
+      "artifact state is locked; run `cerys-desktop state unlock` first")
 
   let key = store.activeKey()
   if key.len == 0 and store.db.scalarInt(
@@ -273,7 +273,7 @@ proc migrateSealed*(store: Artifacts, apply = false): JsonNode =
   let key = store.activeKey()
   if key.len == 0:
     raise newException(ArtifactError,
-      "artifact state is locked; run `cerys-app state unlock` first")
+      "artifact state is locked; run `cerys-desktop state unlock` first")
   let rows = store.db.query("SELECT * FROM artifacts WHERE sealed = 0", [])
   var planned = 0
   var migrated = 0

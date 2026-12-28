@@ -161,7 +161,7 @@ def hub_tests() -> None:
     look = [{"pid": child.pid, "kind": "codex", "project": "shed", "started": time.time() - 60}]
     hub.look([{"kind": "garden", "state": "running", "progress": 40}], look)
     rows = {a["kind"]: a for a in hub.everything()["agents"]}
-    check(rows["garden"]["state"] == "working" and rows["garden"]["progress"] == 40, "what an add-on of the app's runs")
+    check(rows["garden"]["state"] == "working" and rows["garden"]["progress"] == 40, "what an add-on of Cerys Desktop's runs")
     check(rows["codex"]["state"] == "quiet" and rows["codex"]["how"] == "seen", "a program that doesn't report is still there")
     hub.report({"kind": "codex", "session": "r1", "device": agents.HERE, "project": "shed", "event": "turn", "pid": child.pid})
     hub.look([], look)

@@ -127,8 +127,8 @@
   </div>
 
   {#if info?.available}
-    <p class="faint note">They run on your computer while it is on, also when the app is closed or locked. A run more than an hour late is skipped. Cerys's brain keeps the
-      tasks and the last ten results of each in a file only your account can open; the app's encryption doesn't cover it. Results go after 30 days, and with “Forget everything”.</p>
+    <p class="faint note">They run on your computer while it is on, also when Cerys Desktop is closed or locked. A run more than an hour late is skipped. Cerys's brain keeps the
+      tasks and the last ten results of each in a file only your account can open; Cerys Desktop's encryption doesn't cover it. Results go after 30 days, and with “Forget everything”.</p>
   {/if}
 </div>
 

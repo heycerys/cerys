@@ -1,4 +1,4 @@
-"""Parts that aren't in every copy of the app (shared/addons.py): found by their folder, left out when broken, and never needed."""
+"""Parts that aren't in every copy of Cerys Desktop (shared/addons.py): found by their folder, left out when broken, and never needed."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ class ScriptModeTest(unittest.TestCase):
 
 
 class BaseTest(unittest.TestCase):
-    """The rest of the app names no add-on. What an add-on calls itself is read from its folder, so this file names none either."""
+    """The rest of Cerys Desktop names no add-on. What an add-on calls itself is read from its folder, so this file names none either."""
 
     def test_this_copy_has_what_its_add_ons_declare(self):
         for kind in gateway.ADDONS.values():

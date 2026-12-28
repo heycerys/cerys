@@ -100,7 +100,7 @@
         </div>
         <div class="scan-card">
           <div class="scan-card-head"><div class="grow"><h2>Voice</h2>
-            <p class="fine faint">The same voice in the app and on your phone. She says a short line when you change it.</p></div></div>
+            <p class="fine faint">The same voice in Cerys Desktop and on your phone. She says a short line when you change it.</p></div></div>
           <div class="scan-form">
             <label class="scan-field"><span>Her voice</span>
               <select id="set-voice" value={voices?.current || ""} disabled={!voices?.available}
@@ -162,7 +162,7 @@
         {/each}
       {:else if section === "about"}
         <div class="scan-card">
-          <div class="scan-card-head"><div class="grow"><h2>Cerys {info.about.version}</h2>
+          <div class="scan-card-head"><div class="grow"><h2>Cerys Desktop {info.about.version}</h2>
             <p class="fine faint">Runs on this computer. No accounts, no usage reports, no update checks.</p></div></div>
           <div class="table-wrap"><table>
             <thead><tr><th>What</th><th>Where it is kept</th></tr></thead>
@@ -171,7 +171,7 @@
         </div>
         <div class="scan-card">
           <div class="scan-card-head"><div class="grow"><h2>Health</h2>
-            <p class="fine faint">The same report as <code>cerys-app doctor</code>.</p></div>
+            <p class="fine faint">The same report as <code>cerys-desktop doctor</code>.</p></div>
             <button class="btn sm" onclick={checkHealth} disabled={checking}>{checking ? "Checking…" : "Check now"}</button></div>
           {#if health}
             <div class="table-wrap"><table><tbody>
@@ -191,7 +191,7 @@
           </div>
         </div>
         <div class="scan-card">
-          <div class="scan-card-head"><div class="grow"><h2>Starting the app</h2></div></div>
+          <div class="scan-card-head"><div class="grow"><h2>Starting Cerys Desktop</h2></div></div>
           <div class="scan-form">
             <label class="scan-field"><span>Tab to open first</span>
               <select id="set-start" value={info.prefs.start_tab} onchange={(e) => set({ start_tab: e.currentTarget.value })}>

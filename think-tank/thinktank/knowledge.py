@@ -1,4 +1,4 @@
-"""What the think tank knows about itself, the app and Cerys.
+"""What the think tank knows about itself, Cerys Desktop and Cerys.
 
 Read from their own documents each time it is needed, so it is never out of date and no copy is kept. Only the files named below are opened;
 anything that looks private (LOCAL.md, *.local.md, .env, keys, "secret") is refused even if it is added to the list. What is read goes only to
@@ -23,7 +23,7 @@ MAX_FILE = 400_000
 SECTION = 1500                       # characters of one piece
 _PRIVATE = re.compile(r"(^|/)(\.env[^/]*|local\.md|[^/]*\.local\.[^/]*|[^/]*secret[^/]*|[^/]*\.(key|pem|p12)|private_strings[^/]*)$", re.I)
 
-ABOUT_SELF = """You are the Think Tank, a tab in the app. You run on this computer, on the model that Cerys runs.
+ABOUT_SELF = """You are the Think Tank, a tab in Cerys Desktop. You run on this computer, on the model that Cerys runs.
 What you do now:
 - Ask: the owner asks anything, or describes a situation to get out of or win. You work out what winning means, set the obvious answers aside, think in several different ways, attack your own ideas, improve the ones that survive and score them twice.
 - Run: you research one industry on the web, predict what breaks next, and pitch and rank product ideas for it.
@@ -35,7 +35,7 @@ Privacy comes first in everything: no telemetry, nothing leaves the computer unl
 The documents below are partly about security and plumbing. The owner lives with this every day: unless they ask about security, they mean things they can see, hear, use or enjoy, and an audit, a log or a status page isn't an answer."""
 
 
-def app_root() -> Path:
+def cerys_app_root() -> Path:
     return Path(os.environ.get("CERYS_APP_ROOT") or ROOT.parent).expanduser()
 
 
@@ -45,7 +45,7 @@ def cerys_root() -> Path:
 
 def _files() -> list[tuple[str, Path, str]]:
     """(name, root, pattern): the documents, and nothing else."""
-    app, cerys = app_root(), cerys_root()
+    app, cerys = cerys_app_root(), cerys_root()
     return [("Cerys", app, "README.md"), ("Cerys", app, "ROADMAP.md"), ("Cerys", app, "docs/FEATURES.md"), ("Cerys", app, "docs/PRIVACY.md"),
             ("Cerys", app, "docs/ARCHITECTURE.md"), ("Cerys", app, "apps/cockpit/README.md"), ("Cerys", cerys, "README.md"),
             ("Think Tank", ROOT, "README.md"), ("Think Tank", ROOT, "docs/COUNCIL.md"), ("Think Tank", ROOT, "docs/ASK.md")]
@@ -93,13 +93,13 @@ def sections() -> list[dict[str, str]]:
 
 
 def about(text: str) -> bool:
-    """Is this about the app, Cerys or the think tank itself?"""
+    """Is this about Cerys Desktop, Cerys or the think tank itself?"""
     return names_own(text) or re.search(r"\b(?:yourself|this (?:tab|cockpit)|the (?:cockpit|council|planner))\b", text, re.I) is not None
 
 
 def _open_items(limit: int = 1800) -> str:
     """What is unfinished, from the roadmap: the unchecked boxes."""
-    text = _read(app_root(), app_root() / "ROADMAP.md")
+    text = _read(cerys_app_root(), cerys_app_root() / "ROADMAP.md")
     items = [re.sub(r"\s+", " ", m[1]).strip()[:260] for m in re.finditer(r"^- \[ \]\s+(.+?)(?=^- \[|^#|\Z)", text, re.S | re.M)]
     items += [re.sub(r"\s+", " ", m[1]).strip()[:260] for m in re.finditer(r"\*\*Open:?\*\*:?\s*(.+?)(?=\n\s*\n|\Z)", text, re.S)][:3]
     return "\n".join(f"- {x}" for x in items)[:limit]
