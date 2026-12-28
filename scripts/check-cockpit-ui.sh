@@ -12,4 +12,5 @@ node apps/cockpit/ui/tests/words.mjs
 node apps/cockpit/ui/tests/shell.mjs
 node apps/cockpit/ui/tests/languages.mjs
 node apps/cockpit/ui/tests/formatted.mjs
+node apps/cockpit/ui/tests/activity.mjs
 python3 scripts/cockpit-ui-smoke.py

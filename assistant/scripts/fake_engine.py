@@ -1,4 +1,4 @@
-"""Stand-ins for a real switch in tests: a `systemctl` that restarts nothing and an engine that answers from engine.json.
+"""Stand-ins for a real switch in tests: a `systemctl` that restarts nothing, a graphics card of 16 GB, and an engine that answers from engine.json.
 Never her real engine, config or pin. Used by test_model_switch.py.
 
     with fake_engine.running() as fake: ...     fake.fail = {"big"}, fake.slow = {"big"}, fake.in_flight = 1, fake.restarts
@@ -53,6 +53,7 @@ def running():
     folder.mkdir()
     fake = Fake(folder)
     tm.put(folder / "systemctl", SYSTEMCTL.format(conf=tm.CONF, dir=folder), 0o755)
+    tm.put(folder / "nvidia-smi", "#!/bin/sh\necho 'Card, 16384, 1024'\n", 0o755)     # what fits must not depend on the computer the test runs on
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):

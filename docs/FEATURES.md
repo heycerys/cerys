@@ -103,7 +103,9 @@ No port is opened to the internet: your phone reaches your computer through your
 One window for all of it. `bin/cerys-desktop cockpit`. Code: `apps/cockpit/`.
 
 ### Home
-Greeting, what changed since you were last here, what is running, and a **Privacy** card with what was sent out today.
+Greeting, what changed since you were last here, what is running, and a **Privacy** card with what was sent out in the last days.
+
+![Home, further down: the Privacy card counts six requests by what they were for, and says how the log is kept](images/home-privacy.png)
 
 ### Brain
 Her brain as a living picture: regions light up with the kind of thing she is doing anywhere, never with what is said.
@@ -114,6 +116,11 @@ Her brain as a living picture: regions light up with the kind of thing she is do
 | 17 other shapes | A galaxy, a helix, an ocean, a word she spells. Ask her, or pick one | Ready |
 | Voice mode | Hands-free chat at your desk, with the words of what she says forming in the picture | Ready |
 | Sketchboard | Write and draw together. Nothing reaches her until you press Send | Ready |
+
+| | |
+|---|---|
+| ![The activity constellation: a cluster of light for each kind of thing she does](images/brain-constellation.png) | ![The core: a sphere of light around a second one](images/brain-core.png) |
+| **Activity constellation:** each cluster grows while she does that kind of thing | **Core** |
 
 ### Think Tank
 Questions that deserve more than an answer, on your own model. Code: `think-tank/`.
@@ -128,6 +135,8 @@ Questions that deserve more than an answer, on your own model. Code: `think-tank
 
 ### Model
 What her model is doing: speed, memory, requests and temperatures, read-only. Strata tells the most; with Ollama and llama.cpp you see their memory and her own last answers. See [Her models](#her-models).
+
+![Her models: size, where each one stands, when it was last used, and a button that compares them](images/model-hers.png)
 
 ### Planner
 

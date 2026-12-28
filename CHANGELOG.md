@@ -3,9 +3,9 @@
 What changed, for people who use Cerys. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions will follow
 [Semantic Versioning](https://semver.org/) from the first release on.
 
-## [Unreleased]
+## [0.7.0] - 2026-12-28
 
-The first public state of the code. Nothing has been released yet. Under the Apache License 2.0.
+The first release. Under the Apache License 2.0.
 
 ### Added
 

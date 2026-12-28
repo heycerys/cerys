@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-c9b6f0">
+  <img alt="Status: early release" src="https://img.shields.io/badge/status-early_release-c9b6f0">
   <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-9ccfd8">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-93d9b8">
   <img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/licence-Apache%202.0-9ccfd8">
@@ -26,14 +26,14 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-![Cerys's brain in the app: a network of light in the shape of a brain, with the front lit up while she thinks](docs/images/brain.png)
+![Cerys's brain in the app: a network of light in the shape of a brain, with the front lit up while she listens](docs/images/brain.png)
 
 Cerys (Welsh, said *KEH-riss*) is an assistant you talk to and work with. She answers questions, remembers what you tell her, keeps your
 calendar, works on your files and your screen, and writes code. She runs on a model on your own machine, and she can show you, line by
 line, what left it.
 
 > [!NOTE]
-> **This is not a release yet.** It runs every day on the computer it was made on, and the [installer](docs/INSTALL.md) works in clean containers of five Linux systems, but few others
+> **This is an early release.** It runs every day on the computer it was made on, and the [installer](docs/INSTALL.md) works in clean containers of five Linux systems, but few others
 > have used it, and only Linux is supported. See [what is missing](ROADMAP.md).
 
 ## Why Cerys
@@ -54,12 +54,18 @@ line, what left it.
 
 | | |
 |---|---|
-| ![A month in the planner](docs/images/planner.png) | ![Agents at work, and one that waits for an answer](docs/images/agents.png) |
-| **Planner:** calendar, notes, and tasks she runs by herself | **Agents:** every AI agent on your computers, live |
-| ![Asking the think tank a question](docs/images/think-tank.png) | ![A Python file in the editor](docs/images/editor.png) |
-| **Think Tank:** a question, researched and argued over | **Editor:** a code editor with a terminal |
+| ![Home: an approval that waits, what she just did, and what the system runs on](docs/images/home.png) | ![Her change to a Python file, in red and green, and a command that waits for a yes](docs/images/repl.png) |
+| **Home:** what waits for you, and what she just did | **Repl:** she shows each change, and asks before a command |
+| ![Two web searches, word for word; one is marked as personal and not ticked](docs/images/think-tank.png) | ![Three seats argue about an idea: Champion, Devil's Advocate and Scribe](docs/images/think-tank-council.png) |
+| **Think Tank:** a question, researched. You see each search before it goes out | **The Council:** an idea, argued over until there is a verdict |
+| ![The model at work: speed, load, memory and temperature with their curves](docs/images/model.png) | ![A month in the planner, with three things today](docs/images/planner.png) |
+| **Model:** what it is doing, live | **Planner:** calendar, notes, and tasks she runs by herself |
+| ![Agents at work, and one that waits for an answer](docs/images/agents.png) | ![A Python file in the editor, with the project beside it](docs/images/editor.png) |
+| **Agents:** every AI agent on your computers, live | **Editor:** a code editor with a terminal |
+| ![Three presets, careful, moderate and free, and a list of one's own](docs/images/settings.png) | ![Clusters of light, one for each kind of thing she does](docs/images/brain-constellation.png) |
+| **Settings:** how free she is, and your own list | **Brain:** one of her shapes, a cluster for each kind of thing she does |
 
-<sub>All pictures are the demo, with made-up content.</sub>
+<sub>All pictures are the demo, with made-up content, in the theme Widow. There are three more: Moonsilk, which you start with, Graphite and Parchment.</sub>
 
 ## Features
 
@@ -85,7 +91,7 @@ The short version. **[The full list, module by module](docs/FEATURES.md)**, says
 The app, with made-up data and no model. You need Python 3.13 or newer, Node and libsodium.
 
 ```bash
-git clone <the address of this repository> ~/cerys
+git clone https://github.com/heycerys/cerys.git ~/cerys
 cd ~/cerys
 npm --prefix apps/cockpit/ui ci && npm --prefix apps/cockpit/ui run build
 python3 bin/cerys-desktop auth set-password        # the app always has a login, the demo too

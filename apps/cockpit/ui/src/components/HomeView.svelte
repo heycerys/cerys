@@ -1,4 +1,5 @@
 <script>
+  import { pulseRows } from "../lib/activity.js";
   import { ctx, copyText } from "../lib/contextmenu.js";
   import TrailRibbon from "./TrailRibbon.svelte";
   import FirstModel from "./FirstModel.svelte";
@@ -73,29 +74,7 @@
     return rows.slice(0, 12);
   });
 
-  const pulse = $derived.by(() => {
-    const rows = [];
-    if (busy) rows.push({ id: "busy", kind: "cerys", text: "Cerys is working", meta: "one turn" });
-    for (const item of timeline.slice(-10).reverse()) {
-      if (item.type === "tool") {
-        rows.push({ id: item.id, kind: "tool", text: item.name || "tool", meta: item.status || "" });
-      } else if (item.type === "notice" || item.type === "error") {
-        rows.push({ id: item.id, kind: item.type, text: truncate(item.text, 88), meta: "" });
-      } else if (item.type === "diff") {
-        rows.push({ id: item.id, kind: "edit", text: `edited ${item.path}`, meta: "" });
-      }
-      if (rows.length >= 6) break;
-    }
-    if (rows.length < 6) {
-      for (const approval of approvals.slice(0, 2)) {
-        rows.push({ id: `a-${approval.id}`, kind: "approval", text: "approval waiting", meta: "one use" });
-      }
-      for (const prompt of prompts.slice(0, 2)) {
-        rows.push({ id: `p-${prompt.id}`, kind: "prompt", text: "input waiting", meta: "" });
-      }
-    }
-    return rows.slice(0, 6);
-  });
+  const pulse = $derived(pulseRows({ timeline, approvals, prompts, busy }));
 
   // Right-click menus on Home.
   const homeMenu = () => ({

@@ -939,7 +939,8 @@ def main() -> int:
                   "if(b){b.click(); return true;} return false;")
         driver.wait("(document.querySelector('.transcript')?.innerText || '')"
                     ".includes('Attached file: attach.txt')", 15)
-        driver.wait("!!document.querySelector('.activity')", 15)
+        # Her steps arrive one by one: the first is drawn while the second may still be on its way.
+        driver.wait("(document.querySelector('.activity > summary')?.innerText || '').includes('reads 1')", 15)
         activity_summary = driver.js(
             "return document.querySelector('.activity > summary')?.innerText || ''")
         check("edits 1" in activity_summary and "reads 1" in activity_summary,
@@ -962,6 +963,10 @@ def main() -> int:
               and "Revert" in driver.js(
             "return document.querySelector('.activity .diff-inline')?.innerText || ''"),
               "the expanded activity shows the diff and Revert")
+        colours = driver.js("return ['add','del','head'].map(k=>{const e=document.querySelector('.activity .diff-inline .'+k); return [e.textContent, getComputedStyle(e).color]})")
+        check([c[0] for c in colours] == ["+new line", "-old line", "--- a/demo.txt"] and len({c[1] for c in colours}) == 3, f"added and removed lines have colours of their own ({colours})")
+        driver.wait("/diffs\\s+1/.test(document.querySelector('.rail')?.innerText || '')", 8)
+        check("diffs\n1" in driver.js("return document.querySelector('.rail').innerText").lower(), "the rail counts the change")
         staged = list((work / "state" / "cerys-desktop" / "attachments")
                       .rglob("*attach.txt"))
         check(len(staged) == 1, "Attachment is staged below the state root")
@@ -1059,6 +1064,9 @@ def main() -> int:
         check(True, "Quote in a reply puts the message in the composer")
 
         driver.click_tab("Home")
+        driver.wait("(document.querySelector('[aria-label=Pulse]')?.innerText || '').includes('demo.txt')", 8)
+        pulse = driver.js("return document.querySelector('[aria-label=Pulse]').innerText")
+        check("edited demo.txt" in pulse and "read_file · README.md" in pulse, f"Home's Pulse lists what she did ({pulse!r})")
         for _ in range(3):
             driver.js("document.querySelector('button[aria-label=\"Switch theme\"]')"
                       ".click(); true")
