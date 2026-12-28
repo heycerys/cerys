@@ -6,7 +6,8 @@ fields of the header, never the weights. Nothing is cached on disk and no name g
 
 What Strata can run is Strata's own list (KNOWN_ARCHS of the installed version), read as text and never imported. What
 llama.cpp can run is looked up in the installed llama.cpp library. A known kind is not a promise: such a model "should run",
-and only one that Strata has set up is ready. Standard library only.
+and only one that Strata has set up is ready. This file only knows files; which program can run each of them now, and whether it
+fits this computer, is scripts/local_models.py. Standard library only.
 """
 from __future__ import annotations
 
@@ -26,10 +27,11 @@ MAX_HEADER = 8 << 20                # the fields wanted come first; a header tha
 MAX_FILES, MAX_DEPTH, MAX_PLACES = 400, 5, 20
 SPLIT = re.compile(r"^(?P<stem>.+)-(?P<i>\d{5})-of-(?P<n>\d{5})\.gguf$", re.I)
 _SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+_INTS = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 10: "Q", 11: "q"}
 
 NOTES = {
     "not_set_up": "Strata should run this. It has to be set up once.",
-    "needs_llamacpp": "Strata can't run this kind of model. llama.cpp can; support is coming later.",
+    "needs_llamacpp": "Strata can't run this kind of model. llama.cpp can.",
     "unsupported": "Neither Strata nor the llama.cpp installed here can run this kind of model.",
     "unknown": "Couldn't tell what this is.",
 }
@@ -38,8 +40,10 @@ NOTES = {
 # ---------- headers ----------
 
 def header(path: Path) -> dict:
-    """{"arch", "name", "type"} from a GGUF header, as far as it says. ValueError when it isn't one."""
+    """{"arch", "name", "type", "shape"} from a GGUF header, as far as it says. ValueError when it isn't one. `shape`: the whole
+    numbers that belong to its kind (layers, heads, the longest window), for scripts/model_fit.py."""
     out: dict = {}
+    numbers: dict[str, int] = {}
     want = {"general.architecture": "arch", "general.name": "name", "general.type": "type"}
     with open(path, "rb") as f:
         def take(n: int) -> bytes:
@@ -70,10 +74,15 @@ def header(path: Path) -> dict:
                     if inner == 8:
                         for _ in range(count):
                             take(number("<Q"))
+                    elif inner in _INTS and key.endswith(".attention.head_count_kv") and 0 < count <= 4096:
+                        each = struct.unpack(f"<{count}{_INTS[inner]}", take(_SIZES[inner] * count))
+                        numbers[key] = max(1, round(sum(each) / count))              # one number per layer: their average
                     elif inner in _SIZES:
                         take(_SIZES[inner] * count)
                     else:
                         break
+                elif kind in _INTS:
+                    numbers[key] = number("<" + _INTS[kind])
                 elif kind in _SIZES:
                     take(_SIZES[kind])
                 else:
@@ -81,6 +90,8 @@ def header(path: Path) -> dict:
         except EOFError:
             if not out:
                 raise ValueError("not a readable GGUF file") from None
+    start = f"{out.get('arch', '')}."
+    out["shape"] = {k[len(start):]: v for k, v in numbers.items() if len(start) > 1 and k.startswith(start)}
     return out
 
 
@@ -254,7 +265,8 @@ def model_id(path: Path) -> str:
 
 
 def found(e: dict) -> list[dict]:
-    """Every model that isn't set up: {"name" (an id), "title", "status", "note", "size_bytes", "path", "where", "arch"}."""
+    """Every model that isn't set up in Strata: {"name" (an id), "title", "status", "note", "size_bytes", "path", "where", "arch",
+    "shape", "refs": the names Ollama has for exactly this file}."""
     known, used = strata_kinds(control_dir(e)), _in_use(e)
     sources = [("Strata", None, p) for p in _walk(e["strata_data"] / "models")]
     for place in places():
@@ -262,9 +274,12 @@ def found(e: dict) -> list[dict]:
     sources += [("Ollama", name, p) for name, p, _reader in _ollama()]
     out, seen = [], set(used)
     groups: dict[tuple, dict[int, Path]] = {}
+    refs: dict[tuple[int, int], list[str]] = {}
     for where, title, p in sources:
         m = SPLIT.match(p.name)
         inode = _inode(p)
+        if where == "Ollama" and inode is not None:
+            refs.setdefault(inode, []).append(title)
         if inode is not None and inode in seen:
             continue
         if inode is not None:
@@ -281,15 +296,17 @@ def found(e: dict) -> list[dict]:
             size = sum(em._size(p) for p in parts.values())
             word = f"Part {missing[0]} of {count} is missing." if len(missing) == 1 else f"{len(missing)} of {count} parts are missing."
             out.append({"name": model_id(first), "title": stem, "status": "missing", "note": word, "size_bytes": size,
-                        "path": str(first), "where": where, "arch": ""})
+                        "path": str(first), "where": where, "arch": "", "shape": {}})
         elif 1 in parts:                           # the other parts of a set-up model are not a model
             out.append(_judge(e, where, stem, first, list(parts.values()), known))
-    return sorted((row for row in out if row), key=lambda r: r["title"].lower())
+    for row in (rows := [row for row in out if row]):
+        row["refs"] = refs.get(_inode(Path(row["path"])) or (0, 0), [])
+    return sorted(rows, key=lambda r: r["title"].lower())
 
 
 def _judge(e: dict, where: str, title: str, first: Path, parts: list[Path], known: set[str]) -> dict | None:
     row = {"name": model_id(first), "title": title, "size_bytes": sum(em._size(p) for p in parts), "path": str(first),
-           "where": where, "arch": "", "status": "unknown", "note": NOTES["unknown"]}
+           "where": where, "arch": "", "shape": {}, "status": "unknown", "note": NOTES["unknown"]}
     try:
         info = header(first)
     except OSError as err:
@@ -302,10 +319,4 @@ def _judge(e: dict, where: str, title: str, first: Path, parts: list[Path], know
     if not arch:
         return row
     status = "not_set_up" if arch in known else "needs_llamacpp" if llamacpp_runs(arch) else "unsupported"
-    return {**row, "arch": arch, "status": status, "note": NOTES[status]}
-
-
-def everything(e: dict) -> list[dict]:
-    """The set-up models (engine_models.catalog), then the files that aren't."""
-    ready = [{"kind": "strata", **en} for en in em.catalog(e, all_models=True) if en["status"] != "not_set_up"]
-    return ready + [{"current": False, "default": False, "pinned": False, "kind": "strata", **row} for row in found(e)]
+    return {**row, "arch": arch, "shape": info.get("shape") or {}, "status": status, "note": NOTES[status]}

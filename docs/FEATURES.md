@@ -29,7 +29,7 @@ The assistant: one conversation partner with one memory, wherever you talk to he
 | Skills | Instructions she follows when a task fits: 17 built in, more of your own. Type `/`, or she picks one. Saving one always asks you | Ready |
 | Weather | For a place you shared with that one message. Nothing is tracked | Built |
 | Scheduled tasks | Commands and questions she runs by herself. What could delete or send something waits for your approval. Off by default | Ready |
-| Messages with other tools | MCP servers you add: each tool allowed, asked about, or hidden | Built |
+| Messages with other tools | MCP servers you add, in the app's Settings or with `/mcp`: one list for all of her, each tool allowed, asked about, or hidden | Built |
 | A door for your tools | Programs on this computer can use her model through an OpenAI-style address, each with a key of its own | Ready |
 
 ## Voice
@@ -94,6 +94,7 @@ No port is opened to the internet: your phone reaches your computer through your
 | Search over your documents | An index of a folder, kept on your computer | Built |
 | Rules and hooks | Which commands may run, are asked about or are refused; programs of your own around her tools | Built |
 | Type while she works | Messages wait in line, `/btw` asks something on the side, Esc stops her | Ready |
+| Settings | `/settings`: everything you can set and what it does. The menu shows names and values while you type | Built |
 | Looks | Three skins. Pictures show in the terminal when it can draw them | Ready |
 
 ## The app
@@ -125,7 +126,7 @@ Questions that deserve more than an answer, on your own model. Code: `think-tank
 | It knows Cerys | Asked about her or itself, it reads the documents of this repository first | Ready |
 
 ### Model
-What her model is doing: speed, memory, requests and temperatures, read-only, for the Strata engine. See [Her models](#her-models).
+What her model is doing: speed, memory, requests and temperatures, read-only. Strata tells the most; with Ollama and llama.cpp you see their memory and her own last answers. See [Her models](#her-models).
 
 ### Planner
 
@@ -147,7 +148,7 @@ A code editor over one folder: tabs, quick open, project search, highlighting, a
 The terminal's Cerys in a window: diffs, plans, approvals, attachments, a queue for what you type meanwhile, and a side channel for quick questions.
 
 ### Settings
-Her voice, models, skills, keys, Telegram, notifications, password, auto-lock, and where everything is kept.
+Her voice, models, skills, MCP servers, keys, Telegram, notifications, password, auto-lock, and where everything is kept.
 
 ## Terminal editor
 
@@ -178,9 +179,14 @@ Work that goes on while you do something else. Code: `assistant/server/jobs.py`.
 
 | Feature | What it does | State |
 |---|---|---|
-| Your own server | Anything with an OpenAI-compatible address: Ollama, llama.cpp, vLLM. One line in the settings | Built |
+| Any model, one click | Finds the models in Ollama and in your folders, and says what can run each of them, what is best and whether it fits. "Use" tests a model, then she uses it in the app, on the phone and in the terminal | Built |
+| Ollama and llama.cpp | Ollama as you have it, with a window that is big enough for her. llama.cpp as a service of hers, without a network of its own, started when she needs it. A server you started yourself is used too | Built |
+| Models without tool calls | If a model can't call tools itself but can write them down, she uses them that way. If it can't do that either, it only talks, and the list says so | Built |
+| One graphics card | Before one program loads a model, the others let go of theirs | Built |
+| Any other server | Anything with an OpenAI-compatible address on this computer: vLLM, LM Studio. Add it by its address | Built |
 | Strata engine | Her own copy in a network of its own, loaded on demand, three models to switch between: [docs/ENGINE.md](ENGINE.md) | Ready |
-| A test before you trust it | `/model test`: does this model use her tools, or only say so? How fast is it? | Ready |
+| A test before you trust it | `/model test`: does this model use her tools, or only say so? Does it make things up? How fast is it? One of three grades, in the app and the terminal | Built |
+| Models to try | A list by graphics memory, with licences, and a suggestion for your computer: [docs/MODELS.md](MODELS.md) | Built |
 | A model somewhere else | Add it by address and key. It is never used by itself: every switch to it asks, and the app says it isn't local | Built |
 
 ## Kernel

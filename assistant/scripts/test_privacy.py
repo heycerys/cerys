@@ -732,6 +732,20 @@ def desk_cache() -> None:
            if ('".cache" / "cerys"' in line or '".config" / "cerys" / "desk"' in line or '.config/cerys/' in line
                or '.cache/cerys/' in line) and "cerys" not in line and not line.lstrip().startswith("#")]
     check(not bad, "the desk never defaults to an older setup's config or cache", ", ".join(sorted(set(bad))[:5]))
+    # keys and passwords are blanked out by one rule on both sides
+    from server import memory
+    check(Path(memory._redact.__code__.co_filename).resolve() == desk / "redact_rule.py", "the brain blanks out keys with the Repls' own rule")
+    fakes = {"private_key": "-----BEGIN " + "PRIVATE KEY-----\nabc\n-----END " + "PRIVATE KEY-----", "aws_key": "AKIA" + "A1" * 8, "github_token": "ghp_" + "a1" * 18,
+             "openai_style_key": "sk-" + "a1" * 12, "slack_token": "xoxb-" + "1a" * 8, "google_key": "AIza" + "a1" * 17 + "b", "tailscale_key": "tskey-" + "auth-" + "a1" * 8, "huggingface_token": "hf_" + "a1" * 17,
+             "telegram_token": "123456789:" + "AA" + "b2" * 16 + "c", "cerys_key": "cerys-mk-" + "a1" * 12, "jwt": ".".join(("eyJ" + "a1" * 6, "b2" * 6, "c3" * 6)), "secret": "PASSWORD=" + "hunter2" * 2}
+    left = [kind for kind, fake in fakes.items() if f"[REDACTED:{kind}]" not in (out := memory._redact(f"it is {fake} ok")) or fake in out or not out.endswith(" ok")]
+    check(not left, "each kind of key is blanked out before it is stored", ", ".join(left))
+    newer = "github_" + "pat_" + "a1" * 11 + "_" + "b2" * 20
+    check(memory._redact(f"it is {newer} ok") == "it is [REDACTED:github_token] ok", "GitHub's newer tokens too")
+    plain = "call 0123456789:AA later, hf_model and tskey- and AIzaShort, github_pat_ is a prefix"
+    check(memory._redact(plain) == plain, "and words that only look a little like one stay")
+    copies = [str(f.relative_to(desk.parent)) for d in (desk, desk.parent / "server") for f in d.rglob("*.py") if "tests" not in f.parts and "[pousr]_" in f.read_text(errors="replace")]
+    check(copies == ["desk/redact_rule.py"], "and there is no second copy of the rule", ", ".join(copies))
     launcher = (desk / "cerys").read_text()
     check("umask 077" in launcher and ".config/cerys/desk" in launcher and "CERYS_APP_PEER_NAME:-cerys" in launcher,
           "the desk launcher is owner-only and uses its own config and peer name")

@@ -1,0 +1,26 @@
+name: Model result
+description: How a model did in her test, for the list of models
+labels: [model]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. `/model test` in the terminal tests the model she uses, and `/model card` prints the result: the model, the numbers, your graphics card and how much memory you have. Look at it before you paste it.
+  - type: textarea
+    id: card
+    attributes:
+      label: The result
+      description: What `/model card` printed
+      render: text
+    validations: { required: true }
+  - type: input
+    id: source
+    attributes:
+      label: Where the model is from
+      placeholder: "ollama pull ..., or the address of its page"
+    validations: { required: true }
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: What she was good or bad at. Please leave out anything private.

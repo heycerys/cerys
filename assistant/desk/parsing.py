@@ -10,6 +10,9 @@ text. Small models drift between syntaxes, so several formats are accepted:
 
 detect_degeneration() catches modified models spiralling into
 word-association chains so the stream can be stopped and trimmed.
+
+One file for everybody, like redact_rule.py: the Repls import it, the phone's brain (server/llm.py) and the first test of a
+model (scripts/local_models.py) load it by its path. Standard library only.
 """
 
 import json
@@ -18,6 +21,52 @@ import re
 _FENCE_RE = re.compile(r"```(?:tool|json)?\s*\n(.*?)\n```", re.DOTALL)
 _TOOLCALL_TAG_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 _FUNCTION_TAG_RE = re.compile(r"<function\s*=\s*([a-zA-Z0-9_]+)\s*>(.*?)</function>", re.DOTALL)
+
+
+# What a model without tool calls of its own is told. The list of tools comes after it.
+PROTOCOL = """This model has no native tool support, so call tools by emitting a fenced block.
+Use EXACTLY this format and NOTHING else (no XML, no <function> tags, no <tool_call>).
+The JSON MUST contain a "tool" field (the tool's name) and an "args" object.
+
+Example — to read a file you would emit exactly:
+
+```tool
+{"tool": "read_file", "args": {"path": "requirements.txt"}}
+```
+
+Rules:
+- ALWAYS include the "tool" field. A block without a "tool" name is ignored.
+- Put every argument inside "args".
+- Emit one block per tool call; you may emit several. After tools return, continue."""
+
+
+def looks_like_call(text: str, known) -> bool:
+    """Whether a text holds a written call, or something that could be read as one of the `known` tools."""
+    if re.search(r"```[ \t]*tool\b|<\s*/?\s*(?:tool_call\b|function\s*=|parameter\s*=)", text or "", re.I):
+        return True
+    return any(m in known for m in re.findall(r"[\"']tool[\"']\s*:\s*[\"']([\w.-]+)[\"']", text or ""))
+
+
+def written_call(name: str, args: dict) -> str:
+    """A call in the one form the model is asked for: how its own earlier calls stand in the conversation."""
+    return "```tool\n" + json.dumps({"tool": name, "args": args}, ensure_ascii=False) + "\n```"
+
+
+def describe_tools(schemas: list[dict]) -> str:
+    """The tools as text, from their OpenAI-style schemas: one line each, optional arguments with a question mark."""
+    lines = []
+    for schema in schemas:
+        fn = schema.get("function") or {}
+        params = fn.get("parameters") or {}
+        need = set(params.get("required") or [])
+        args = []
+        for key, about in (params.get("properties") or {}).items():
+            about = about if isinstance(about, dict) else {}
+            kind = "|".join(map(str, about["enum"])) if about.get("enum") else str(about.get("type") or "string")
+            words = " ".join(str(about.get("description") or "").split())
+            args.append(f"{key}{'' if key in need else '?'}: {kind}" + (f" ({words})" if words else ""))
+        lines.append(f"- **{fn.get('name')}**({', '.join(args)}): {' '.join(str(fn.get('description') or '').split())}")
+    return "\n".join(lines)
 
 
 def iter_json_objects(s: str):

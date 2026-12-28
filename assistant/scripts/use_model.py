@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Her model: list the Strata models she can run, and switch the one brain to another (docs/ENGINE.md). One brain, one model: a switch here switches her everywhere (the phone, the app, the REPL). The REPL's and the
+"""Her model: list the models on this computer that she can run, and switch the one brain to another (docs/ENGINE.md). One brain, one model: a switch here switches her everywhere (the phone, the app, the REPL). The REPL's and the
 Cockpit's /model run this.
 
     .venv/bin/python scripts/use_model.py                  # list
+    .venv/bin/python scripts/use_model.py qwen3:14b        # one that Ollama or llama.cpp can run: it is tested first, then used
+    .venv/bin/python scripts/use_model.py qwen3 --on llamacpp      # with this program, when more than one can run it
     .venv/bin/python scripts/use_model.py <number|name>    # switch: pin it if needed, write engine.json, restart her engine
     .venv/bin/python scripts/use_model.py --default        # back to [model] name in config/settings.toml
     .venv/bin/python scripts/use_model.py --undo           # back to the model before the last switch
@@ -22,6 +24,7 @@ import signal
 import sys
 
 import engine_models as em
+import local_models
 import model_files
 
 
@@ -59,6 +62,22 @@ def show(entries: list[dict]) -> None:
             print(f" {i:>2}   {en['name']}  ({_gib(en['size_bytes'])})")
 
 
+def show_others(rows: list[dict]) -> None:
+    usable = [m for m in rows if m["status"] == "can_use"]
+    if usable:
+        print("Also on this computer (switch with a part of the name; the first time it is tested):")
+        for m in usable:
+            names = " or ".join(r["title"] for r in m["runs_on"] if r["ok"])
+            print(f"    {m['title']}  ({_gib(m['size_bytes'])}, {names}{', ' + m['note'].rstrip('.').lower() if m['note'] else ''})")
+
+
+def _brief(rows: list[dict]) -> list[dict]:
+    """The models that aren't in the catalog, for the Repls and the phone: without paths."""
+    keep = ("name", "title", "status", "note", "size_bytes", "where", "best", "best_why", "fit")
+    return [{**{k: m.get(k) for k in keep}, "runs_on": [{k: r[k] for k in ("runner", "title", "ok")} for r in m["runs_on"]]}
+            for m in rows if m["kind"] == "found"]
+
+
 def _stopped(*_a) -> None:
     """Asked to stop (the brain or the app is closing): leave through switch()'s own way back, never half-way."""
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -78,9 +97,11 @@ def main() -> int:
     ap.add_argument("--set-slot", nargs=2, metavar=("N", "NAME"), help="put a model in a slot")
     ap.add_argument("--clear-slot", type=int, metavar="N", help="empty a slot")
     ap.add_argument("--retry", metavar="NAME", help="let a model that didn't work be tried again")
+    ap.add_argument("--forget", metavar="NAME", help="take a model of Ollama or llama.cpp off her list; the model itself stays")
     ap.add_argument("--places", action="store_true", help="the files and folders searched for models, besides Strata and Ollama")
     ap.add_argument("--add-place", metavar="PATH", help="search a folder, or list one .gguf file")
     ap.add_argument("--remove-place", metavar="PATH")
+    ap.add_argument("--on", choices=local_models.USABLE, default="", help="the program that runs it, when more than one can")
     ap.add_argument("--agreed", action="store_true",
                     help="the owner agreed that a model which runs somewhere else gets their conversation")
     ap.add_argument("--activate", action="store_true", help="with --set-slot: switch her too if she runs that slot")
@@ -106,12 +127,16 @@ def main() -> int:
             em.save_trial(a.retry, None)
             print(json.dumps({"ok": True, "model": a.retry}) if a.json else f"{a.retry} can be tried again")
             return 0
+        if a.forget:
+            gone = local_models.drop(e, a.forget, a.on)
+            print(json.dumps({"ok": True, **gone}) if a.json else f"{gone['title']} is off her list; the model itself is still there")
+            return 0
         if a.slots:
-            slots, models = em.catalog(e) if e["slots"] else [], model_files.everything(e)
+            slots, models = em.catalog(e) if e["slots"] else [], local_models.everything(e)
             if a.json:
                 print(json.dumps({"ok": True, "current": em.current_model(), "default": e["default_model"],
                                   "previous": em.previous_model(), "slots": slots, "models": models,
-                                  "places": model_files.places()}))
+                                  "places": model_files.places(), "start": local_models.first_start(e, models)}))
             else:
                 show(slots)
                 show_all(models)
@@ -128,13 +153,15 @@ def main() -> int:
             if a.all and not a.json:
                 show_all(entries)
                 return 0
+            every = local_models.everything(e)
             if a.json:
                 print(json.dumps({"ok": True, "current": em.current_model(), "default": e["default_model"],
-                                  "models": entries}))
+                                  "models": entries, "others": _brief(every), "start": local_models.first_start(e, every)}))
             else:
                 show(entries)
+                show_others([m for m in every if m["kind"] == "found"])
             return 0
-        result = em.switch(e, target, say=say, restart=not a.no_restart, agreed=a.agreed)
+        result = em.switch(e, target, say=say, restart=not a.no_restart, agreed=a.agreed, on=a.on)
     except em.ModelError as err:
         ask = isinstance(err, em.NeedsConsent)
         if a.json:
@@ -145,8 +172,8 @@ def main() -> int:
     if a.json:
         print(json.dumps({"ok": True, **result}))
     elif result["changed"]:
-        print(f"Cerys now runs {result['model']} everywhere (was {result['previous'] or 'not set'}). "
-              "The model loads on her first answer.")
+        print(f"Cerys now runs {result['title']} everywhere (was {result['previous'] or 'not set'}). "
+              + (f"It {result['tested']}." if result["tested"] else "The model loads on her first answer."))
     else:
         print(f"Cerys already runs {result['model']}.")
     return 0

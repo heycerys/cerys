@@ -1,9 +1,11 @@
-"""Her three model slots in the phone app: see them, and make another one active (adr/0035).
+"""Her models in the phone app: her slots, what else this computer can run, and one tap to switch (adr/0035, 0049).
 
 There is one switch, scripts/use_model.py; the REPL and the app run it too. This starts it in the background, one at a time, and
 says how it goes. What is in a slot, new models and keys are changed in the app's Settings, not here.
 
-  GET  /api/models            the slots, and the switch in progress or the last one's error
+  GET  /api/models            the slots, the other models that Ollama or llama.cpp can run here, what to do when she has none yet
+                              ("start"), and the switch in progress or the last one's error
+  POST /api/models/use        {name}: one of the others. It is tested first; if it doesn't work, she keeps the model she has.
   POST /api/models/run        {script, args}: the /model commands of a Repl on another computer (the laptop has no engine). Only what
                               _allowed() lists; progress and the result as server-sent events. Closing it stops the script.
   POST /api/models/activate   {slot, name, agreed?}. The name is the one the owner saw: if the slot holds another model by
@@ -28,7 +30,7 @@ from .security import rate_limit
 log = logging.getLogger("assistant.models")
 router = APIRouter(prefix="/api/models")
 SCRIPT = llm.ROOT / "scripts" / "use_model.py"
-SLOTS = 3
+ROWS = 12                                  # her three slots; without slots, every model that is ready
 LIST_S, SWITCH_S = 30, 3600                # a big model's first switch copies it, which takes minutes
 ANSWERING = "she is answering now; try again when she has finished"
 CHANGING = "she is changing models"        # app.js holds a message that is refused with this, and sends it afterwards
@@ -77,18 +79,32 @@ async def _script(*args: str, on_line=None, timeout: float = LIST_S, script=SCRI
     return data
 
 
-async def _slots() -> list[dict]:
-    rows = (await _script())["models"][:SLOTS]
+async def _slots(data: dict | None = None) -> list[dict]:
+    rows = (data or await _script())["models"][:ROWS]
     return [{"slot": n, "name": str(r.get("name") or ""), "title": str(r.get("title") or r.get("name") or "Empty"),
              "status": str(r.get("status") or ""), "note": str(r.get("note") or ""), "active": r.get("current") is True,
              "size_bytes": int(r.get("size_bytes") or 0), "remote": r.get("remote") is True,
-             "where": str(r.get("where") or "") if r.get("remote") is True else ""} for n, r in enumerate(rows, 1)]
+             "where": str(r.get("where") or "") if r.get("remote") is True else "", "runs_on": str(r.get("where") or "") if r.get("runner") else "Strata",
+             "tools": str(r.get("tools") or "yes")} for n, r in enumerate(rows, 1)]
+
+
+def _others(data: dict) -> list[dict]:
+    """What a tap can use: no path, and nothing about models that need work at the computer first."""
+    return [{"name": str(m.get("name") or ""), "title": str(m.get("title") or ""), "size_bytes": int(m.get("size_bytes") or 0), "note": str(m.get("note") or ""),
+             "runs_on": " or ".join(str(r.get("title")) for r in m.get("runs_on") or [] if r.get("ok"))}
+            for m in data.get("others") or [] if m.get("status") == "can_use" and m.get("name")][:40]
 
 
 @router.get("", dependencies=[Depends(rate_limit("models_read", 120))])
 async def models():
     try:
-        return {"slots": await _slots(), "job": dict(_job)}
+        data = await _script()
+        slots, start = await _slots(data), data.get("start") or {}
+        now = "" if any(s["active"] for s in slots) else str(data.get("current") or "")
+        entry = llm.api_models.get(now) if now.startswith("api-") else None
+        offer = start.get("offer") or {}
+        return {"slots": slots, "others": _others(data), "now": entry["title"] if entry else now, "job": dict(_job),
+                "start": {"chosen": start.get("chosen") is not False, "offer": str(offer.get("name") or ""), "hint": str(start.get("hint") or "")}}
     except (SwitchError, OSError) as err:
         log.warning("the slots can't be listed (%s)", type(err).__name__)
         raise HTTPException(500, "her models can't be listed right now") from None
@@ -138,8 +154,8 @@ async def activate(request: Request):
     global _task
     data = await _body(request)
     slot, name, agreed = data.get("slot"), data.get("name"), data.get("agreed") is True
-    if type(slot) is not int or not 1 <= slot <= SLOTS or not isinstance(name, str) or not name:
-        raise HTTPException(400, f"a slot is a number from 1 to {SLOTS}")
+    if type(slot) is not int or not 1 <= slot <= ROWS or not isinstance(name, str) or not name:
+        raise HTTPException(400, "which model?")
     try:
         row = next((r for r in await _slots() if r["slot"] == slot), None)
     except (SwitchError, OSError):
@@ -165,6 +181,28 @@ async def activate(request: Request):
     return {"job": dict(_job)}
 
 
+@router.post("/use", dependencies=[Depends(rate_limit("models_switch", 10))])
+async def use(request: Request):
+    """A model on this computer that she never used. It can't be one that runs somewhere else: those are never in this list."""
+    global _task
+    name = (await _body(request)).get("name")
+    if not isinstance(name, str) or not name:
+        raise HTTPException(400, "which model?")
+    try:
+        row = next((m for m in _others(await _script()) if m["name"] == name), None)
+    except (SwitchError, OSError):
+        raise HTTPException(500, "her models can't be listed right now") from None
+    if row is None:
+        raise HTTPException(409, "that model isn't on the list any more; look again")
+    if running():
+        raise HTTPException(409, CHANGING + " already")
+    if llm._active_chats > 0 or door.active() > 0:
+        raise HTTPException(409, ANSWERING)
+    _job.update(running=True, slot=None, title=row["title"], line="", error="")
+    _task = asyncio.create_task(_switch(name, False))
+    return {"job": dict(_job)}
+
+
 # ---------- the /model commands of a Repl on another computer ----------
 
 TOOLS = llm.ROOT / "scripts" / "model_tools.py"
@@ -184,9 +222,11 @@ def _allowed(script, args) -> tuple[list[str], str, bool] | None:
             return args, "", False
         if args in (["--default"], ["--undo"]):
             return args, "engine", True
+        if len(args) == 3 and name(args[0]) and args[1] == "--on" and args[2] in llm.api_models.RUNNERS:
+            return ["--on", args[2], "--", args[0]], "engine", True
         return (["--", args[0]], "engine", True) if len(args) == 1 and name(args[0]) else None
     if script == "model_tools" and args:
-        if args in (["status"], ["scores"], ["library"], ["why"], ["load"], ["history"], ["history", "on"], ["history", "off"], ["history", "clear"]):
+        if args in (["status"], ["scores"], ["card"], ["library"], ["why"], ["load"], ["history"], ["history", "on"], ["history", "off"], ["history", "clear"]):
             return args, "", False
         if args in (["unload"], ["test"], ["test", "--slots"]):
             return args, "engine", args == ["test", "--slots"]

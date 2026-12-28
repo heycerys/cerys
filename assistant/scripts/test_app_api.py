@@ -272,6 +272,12 @@ def overview(now: list) -> None:
     client = TestClient(app_module.app)
     heads = {"Authorization": f"Bearer {'t' * 40}", "Tailscale-User-Login": "me@x"}
     crypto, egress = cerys_app_link.shared("state_crypto"), cerys_app_link.shared("egress")
+    os.environ.pop("CERYS_APP_THINKTANK_ROOT", None)
+    from unittest import mock
+    (TMP / "beside/think-tank/data").mkdir(parents=True)
+    (TMP / "beside/think-tank/data/run.lock").write_text(json.dumps({"pid": os.getpid()}))
+    with mock.patch.object(cerys_app_api, "ROOT", TMP / "beside/assistant"):
+        check(cerys_app_api._held("run.lock") == {"pid": os.getpid()}, "the Think Tank is found beside her own folder when nothing says where it is")
     os.environ["CERYS_APP_THINKTANK_ROOT"] = str(TMP / "tank")
     status = {"loaded": False, "name": "local-model"}
 

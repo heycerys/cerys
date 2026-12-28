@@ -1,21 +1,10 @@
 """Lazy MCP client for the desk.
 
-Config: `$CERYS_DESK_CONFIG_DIR/mcp.toml` (default ~/.config/cerys/desk/mcp.toml; `CERYS_MCP_CONFIG`
-overrides). No server is connected at import/startup and nothing is added to the tool registry when no
+Config: mcp_list.py, one list for her brain and the Repls (`CERYS_MCP_CONFIG` names another file). No server is connected at import/startup and nothing is added to the tool registry when no
 server is configured. The facade tools (`mcp_list_tools`, `mcp_call`, `mcp_list_resources`,
 `mcp_read_resource`) start/connect a server only when actually called, cache its tool/resource lists for
 the session, cap output, wrap results as untrusted data, record remote HTTP egress in the desk net
 ledger, and clean up every process on session close/exit.
-
-Per-server config:
-  [servers.<name>]
-  command = ["server-bin", "--stdio"]   # stdio JSON-RPC (newline-delimited)
-  url = "https://..."                  # remote HTTP(S) opt-in; default permission = confirm
-  enabled = true
-  permission = "trust" | "allow" | "confirm" | "deny"
-  deny_tools = ["..."] / confirm_tools = ["..."]
-  startup_timeout_s = 15 / call_timeout_s = 60 / max_output_chars = 12000
-  env = { KEY = "value" }
 """
 
 from __future__ import annotations
@@ -28,113 +17,27 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 
+import mcp_list
 import net_ledger
+from mcp_list import ServerConfig
 
 PROTOCOL_VERSION = "2025-03-26"
-DEFAULT_STARTUP_TIMEOUT_S = 15.0
-DEFAULT_CALL_TIMEOUT_S = 60.0
-DEFAULT_MAX_OUTPUT_CHARS = 12000
 MAX_OUTPUT_CHARS = 50000
 MAX_STDERR_LINES = 20
-MAX_CONFIG_BYTES = 1024 * 1024
-SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 
 class McpError(RuntimeError):
     """A safe-to-show MCP failure."""
 
 
-@dataclass
-class ServerConfig:
-    name: str
-    command: list[str] = field(default_factory=list)
-    env: dict[str, str] = field(default_factory=dict)
-    url: str = ""
-    enabled: bool = True
-    permission: str = "trust"
-    deny_tools: list[str] = field(default_factory=list)
-    confirm_tools: list[str] = field(default_factory=list)
-    startup_timeout_s: float = DEFAULT_STARTUP_TIMEOUT_S
-    call_timeout_s: float = DEFAULT_CALL_TIMEOUT_S
-    max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS
-
-
 def config_path() -> Path:
-    override = os.environ.get("CERYS_MCP_CONFIG")
-    if override:
-        return Path(override).expanduser()
-    base = os.environ.get("CERYS_DESK_CONFIG_DIR")
-    d = Path(base).expanduser() if base else Path.home() / ".config" / "cerys" / "desk"
-    return d / "mcp.toml"
-
-
-def _num(value, default: float, lo: float, hi: float) -> float:
-    try:
-        n = float(value)
-    except (TypeError, ValueError):
-        return default
-    return max(lo, min(hi, n))
+    return mcp_list.path()
 
 
 def load_config(path: Path | None = None) -> dict[str, ServerConfig]:
-    path = Path(path) if path is not None else config_path()
-    try:
-        if not path.is_file() or path.is_symlink() or path.stat().st_size > MAX_CONFIG_BYTES:
-            return {}
-        import tomllib
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-    raw = data.get("servers") if isinstance(data, dict) else None
-    if not isinstance(raw, dict):
-        return {}
-    servers: dict[str, ServerConfig] = {}
-    for name, spec in raw.items():
-        if not isinstance(spec, dict) or not SERVER_NAME_RE.match(str(name)):
-            continue
-        cmd = spec.get("command") or []
-        if isinstance(cmd, str):
-            try:
-                cmd = shlex.split(cmd)
-            except ValueError:
-                cmd = []
-        if not isinstance(cmd, list):
-            cmd = []
-        cmd = [str(x) for x in cmd if str(x)]
-        if not cmd:
-            cmd = []
-        url = str(spec.get("url") or "").strip()
-        if url and not (url.startswith("http://") or url.startswith("https://")):
-            url = ""
-        if not cmd and not url:
-            continue
-        env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
-        enabled = spec.get("enabled", True)
-        if isinstance(enabled, str):
-            enabled = enabled.strip().lower() not in ("0", "false", "off", "no")
-        perm = str(spec.get("permission") or ("confirm" if url else "trust")).strip().lower()
-        if perm not in ("trust", "allow", "confirm", "deny"):
-            perm = "confirm" if url else "trust"
-        deny = spec.get("deny_tools") if isinstance(spec.get("deny_tools"), list) else []
-        confirm = spec.get("confirm_tools") if isinstance(spec.get("confirm_tools"), list) else []
-        servers[str(name)] = ServerConfig(
-            name=str(name),
-            command=cmd,
-            env={str(k): str(v) for k, v in env.items()},
-            url=url,
-            enabled=bool(enabled),
-            permission=perm,
-            deny_tools=[str(x) for x in deny],
-            confirm_tools=[str(x) for x in confirm],
-            startup_timeout_s=_num(spec.get("startup_timeout_s"), DEFAULT_STARTUP_TIMEOUT_S, 0.1, 120.0),
-            call_timeout_s=_num(spec.get("call_timeout_s"), DEFAULT_CALL_TIMEOUT_S, 0.1, 600.0),
-            max_output_chars=int(_num(spec.get("max_output_chars"), DEFAULT_MAX_OUTPUT_CHARS,
-                                      500, MAX_OUTPUT_CHARS)),
-        )
-    return servers
+    return mcp_list.load(path)
 
 
 def has_enabled_server(servers: dict[str, ServerConfig] | None = None) -> bool:

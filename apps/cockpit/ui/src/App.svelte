@@ -204,6 +204,9 @@
     };
   });
 
+  // Home asks once, for the first start: without a model it offers one.
+  $effect(() => { if (authed && view === "home" && untrack(() => !slotsInfo)) loadSlots(); });
+
   // A switch made on the phone or in a terminal shows here too, while one of the two places is open.
   $effect(() => {
     if (!authed || !(view === "model" || (view === "settings" && settingsSection === "models"))) return;
@@ -447,6 +450,12 @@
     } finally {
       slotsBusy = false;
     }
+  }
+
+  async function useModel(name) {
+    try { await transport.request({ type: "slots_use", name }); }
+    catch (error) { showToast(error?.message || "That didn't work"); }
+    await loadSlots();
   }
 
   let careAsked = 0;
@@ -1830,6 +1839,7 @@
                     {timeline} {approvals} {prompts} {theme} {mode} {busy}
                     modules={surfaces} {sessionStarted}
                     {privacy}
+                    models={slotsInfo} onUseModel={useModel} onModels={() => { setSettingsSection("models"); setView("settings"); }}
                     onAsk={askCerys} onLock={lock} />
         {:else if view === "thinktank"}
           <ThinkTankView section={ttSection} overview={ttOverview} live={ttLive} run={ttRun}

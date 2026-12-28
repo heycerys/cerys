@@ -33,8 +33,8 @@ calendar, works on your files and your screen, and writes code. She runs on a mo
 line, what left it.
 
 > [!NOTE]
-> **This is not a release yet.** It runs every day on the computer it was made on, but there is no installer, only Linux is supported, and
-> the [guide](docs/INSTALL.md) has only been tried on Ubuntu. See [what is missing](ROADMAP.md).
+> **This is not a release yet.** It runs every day on the computer it was made on, and the [installer](docs/INSTALL.md) works in clean containers of five Linux systems, but few others
+> have used it, and only Linux is supported. See [what is missing](ROADMAP.md).
 
 ## Why Cerys
 
@@ -92,7 +92,7 @@ python3 bin/cerys-app auth set-password        # the app always has a login, the
 python3 apps/cockpit/gateway.py --demo         # opens in your browser, on this computer only
 ```
 
-The real thing takes longer: [docs/INSTALL.md](docs/INSTALL.md).
+The real thing is `./install.sh`: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Privacy, in short
 
@@ -150,4 +150,4 @@ They use throwaway folders and no model. [CONTRIBUTING.md](CONTRIBUTING.md) has 
 - Questions, bugs and ideas: open an issue. Before you write code, read [CONTRIBUTING.md](CONTRIBUTING.md).
 - Found a hole? Please report it in private: [SECURITY.md](SECURITY.md).
 - **Licence:** [Apache 2.0](LICENSE). You may use, change and share it, also in something you sell, if you keep the notices. Other people's work in here keeps its own
-  licence: [THIRD_PARTY.md](THIRD_PARTY.md).
+  licence: [THIRD_PARTY.md](THIRD_PARTY.md), and what an installation gets from elsewhere: [docs/LICENCES.md](docs/LICENCES.md).

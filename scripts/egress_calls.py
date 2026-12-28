@@ -33,7 +33,7 @@ _ENGINE = "her engine, on 127.0.0.1"
 _BY_HAND = "a tool run by hand against her brain or engine on this computer"
 REVIEWED: dict[str, tuple[int, str, str]] = {
     # file under assistant/: (calls, the marker of its row | "local", note)
-    "server/llm.py": (5, "api_models.log(", "an API model writes a row; the other four are " + _ENGINE),
+    "server/llm.py": (6, "api_models.log(", "an API model writes a row; the other five are " + _ENGINE),
     "server/door.py": (2, "local", _ENGINE),
     "server/model_history.py": (1, "local", _ENGINE),
     "server/mcp.py": (1, "net_log.request(", "MCP servers by address"),
@@ -47,7 +47,7 @@ REVIEWED: dict[str, tuple[int, str, str]] = {
     "desk/cerys.py": (1, "net_ledger.record_url", ""),
     "desk/config.py": (1, "net_ledger.record_url", ""),
     "desk/gpu.py": (1, "local", "the graphics card's numbers"),
-    "desk/llm.py": (6, "net_ledger.record_url", "five go to her engine or Ollama, one to API models (api_models.log)"),
+    "desk/llm.py": (8, "net_ledger.record_url", "seven go to her engine or Ollama (two of them only when her engine is here), one to API models (api_models.log)"),
     "desk/mcp.py": (1, "net_ledger.record_url", ""),
     "desk/rag.py": (2, "net_ledger.record_url", "from disk; fetched once when it isn't there"),
     "desk/skills.py": (1, "net_ledger.record_url", ""),
@@ -55,6 +55,7 @@ REVIEWED: dict[str, tuple[int, str, str]] = {
     "desk/web_tools.py": (5, "net_ledger.record_search", "two searches, two by DuckDuckGo, and every site of a fetch"),
     "scripts/agent_report.py": (1, "local", "Agent View, to the owner's own brain"),
     "scripts/api_models.py": (1, "log(", ""),
+    "scripts/runners.py": (1, "local", "Ollama and llama.cpp on this computer; _call refuses any other address"),
     "scripts/engine_models.py": (3, "local", _ENGINE + ", and Ollama"),
     "scripts/bench_engine.py": (1, "local", _BY_HAND),
 }

@@ -393,6 +393,27 @@ def load() -> dict:
     return cfg
 
 
+def change(key: str, value) -> Path:
+    """Keep one setting ("theme", or "web_search.provider" in a group) and leave the rest of the file as it is. `save` writes everything it is
+    given: with it, whatever a CERYS_* variable said for this one run was kept for good by the next /theme."""
+    top, _, sub = key.partition(".")
+    if top not in DEFAULTS or (sub and sub not in DEFAULTS[top]):
+        raise ValueError(f"no setting '{key}'")
+    try:
+        saved = json.loads(config_path().read_text())
+    except FileNotFoundError:
+        saved = {}
+    except (OSError, ValueError) as err:
+        raise ValueError(f"{config_path()} can't be read, so nothing was changed ({type(err).__name__})") from None
+    if not isinstance(saved, dict):
+        raise ValueError(f"{config_path()} holds no settings, so nothing was changed")
+    if sub:
+        saved[top] = {**(saved[top] if isinstance(saved.get(top), dict) else {}), sub: value}
+    else:
+        saved[top] = value
+    return save(saved)
+
+
 def save(cfg: dict) -> Path:
     cdir = config_dir()
     cdir.mkdir(parents=True, exist_ok=True)

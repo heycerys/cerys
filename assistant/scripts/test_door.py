@@ -247,7 +247,7 @@ def requests(client: TestClient, engine: FakeEngine):
     auth = {"Authorization": f"Bearer {key}"}
     woke = []
 
-    async def fake_wake():
+    async def fake_wake(_entry=None):
         woke.append(1)
 
     real_wake, llm.ensure_engine = llm.ensure_engine, fake_wake
@@ -377,7 +377,7 @@ def brain_feed(client: TestClient, engine: FakeEngine):
     key = make_key("thinktank")
     auth = {"Authorization": f"Bearer {key}"}
 
-    async def no_wake():
+    async def no_wake(_entry=None):
         return None
 
     real_wake, llm.ensure_engine = llm.ensure_engine, no_wake
@@ -423,7 +423,7 @@ def nothing_kept(client: TestClient, engine: FakeEngine):
     level = logging.getLogger().level
     logging.getLogger().setLevel(logging.DEBUG)
 
-    async def no_wake():
+    async def no_wake(_entry=None):
         return None
 
     real_wake, llm.ensure_engine = llm.ensure_engine, no_wake

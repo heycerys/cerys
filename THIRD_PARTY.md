@@ -19,4 +19,6 @@ What it **uses**, and gets from its own place when you install it, with the exac
 - **The kernel and the editor:** Nim, SQLite, libsodium, nim-regex, parsetoml
 - **Beside it:** SearXNG, Ollama, Tailscale, bubblewrap, ripgrep, tmux, ffmpeg
 
+Every package with its version and licence, and which of them ask for more than a mention: [docs/LICENCES.md](docs/LICENCES.md).
+
 Names of other products belong to their owners. This project has no connection with them.

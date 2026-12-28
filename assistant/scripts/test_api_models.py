@@ -19,7 +19,7 @@ CERYS = TMP / "cerys"
 os.environ.update({
     "ASSISTANT_DATA_DIR": str(TMP / "data"), "ASSISTANT_WORKSPACE": str(TMP / "workspace"), "XDG_STATE_HOME": str(TMP / "state"),
     "CERYS_CONFIG_DIR": str(CERYS), "CERYS_SETTINGS": str(TMP / "settings.toml"), "CERYS_NO_RESTART": "1",
-    "CERYS_REFLINK": "auto", "CERYS_OLLAMA_DIR": str(TMP / "none"),
+    "CERYS_REFLINK": "auto", "CERYS_OLLAMA_DIR": str(TMP / "none"), "CERYS_RUNNER_OLLAMA_URL": "http://127.0.0.1:9", "CERYS_RUNNER_OWN_PORTS": "",
 })
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
@@ -219,7 +219,7 @@ def the_phone(far: str) -> None:
         yield "token", "Noted."
         yield "round", "Noted.", []
 
-    async def awake():
+    async def awake(_entry=None):
         return None
 
     def say(text: str, cid: int | None = None, **more) -> list[dict]:

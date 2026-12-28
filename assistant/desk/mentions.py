@@ -108,6 +108,12 @@ def complete(before: str, root: str | None = None) -> list[dict]:
     """The menu for what is typed before the cursor: [{"insert", "back" (letters it replaces), "label", "hint"}]."""
     import cerys
     root = root or cerys.WORK_DIR
+    if m := re.fullmatch(r"/(settings|config|mcp) [^\n]*", before):
+        if m[1] == "mcp":
+            import mcp_menu
+            return mcp_menu.complete(before)
+        import settings_menu
+        return settings_menu.complete(before, cerys._cfg)
     if m := re.fullmatch(r"/([\w-]*)", before):
         import skills
         want = m[1].lower()

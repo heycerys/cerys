@@ -1,6 +1,9 @@
-"""Cerys's three model slots, for the Settings page and the Model tab's dropdown.
+"""Cerys's models, for the Settings page, Home and the Model tab's dropdown.
 
-  slots_get                              the slots, every model to choose from, what she runs, and a switch in progress
+  slots_get                              the slots, every model on this computer and what can run it, what she runs, and a switch in progress
+  slots_use {name, on?}                  one click: a model that Ollama or llama.cpp can run is tested, then she uses it everywhere.
+                                         ``on``: which of them, when both can
+  slots_forget {name}                    take such a model off her list again; the model itself stays
   slots_set {slot, name, activate?}      another model for a slot; ``activate`` allows the switch this is for the active one
   slots_clear {slot}                     nothing in a slot
   slots_activate {slot}                  make a slot active: she switches, everywhere
@@ -26,6 +29,7 @@ it pauses while she answers. ``model_control.py`` stays a reader.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from typing import Any, Callable
@@ -65,8 +69,11 @@ class DeskLink:
                  agreed: bool = False) -> dict:
         return self._call("set_slot", number, name, activate=activate, agreed=agreed, on_line=on_line)
 
-    def switch(self, target: str | None, *, undo: bool, on_line: Callable[[str], None], agreed: bool = False) -> dict:
-        return self._call("switch_model", target, undo=undo, agreed=agreed, on_line=on_line)
+    def switch(self, target: str | None, *, undo: bool, on_line: Callable[[str], None], agreed: bool = False, on: str = "") -> dict:
+        return self._call("switch_model", target, undo=undo, agreed=agreed, on_line=on_line, **({"on": on} if on else {}))
+
+    def forget(self, name: str) -> dict:
+        return self._call("forget_model", name)
 
     def api(self, what: str, *args, **kwargs) -> Any:
         """One of api_models.py's own functions; its errors are safe to show."""
@@ -106,9 +113,16 @@ class DemoLink:
             {"name": "demo-gone", "title": "Demo Gone", "status": "missing", "size_bytes": 0, "note": "Its files are gone."},
             {"name": "file-new", "title": "Demo New", "status": "not_set_up", "size_bytes": 21 * gib, "where": "your folders",
              "note": "Strata should run this. It has to be set up once."},
-            {"name": "file-other", "title": "Demo Other Kind", "status": "needs_llamacpp", "size_bytes": 9 * gib,
-             "where": "Ollama", "note": "Strata can't run this kind of model. llama.cpp can; support is coming later."},
+            {"name": "file-other", "title": "Demo Other Kind", "status": "can_use", "size_bytes": 9 * gib, "where": "Ollama", "kind": "found",
+             "note": "Fits on the graphics card.", "best": "ollama", "best_why": "Ollama has it already.", "fit": {"word": "card", "window": 65536},
+             "runs_on": [{"runner": "ollama", "title": "Ollama", "ok": True}, {"runner": "llamacpp", "title": "llama.cpp", "ok": True}]},
+            {"name": "file-huge", "title": "Demo Too Big", "status": "too_big", "size_bytes": 190 * gib, "where": "your folders", "kind": "found",
+             "note": "Too big for this computer.", "fit": {"word": "too_big", "window": 32768}, "runs_on": [{"runner": "llamacpp", "title": "llama.cpp", "ok": True}]},
         ]
+        self.start = {"chosen": True, "offer": None, "hint": ""}
+        if os.environ.get("CERYS_APP_DEMO_FIRST_START") == "1":        # what somebody without a model sees
+            offered = next(m for m in self.models if m["status"] == "can_use")
+            self.start = {"chosen": False, "offer": offered, "hint": ""}
         self.own: list[str] = []
         self.apis: dict[str, dict] = {}
         self.names: list[str | None] = ["demo-small", "demo-large", "demo-coder"]
@@ -121,7 +135,7 @@ class DemoLink:
         return {"kind": "strata", **found, "current": name == self.current}
 
     def slots(self) -> dict:
-        return {"places": self.own, "current": self.current, "previous": self.previous, "slots": [self._entry(n) for n in self.names],
+        return {"start": self.start, "places": self.own, "current": self.current, "previous": self.previous, "slots": [self._entry(n) for n in self.names],
                 "models": [self._entry(m["name"]) for m in self.models]}
 
     def set_slot(self, number, name, *, activate, on_line, agreed=False) -> dict:
@@ -159,8 +173,19 @@ class DemoLink:
             self.current = "demo-large" if self.current == args[0] else self.current
         return None
 
-    def switch(self, target, *, undo, on_line, agreed=False) -> dict:
+    def forget(self, name) -> dict:
+        self.models = [m for m in self.models if m["name"] != name]
+        self.names = [None if n == name else n for n in self.names]
+        return {"model": name}
+
+    def switch(self, target, *, undo, on_line, agreed=False, on="") -> dict:
         target = self.previous if undo else target
+        if found := next((m for m in self.models if m["name"] == target and m["status"] == "can_use"), None):
+            on_line("testing it with Ollama: does it answer, does it use tools")
+            time.sleep(self.PAUSE)
+            runner = on or found["best"]
+            found.update(name="api-ollama-demo", status="ready", kind="api", runner=runner, where={"ollama": "Ollama", "llamacpp": "llama.cpp"}[runner], tools="yes", note="")
+            target, self.start = found["name"], {"chosen": True, "offer": None, "hint": ""}
         if any(m["name"] == target and m.get("remote") for m in self.models) and not agreed:
             raise NeedsConsent("not agreed")
         on_line("restarting her engine")
@@ -214,18 +239,20 @@ class ModelSlots:
         try:
             data = self.link.slots()
         except ValueError as exc:
-            return {"available": False, "error": str(exc), "slots": [], "models": [], "places": [], "apis": [], "job": job, "setup": setup}
+            return {"available": False, "error": str(exc), "slots": [], "models": [], "places": [], "apis": [], "job": job, "setup": setup,
+                    "start": {"chosen": True, "offer": None, "hint": ""}}
         slots = [self._row(entry, number=i) for i, entry in enumerate((data.get("slots") or [])[:SLOTS], 1)]
         slots += [{"number": n, "name": "", "title": "Empty", "status": "empty", "size_bytes": 0, "note": "",
                    "kind": "", "active": False} for n in range(len(slots) + 1, SLOTS + 1)]
         holds = {row["name"]: row["number"] for row in slots if row["name"]}
         models = [{**self._row(entry), "slot": holds.get(entry.get("name"))} for entry in data.get("models") or []]
         current = str(data.get("current") or "")
+        start = data.get("start") if isinstance(data.get("start"), dict) else {}
         title = next((m["title"] for m in models if m["name"] == current), current)
         return {"available": True, "error": "", "slots": slots, "models": models, "current": current,
                 "current_title": title, "active": next((s["number"] for s in slots if s["active"]), None),
                 "previous": str(data.get("previous") or ""), "places": list(data.get("places") or []), "apis": self._apis(), "job": job,
-                "setup": setup}
+                "setup": setup, "start": {"chosen": start.get("chosen") is not False, "offer": start.get("offer"), "hint": str(start.get("hint") or "")}}
 
     @staticmethod
     def _row(entry: dict, number: int | None = None) -> dict:
@@ -233,14 +260,20 @@ class ModelSlots:
                "status": str(entry.get("status") or "unusable"), "size_bytes": int(entry.get("size_bytes") or 0),
                "note": str(entry.get("note") or ""), "kind": str(entry.get("kind") or "strata" if entry.get("name") else ""),
                "active": entry.get("current") is True, "where": str(entry.get("where") or ""),
-               "remote": entry.get("remote") is True}
+               "remote": entry.get("remote") is True, "runner": str(entry.get("runner") or ""), "tools": str(entry.get("tools") or ""),
+               "setup": str(entry.get("setup") or "") if entry.get("status") != "not_set_up" else str(entry.get("setup") or entry.get("name") or "")}
+        if number is None:                         # which programs here can run it, the best of them and why, and whether it fits
+            fit = entry.get("fit") if isinstance(entry.get("fit"), dict) else {}
+            row.update(best=str(entry.get("best") or ""), best_why=str(entry.get("best_why") or ""), fit=str(fit.get("word") or ""), window=int(fit.get("window") or 0),
+                       runs_on=[{"runner": str(r.get("runner") or ""), "title": str(r.get("title") or ""), "ok": r.get("ok") is True}
+                                for r in entry.get("runs_on") or [] if isinstance(r, dict)])
         return row if number is None else {"number": number, **row}
 
     def _apis(self) -> list[dict]:
         try:
             return [{"name": m["id"], "title": m["title"], "model": m["model"], "where": self.link.api("host_of", m),
                      "remote": self.link.api("remote", m), "key_set": self.link.api("key_set", m["id"]), "context": m["context"],
-                     "tools": m["tools"], "pictures": m["pictures"]} for m in self.link.api("models")]
+                     "tools": m["tools"], "pictures": m["pictures"]} for m in self.link.api("models") if not m.get("runner")]
         except (ValueError, AttributeError):       # a Cerys without API models
             return []
 
@@ -304,6 +337,28 @@ class ModelSlots:
             self._start(slot, row["name"],
                         lambda say: self.link.switch(row["name"], undo=False, on_line=say, agreed=agreed is True))
         return self.get()
+
+    def use(self, name: Any, on: Any = "") -> dict:
+        """One click on a model that Ollama or llama.cpp can run. It never runs anywhere else, so there is nothing to agree to."""
+        model = next((m for m in self._read()["models"] if m["name"] == name), None) if isinstance(name, str) and name else None
+        if model is None:
+            raise ValueError("that model isn't on the list")
+        if model["remote"] or model["status"] not in ("can_use", "ready") or model["status"] == "ready" and not model["runner"]:
+            raise ValueError(model["note"] or "that isn't possible for this model")
+        if on not in ("", None) and on not in [r["runner"] for r in model["runs_on"] if r["ok"] and r["runner"] != "strata"]:
+            raise ValueError("that program can't run it here")
+        self._start(None, name, lambda say: self.link.switch(name, undo=False, on_line=say, **({"on": on} if on else {})))
+        return self.get()
+
+    def forget(self, name: Any) -> dict:
+        model = next((m for m in self._read()["models"] if m["name"] == name and m["runner"]), None)
+        if model is None:
+            raise ValueError("that model isn't on the list")
+        if model["active"]:
+            raise ValueError("she uses it now; switch to another model first")
+        self._idle()
+        self.link.forget(name)
+        return self._changed()
 
     def undo(self, agreed: Any = False) -> dict:
         data = self._read()
@@ -385,7 +440,7 @@ class ModelSlots:
         model = next((m for m in self._read()["models"] if m["name"] == name), None)
         if model is None or not name:
             raise ValueError("that model isn't on the list")
-        if model["status"] != status:
+        if model["status"] != status and not (status == "not_set_up" and model["setup"]):       # llama.cpp runs it, and Strata could
             raise ValueError(model["note"] or "that isn't possible for this model")
         return model
 
@@ -518,6 +573,10 @@ def dispatch_slots(slots: ModelSlots, kind: str, data: dict) -> dict:
         return slots.clear(data.get("slot"))
     if kind == "slots_activate":
         return slots.activate(data.get("slot"), data.get("agreed"))
+    if kind == "slots_use":
+        return slots.use(data.get("name"), data.get("on"))
+    if kind == "slots_forget":
+        return slots.forget(data.get("name"))
     if kind == "slots_undo":
         return slots.undo(data.get("agreed"))
     if kind == "slots_api_models":

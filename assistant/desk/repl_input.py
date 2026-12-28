@@ -148,7 +148,7 @@ class Menu:
 def wants_menu():
     """Only while they type a /command or an @path, so there is no empty room kept under the prompt otherwise."""
     from prompt_toolkit.filters import Condition
-    return Condition(lambda: bool(re.search(r"^/[\w-]*$|(?:^|[\s(\[])@[^\s]*$", _before(kb_app()))))
+    return Condition(lambda: bool(re.search(r"^/[\w-]*$|^/(?:settings|config|mcp) [^\n]*$|(?:^|[\s(\[])@[^\s]*$", _before(kb_app()))))
 
 
 # -- the clipboard -----------------------------------------------------------

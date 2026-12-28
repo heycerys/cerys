@@ -119,7 +119,7 @@ async def model(_client, messages, use_tools=True, api=None):  # noqa: ARG001
         yield ("end", words, [{"id": f"c{len(seen)}", "type": "function", "function": {"name": step[0], "arguments": json.dumps(step[1])}}])
 
 
-async def no_engine():
+async def no_engine(_entry=None):
     return None
 
 

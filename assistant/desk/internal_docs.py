@@ -85,7 +85,7 @@ Env overrides use CERYS_*
 CERYS_POST_EDIT_FORMAT/LINT, CERYS_CHECKPOINTS, CERYS_READ_BEFORE_WRITE, CERYS_HOOKS_FILE,
 CERYS_PERMISSIONS_FILE, CERYS_GOALS_FILE, CERYS_OUTBOX_DIR,
 CERYS_WEB_PRIVACY_FILTER, CERYS_WEB_*_MAX_PER_TURN).
-MCP config: desk/mcp.toml next to config.json; custom tools: desk/tools/*.json. Goals live in
+/settings shows and changes these (a table in settings_menu.py). MCP servers: /mcp; custom tools: desk/tools/*.json. Goals live in
 goals.json (owner-only 0600); delivery audit/outbox live under $CERYS_CACHE_DIR (0700/0600)."""),
 
     "desktop": (("desktop", "browser", "screenshot", "click", "window", "hyprland", "mcp browser"), """\
@@ -99,7 +99,7 @@ typed text/clipboard contents). The browser engine is NOT built in: use the MCP 
 (mcp.toml) with Playwright or Chrome DevTools MCP for browser automation."""),
 
     "mcp": (("mcp", "custom tool", "plugin", "extension"), """\
-MCP: desk/mcp.toml (owner-only; CERYS_MCP_CONFIG overrides) defines stdio or opt-in HTTP
+MCP: ~/.config/cerys/mcp.toml, one list for the brain and the Repls (/mcp; CERYS_MCP_CONFIG overrides), defines stdio or opt-in HTTP
 servers with env/permissions (trust/allow/confirm/deny), deny_tools/confirm_tools, timeouts and
 output caps. When at least one enabled non-deny server is configured, compact facade tools are
 registered lazily: mcp_list_tools, mcp_call, mcp_list_resources, mcp_read_resource (zero tools/

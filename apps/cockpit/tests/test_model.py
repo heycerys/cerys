@@ -1006,6 +1006,45 @@ class DiscoveryTest(unittest.TestCase):
         (self.config_dir / "active.json").write_text('{"kind": "api", "name": "api-gone"}', encoding="utf-8")
         self.assertEqual(self.ctrl.snapshot()["model_slots"]["active"], 1)
 
+    def test_a_model_that_ollama_runs_is_shown_with_what_is_known(self):
+        scripts = self.cerys / "scripts"
+        scripts.mkdir()
+        (scripts / "runners.py").write_text("def state(entry):\n    if entry['title'] == 'off':\n        return {'running': False}\n"
+                                            "    return {'running': True, 'loaded': True, 'vram': 9 << 30, 'size': 9 << 30, 'context': 65536, 'busy': False}\n")
+        (scripts / "model_fit.py").write_text("def hardware():\n    return {'cards': [{'name': 'Card', 'total': 16 << 30, 'used': 10 << 30}], 'vram': 16 << 30,"
+                                              " 'ram': 64 << 30, 'ram_used': 8 << 30}\n")
+        (scripts / "model_live.py").write_text("def rows_of(ident):\n    return [{'at': 1000.0, 'read': 21000, 'reused': 20000, 'written': 100, 'read_ms': 300,"
+                                               " 'write_ms': 2000, 'first_ms': 350, 'total_ms': 2400}, {'at': 1010.0, 'read': 500, 'written': None, 'total_ms': 900}]\n")
+        row = {"id": "api-ollama-x", "title": "qwen3:14b", "base_url": "http://127.0.0.1:11434/v1", "model": "cerys-qwen3-14b:64k", "runner": "ollama",
+               "ref": "qwen3:14b", "on_this_computer": True, "context": 65536}
+
+        def use(**change):
+            (self.config_dir / "api-models.json").write_text(json.dumps({"models": [{**row, **change}]}))
+            (self.config_dir / "active.json").write_text(json.dumps({"kind": "api", "name": "api-ollama-x"}))
+        use()
+        snap = self.ctrl.snapshot()
+        self.assertEqual((snap["connection"]["state"], snap["model"]["id"], snap["model"]["loaded"], snap["instance"]["server"]),
+                         ("connected", "qwen3:14b", True, "Ollama"))
+        self.assertEqual(snap["model"]["context"], 65536)
+        self.assertEqual([r["decode_tok_s"] for r in snap["recent"]], [None, 50.0], "newest first; what wasn't counted stays empty")
+        self.assertEqual((snap["totals"]["requests"], snap["totals"]["output_tokens"]), (2, 100))
+        self.assertEqual(snap["devices"][0]["mem_used"], 10 << 30)
+        self.assertIsNone(snap["devices"][0]["util"])
+        self.assertIsNone(self.ctrl.live_usage())
+        self.assertFalse(snap["model_slots"]["switching"])
+        for request in self.server.requests:
+            self.fail(f"her engine was asked: {request}")
+        use(title="off")
+        self.assertEqual(self.ctrl.snapshot()["connection"]["error"], "Ollama isn't running")
+        # an entry that points at another computer is never a runner's
+        use(base_url="https://api.example.com/v1")
+        self.assertIsNone(mc._runner_entry(self.config_dir, "api-ollama-x"))
+        # without an engine and without slots, a model that Ollama runs is enough for the page
+        use()
+        self.engine_json.unlink()
+        self.settings.write_text(self.settings.read_text().replace('slots = ["slot-one", "slot-two", "slot-three"]', "slots = []"))
+        self.assertEqual(self.ctrl.snapshot()["connection"]["state"], "connected")
+
     def test_explicit_connection_config_wins_over_discovery(self):
         self.ctrl.connection_set(url="http://localhost:8080", prefix="/custom")
         conn = self.ctrl.connection()

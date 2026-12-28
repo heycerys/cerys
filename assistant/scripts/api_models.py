@@ -10,6 +10,8 @@ scripts, the desk, the brain and the app all load:
 - `remote(entry)`: everything counts as leaving this computer, except an address on this computer which the owner said runs
   the model itself. A home network address is remote. A local program could pass things on, and nothing here can tell.
 - Every request to another computer gets a row in the app's network log: where, when, how much; never what.
+- A model that a program on this computer runs for her (`runner`: Ollama or llama.cpp; scripts/local_models.py) is an entry too, so
+  there is one way to talk to a model. It always has an address on this computer, is never remote, and is made by one click.
 
 Which model is active is ~/.config/cerys/active.json; without a sound one, or without its entry or key, it is the model
 in engine.json, on this computer. Standard library only.
@@ -30,6 +32,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 MAX_MODELS = 12
+MAX_LOCAL = 12                      # entries of the runners on this computer; the oldest one that isn't used goes
+RUNNERS = ("ollama", "llamacpp")
 MAX_REPLY = 8 << 20                 # bytes of one answer that isn't streamed; a stream may be MAX_STREAM long
 MAX_STREAM = 32 << 20
 CONTEXT = 65536                     # until the owner says otherwise
@@ -122,17 +126,24 @@ def _clean(row: object) -> dict | None:
     title, model = row.get("title"), row.get("model")
     if not all(isinstance(x, str) and 0 < len(x) <= 200 and _TEXT.match(x) for x in (title, model)):
         return None
-    context = row.get("context")
+    context, size, ref = row.get("context"), row.get("size_bytes"), row.get("ref")
+    here = row.get("on_this_computer") is True and loopback(urlsplit(base).hostname or "")
+    runner = row.get("runner") if row.get("runner") in RUNNERS else ""
+    if runner and not (here and isinstance(ref, str) and 0 < len(ref) <= 4096 and _TEXT.match(ref)):
+        return None
     return {"id": row["id"], "title": title[:60], "base_url": base, "model": model,
             "context": context if type(context) is int and 4096 <= context <= 4_000_000 else CONTEXT,
             "tools": row.get("tools") is True, "pictures": row.get("pictures") is True, "usage": row.get("usage") is True,
-            "on_this_computer": row.get("on_this_computer") is True and loopback(urlsplit(base).hostname or "")}
+            "on_this_computer": here,
+            # `runner` has it: `ref` is its name there, or its file. `prompted`: no tool calls of its own, but it follows the written ones.
+            "runner": runner, "ref": ref if runner else "", "prompted": row.get("prompted") is True, "thinking": row.get("thinking") is True,
+            "size_bytes": size if type(size) is int and size > 0 else 0}
 
 
 def models() -> list[dict]:
     try:
         rows = json.loads(_read(conf_dir() / "api-models.json"))["models"]
-        return [r for r in map(_clean, rows[:MAX_MODELS]) if r]
+        return [r for r in map(_clean, rows[:MAX_MODELS + MAX_LOCAL]) if r]
     except (OSError, ValueError, KeyError, TypeError):
         return []
 
@@ -176,7 +187,7 @@ def set_key(ident: str, raw: object) -> None:
 def add(title: object, base_url: object, model: object, raw_key: object, *, context: object = None, tools: bool = False,
         pictures: bool = False, usage: bool = False, on_this_computer: bool = False) -> dict:
     rows = models()
-    if len(rows) >= MAX_MODELS:
+    if sum(not r["runner"] for r in rows) >= MAX_MODELS:
         raise ApiError(f"{MAX_MODELS} API models is the most")
     base, secret = clean_address(base_url), clean_key(raw_key)
     title = " ".join(str(title or model or "").split())[:60]
@@ -198,10 +209,32 @@ def add(title: object, base_url: object, model: object, raw_key: object, *, cont
     return row
 
 
+def put_local(row: dict, raw_key: object = "", keep: tuple[str, ...] = ()) -> tuple[dict, list[dict]]:
+    """Add or renew the entry of a model that a runner on this computer has. Returns it, and the entries that had to make room: never
+    one in `keep` (her slots), nor the one she uses."""
+    entry = _clean({**row, "on_this_computer": True})
+    if entry is None or not entry["runner"]:
+        raise ApiError("that model can't be added")
+    others = [m for m in models() if m["id"] != entry["id"]]
+    spare = [m for m in others if m["runner"] and m["id"] not in keep and m["id"] != _active_id()]
+    gone = spare[:max(0, sum(bool(m["runner"]) for m in others) + 1 - MAX_LOCAL)]
+    secret = clean_key(raw_key)
+    if secret:
+        _write(_key_file(entry["id"]), secret + "\n")
+    else:
+        _key_file(entry["id"]).unlink(missing_ok=True)
+    _save([*(m for m in others if m not in gone), entry])
+    for m in gone:
+        _key_file(m["id"]).unlink(missing_ok=True)
+    return entry, gone
+
+
 def remove(ident: str) -> None:
     """Forget the model and its key. If she was using it, she is back on the model on this computer at once."""
-    if _active_id() == ident or _record().get("previous") == ident:
+    if _active_id() == ident:
         set_active(None)
+    elif _record().get("previous") == ident:
+        set_active(_active_id())
     _save([m for m in models() if m["id"] != ident])
     _key_file(ident).unlink(missing_ok=True)
 
@@ -236,10 +269,9 @@ def set_active(ident: str | None, previous: str | None = None) -> None:
 
 
 def previous() -> str | None:
-    """The API model she used just before the one on this computer, for undo."""
-    data = _record()
-    ident = data.get("previous")
-    return ident if data.get("kind") == "strata" and isinstance(ident, str) and get(ident) else None
+    """The entry she used just before the model in use now, for undo. None: it was her engine's, or there was none."""
+    ident = _record().get("previous")
+    return ident if isinstance(ident, str) and ident != _active_id() and get(ident) else None
 
 
 def consent(entry: dict) -> str:
@@ -370,15 +402,16 @@ def _delta(events: list) -> tuple[str, list]:
     return text, calls
 
 
-def test(base_url: object, model: object, raw_key: object) -> dict:
-    """What the model can do, found with fixed questions that hold nothing of the owner's: {"tools", "pictures", "usage"}."""
+def test(base_url: object, model: object, raw_key: object, *, more: dict | None = None, timeout: float = 90) -> dict:
+    """What the model can do, found with fixed questions that hold nothing of the owner's: {"tools", "pictures", "usage"}. `more`: what
+    to send along with each. `timeout`: a model on this computer has to be loaded first."""
     base, secret, name = clean_address(base_url), clean_key(raw_key), str(model or "").strip()
     if not name:
         raise ApiError("choose a model first")
 
-    def ask(content: object, **more) -> dict:
-        return call(base, "/chat/completions", secret, {"model": name, "stream": True, **more,
-                                                        "messages": [{"role": "user", "content": content}]}, timeout=90)
+    def ask(content: object, **extra) -> dict:
+        return call(base, "/chat/completions", secret, {"model": name, "stream": True, **(more or {}), **extra,
+                                                        "messages": [{"role": "user", "content": content}]}, timeout=timeout)
     out = {"tools": False, "pictures": False, "usage": True}
     try:
         events = ask("Reply with one word: ready", stream_options={"include_usage": True})["events"]
@@ -389,11 +422,11 @@ def test(base_url: object, model: object, raw_key: object) -> dict:
         events = ask("Reply with one word: ready")["events"]
     if not _delta(events)[0].strip():
         raise ApiError("it answered, but with nothing in it")
-    for feature, question, more in (("tools", "What time is it in Lisbon? Use the tool.", {"tools": [_TOOL]}),
+    for feature, question, extra in (("tools", "What time is it in Lisbon? Use the tool.", {"tools": [_TOOL]}),
                                     ("pictures", [{"type": "text", "text": "Reply with one word: the colour of this picture."},
                                                   {"type": "image_url", "image_url": {"url": _DOT}}], {})):
         try:
-            text, calls = _delta(ask(question, **more)["events"])
+            text, calls = _delta(ask(question, **extra)["events"])
             out[feature] = bool(calls) if feature == "tools" else bool(text.strip())
         except ApiError as err:
             if getattr(err, "status", 0) in (401, 403, 429):

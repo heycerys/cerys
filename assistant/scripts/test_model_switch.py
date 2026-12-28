@@ -62,7 +62,7 @@ def main(fake) -> None:
         check([(r["slot"], r["name"], r["active"], r["status"]) for r in rows] ==
               [(1, "m35", True, "ready"), (2, "big", False, "ready"), (3, "gone", False, "missing")], "the three slots, the active one marked", rows)
 
-        for body in ({"slot": True}, {"slot": 0}, {"slot": 4}, {"name": ""}, {"name": ["big"]}, {"slot": "2"}):
+        for body in ({"slot": True}, {"slot": 0}, {"slot": 13}, {"name": ""}, {"name": ["big"]}, {"slot": "2"}):
             check(go(**body).status_code == 400, f"a wrong request is refused: {body}")
         check(go(2, "m35").status_code == 409 and go(3, "gone").status_code == 409, "so is a slot that holds something else now, or a model that is gone")
         check(go(1, "m35").json()["job"]["running"] is False and fake.restarts == [], "the active one again does nothing")
@@ -181,6 +181,42 @@ def main(fake) -> None:
         codes = [run("use_model", "big")[0], run("model_tools", "unload")[0], run("model_tools", "status")[0]]
         llm._active_chats = 0
         check(codes == [409, 409, 200], "far: not while she answers, but looking is fine", codes)
+
+        # ---- one tap on a model that Ollama has ----
+        import test_runners as tr
+        ollama = tr.Ollama()
+        ollama.add("shared:8b", 5 * 2 ** 30)
+        ollama.add("broken:8b", 5 * 2 ** 30)
+        ollama.broken.add("broken:8b")
+        os.environ["CERYS_RUNNER_OLLAMA_URL"] = ollama.url
+        data = get()
+        found = {m["title"]: m for m in data["others"]}
+        check(set(found) == {"shared:8b", "broken:8b"} and found["shared:8b"]["runs_on"] == "Ollama" and data["start"]["chosen"], "what Ollama has is offered", data["others"])
+        check("path" not in json.dumps(data) and str(tm.TMP) not in json.dumps(data), "without a path")
+
+        def tap(name):
+            security._hits.clear()
+            return client.post("/api/models/use", headers=heads, json={"name": name})
+        check(client.post("/api/models/use", headers=only_login, json={}).status_code == 401 and tap("").status_code == 400 and tap("nope").status_code == 409
+              and tap(far).status_code == 409 and tap("big").status_code == 409, "a tap needs the token, and only takes what is on that list")
+        llm._active_chats = 1
+        check(tap(found["shared:8b"]["name"]).status_code == 409, "not while she answers")
+        llm._active_chats = 0
+        tap(found["broken:8b"]["name"])
+        data = done()
+        check("doesn't work with Ollama" in data["job"]["error"] and active() == ["m35"], "one that doesn't work changes nothing, and she says so", data["job"])
+        r = tap(found["shared:8b"]["name"])
+        check(r.json()["job"]["running"] and r.json()["job"]["title"] == "shared:8b", "a tap starts the test", r.text)
+        data = done()
+        entry = api.active()
+        check(not data["job"]["error"] and entry and entry["runner"] == "ollama" and data["now"] == "shared:8b", "then she uses it, on the phone and everywhere", data)
+        check([m["title"] for m in data["others"]] == ["broken:8b"], "and it isn't offered twice", data["others"])
+        out = run("use_model", "--undo")[2]
+        check(out["ok"] and active() == ["m35"], "far: and back to her engine", out)
+        out = run("use_model", "shared:8b", "--on", "ollama")[2]
+        check(out["ok"] and api.active()["title"] == "shared:8b" and run("use_model", "shared:8b", "--on", "rm")[0] == 400, "far: a Repl elsewhere can choose it too", out)
+        em.switch(em.load_settings(), "m35", restart=False)
+        ollama.shutdown()
 
         async def leaves_half_way() -> tuple:
             class Asked:

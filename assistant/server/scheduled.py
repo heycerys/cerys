@@ -535,7 +535,7 @@ async def _run_ai(task: dict) -> tuple[str, str]:
     if not llm.M.get("thinking", False):
         body["reasoning_effort"] = "none"
     try:
-        await llm.ensure_engine()
+        await llm.ensure_engine(llm.local_entry())
         resp = await asyncio.wait_for(llm._complete(body, timeout_s=limit + 15), timeout=limit)
         text = ((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     except asyncio.TimeoutError:

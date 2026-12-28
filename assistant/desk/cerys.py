@@ -65,8 +65,9 @@ import module_tools as workspace_mod
 import peer_tools
 import planner_tools
 import scheduled_tools
+from parsing import PROTOCOL
 from rag import rag_index, rag_search, rag_clear
-from safety import Safety, redact
+from safety import GUARD_RULES, Safety, redact
 from tools import TOOLS, execute_tool, get_tools_description, build_ollama_tools, render_plan, scan_project
 
 VERSION = "3.6.1+cerys"
@@ -741,6 +742,7 @@ def _goals_block() -> str:
 def build_system_prompt(project_context: str, native: bool) -> str:
     provider, mid = MODEL
     provider_note = ("running locally via Ollama" if provider == "ollama"
+                     else f"running locally with {llm.runs_on(MODEL)}; nothing leaves this machine" if provider == "api" and llm.runs_on(MODEL)
                      else "an API model on this PC" if provider == "api" and llm.is_local(MODEL)
                      else "an API model that runs somewhere else: everything in this conversation leaves this PC"
                      if provider == "api" else "on your own engine, Strata, on this PC; nothing leaves this machine")
@@ -780,20 +782,7 @@ When they want to see something from the web (a photo, a picture), show_image pu
 Between tool batches, give a brief one-line progress note (what you found or are about to do) so the user can follow along; keep it concise and let the tools do the work."""
     else:
         tool_block = f"""## Tools
-This model has no native tool support, so call tools by emitting a fenced block.
-Use EXACTLY this format and NOTHING else (no XML, no <function> tags, no <tool_call>).
-The JSON MUST contain a "tool" field (the tool's name) and an "args" object.
-
-Example — to read a file you would emit exactly:
-
-```tool
-{{"tool": "read_file", "args": {{"path": "requirements.txt"}}}}
-```
-
-Rules:
-- ALWAYS include the "tool" field. A block without a "tool" name is ignored.
-- Put every argument inside "args".
-- Emit one block per tool call; you may emit several. After tools return, continue.
+{PROTOCOL}
 
 Available tools:
 {get_tools_description()}"""
@@ -2017,7 +2006,8 @@ def btw_chat(question: str, *, context: str | None = None) -> str:
 # ---------------------------------------------------------------------------
 def _save_cfg(**changes) -> None:
     _cfg.update(changes)
-    config.save(_cfg)
+    for key, val in changes.items():
+        config.change(key, val)
 
 
 THINK_LEVELS = ("off", "low", "medium", "high")
@@ -2049,7 +2039,8 @@ def _gb(n: int) -> str:
 
 
 def _display_models(data: dict) -> None:
-    """/model: the Strata models she can run, numbered like scripts/use_model.py, so /model <number> switches."""
+    """/model: her slots, numbered like scripts/use_model.py, so /model <number> switches; then every other model on this computer
+    that Ollama or llama.cpp can run, by name."""
     console.print("[bold]Her model[/bold] [dim]· one brain, one model: "
                   "a switch here switches the phone and the app too[/dim]")
     later = []
@@ -2058,16 +2049,19 @@ def _display_models(data: dict) -> None:
             later.append((i, m))
             continue
         marker = "[green]●[/green]" if m.get("current") else " "
-        tags = [escape(str(m.get("title") or "")), "leaves this computer: " + escape(str(m.get("where"))) if m.get("remote")
-                else _gb(int(m.get("size_bytes") or 0))]
+        local = m.get("runner")
+        tags = [] if local else [escape(str(m.get("title") or ""))]
+        tags.append("leaves this computer: " + escape(str(m.get("where"))) if m.get("remote") else _gb(int(m.get("size_bytes") or 0)))
+        if local:
+            tags += [escape(str(m.get("where"))), {"yes": "uses tools", "help": "uses tools with help"}.get(m.get("tools"), "only talks")]
         if m.get("default"):
             tags.append("default")
         if m.get("status") != "ready":
-            tags.append(f"[yellow]{escape(str(m.get('status')))}[/yellow]")
+            tags.append(f"[yellow]{escape(str(m.get('status')).replace('_', ' '))}[/yellow]")
         if m.get("status") == "empty":
-            console.print(f"  {i:>2}   [dim]empty · choose a model for it in the app's Settings[/dim]")
+            console.print(f"  {i:>2}   [dim]empty · the next model you use goes here[/dim]")
             continue
-        console.print(f"  {i:>2} {marker} {escape(str(m.get('name')))}  [dim]({', '.join(tags)})[/dim]")
+        console.print(f"  {i:>2} {marker} {escape(str(m.get('title') if local else m.get('name')))}  [dim]({', '.join(tags)})[/dim]")
         if m.get("note"):
             console.print(f"        [dim]{escape(str(m['note']))}[/dim]")
     if later:
@@ -2075,12 +2069,47 @@ def _display_models(data: dict) -> None:
                       "(it fetches its engine and prepares it), then switch[/dim]")
         for i, m in later:
             console.print(f"  {i:>2}   {escape(str(m.get('name')))}  [dim]({_gb(int(m.get('size_bytes') or 0))})[/dim]")
+    _display_others(data)
     console.print(f"\n[dim]switch: /model <number or name>  ·  back: /model undo  ·  /model default  ·  "
                   f"thinking: {THINK}[/dim]")
-    console.print("[dim]more: /model status · load · unload · test · scores · why · library · context · history[/dim]")
+    console.print("[dim]more: /model status · load · unload · test · scores · card · why · library · context · history[/dim]")
 
 
-MODEL_TOOLS = ("status", "load", "unload", "test", "scores", "library", "why", "think", "context", "history")
+def _display_others(data: dict) -> None:
+    others = data.get("others") or []
+    usable, rest = ([m for m in others if (m.get("status") == "can_use") is want] for want in (True, False))
+    if usable:
+        console.print("\n[bold]Also on this computer[/bold] [dim]· /model <part of the name> tests it, then uses it everywhere[/dim]")
+    for m in usable:
+        names = " or ".join(str(r.get("title")) for r in m.get("runs_on") or [] if r.get("ok"))
+        console.print(f"      {escape(str(m.get('title')))}  [dim]({_gb(int(m.get('size_bytes') or 0))}, runs on {escape(names)})[/dim]")
+        if m.get("note"):
+            console.print(f"        [dim]{escape(str(m['note']))} An estimate.[/dim]" if m.get("fit") else f"        [dim]{escape(str(m['note']))}[/dim]")
+    if rest:
+        console.print("[bold]Found, but not usable as they are[/bold]")
+    for m in rest:
+        console.print(f"      {escape(str(m.get('title')))}  [dim]({escape(str(m.get('note') or m.get('status')))})[/dim]")
+    start = data.get("start") or {}
+    if start.get("hint"):
+        console.print(f"[yellow]{escape(str(start['hint']))}[/yellow]")
+
+
+def _first_model() -> None:
+    """She has no model yet: say which one is here already, or how to get one. Nothing is chosen for them."""
+    if MODEL[0] != "cerys" or llm.has_engine() or not config.engine_is_here(_cfg):
+        return
+    try:
+        start = llm.her_models().get("start") or {}
+    except llm.ModelSwitchError:
+        return
+    if offer := start.get("offer"):
+        console.print(f"   [yellow]She has no model yet, and this one is here:[/yellow] {escape(str(offer['title']))} [dim]({_gb(int(offer.get('size_bytes') or 0))}, "
+                      f"{escape(str((offer.get('fit') or {}).get('text') or offer.get('where') or ''))})[/dim]\n   /model {escape(str(offer['title']))}   tests it, then uses it")
+    elif not start.get("chosen", True):
+        console.print(f"   [yellow]She has no model yet.[/yellow] {escape(str(start.get('hint') or ''))}")
+
+
+MODEL_TOOLS = ("status", "load", "unload", "test", "scores", "card", "library", "why", "think", "context", "history")
 
 
 def _run_model_tools(*args: str) -> dict:
@@ -2103,7 +2132,7 @@ def _run_model_tools(*args: str) -> dict:
 
 
 def _model_tools_command(word: str, rest: str) -> None:
-    """/model status, load, unload, test, scores, library, why, think, context and history."""
+    """/model status, load, unload, test, scores, card, library, why, think, context and history."""
     if word == "think":
         handle_command(f"/think {rest}", "")
         return
@@ -2113,7 +2142,7 @@ def _model_tools_command(word: str, rest: str) -> None:
             s = _run_model_tools(word)["status"]
             left = s["unloads_in_s"]
             say(f"{s['title'] or 'Her model'}: " + (
-                "her engine isn't answering" if not s["answering"] else
+                f"{s.get('runs_on') or 'her engine'} isn't answering" if not s["answering"] else
                 "not in memory; it loads with her next answer" if not s["loaded"] else
                 "in memory" + (f", {_gb(s['vram_used'])} of {_gb(s['vram_total'])} on the graphics card in use" if s["vram_total"] else "")
                 + (f", unloads by itself in {max(1, round(left / 60))} min" if left is not None else "")))
@@ -2127,13 +2156,18 @@ def _model_tools_command(word: str, rest: str) -> None:
                 say("Testing each slot in turn. Until it is done, the phone and the app get the model under test. Stop puts hers back.", "yellow")
             rows = _run_model_tools(word, *(["--slots"] if rest and word == "test" else []))["scores"]
             for i, r in enumerate(rows, 1):
-                t, c = r["tools"], r["claimed"]
-                say(f"{i}. {r['title']}", "bold")
+                t, c, a = r["tools"], r["claimed"], r.get("sense")
+                say(f"{i}. {r['title']}" + (f": {r['grade_text']}" if r.get("grade_text") else ""), "bold")
                 say(f"   {r['verdict']}")
-                say(f"   tools {t['right']}/{t['of']}, after empty claims {c['right']}/{c['of']}, first word {r['first_word_s'] or '?'} s, reads "
+                if r.get("old"):
+                    say("   from an older, shorter test: /model test runs the new one", "yellow")
+                say(f"   tools {t['right']}/{t['of']}, after empty claims {c['right']}/{c['of']}" + (f", answers {a['right']}/{a['of']}" if a else "") + f", first word {r['first_word_s'] or '?'} s, reads "
                     f"{r['read_tps'] or 0:,.0f} tokens a second, tested {datetime.fromtimestamp(r['at']):%b %d}", "dim")
             if not rows:
                 say("Nothing is tested yet: /model test, or /model test slots.", "dim")
+        elif word == "card":
+            say(_run_model_tools("card")["card"])
+            say("That is all of it, and nothing was sent. Look at it, then paste it into a \"Model result\" issue if you like.", "dim")
         elif word == "library":
             for m in _run_model_tools("library")["library"]:
                 tags = [f"slot {m['slot']}" if m["slot"] else "", "in use" if m["current"] else "", "in no slot" if m["unused"] else "",
@@ -2170,9 +2204,12 @@ def _model_tools_command(word: str, rest: str) -> None:
         say(f"Can't do that: {e}" if str(e) != "stopped" else "Stopped.", "yellow")
 
 
+RUNNERS = {"ollama": "ollama", "llama.cpp": "llamacpp", "llamacpp": "llamacpp"}        # "/model qwen3 with ollama"
+
+
 def _model_command(arg: str) -> None:
-    """/model, the same in this REPL and in the app's Cockpit (CerysSession runs this handler): list her Strata models,
-    or switch the one brain (phone, the app, here) through ../scripts/use_model.py."""
+    """/model, the same in this REPL and in the app's Cockpit (CerysSession runs this handler): list the models on this computer,
+    or switch the one brain (phone, the app, here) through ../scripts/use_model.py. "/model qwen3 with ollama" picks the program."""
     global MODEL
     sub = arg.strip()
     word, _, rest = sub.partition(" ")
@@ -2183,13 +2220,21 @@ def _model_command(arg: str) -> None:
         if sub.lower() in ("", "list", "ls"):
             _display_models(llm.her_models())
             return
+        if word.lower() == "forget" and rest.strip():
+            name, _, on = rest.strip().rpartition(" with ")
+            on = RUNNERS.get(on.strip().lower(), "")
+            gone = llm.forget_model(*((name.strip(), on) if name and on else (rest.strip(),)))
+            console.print(f"[green]{escape(str(gone.get('title')))} is off her list.[/green] [dim]The model itself is still there.[/dim]")
+            return
         if sub.lower() in ("default", "reset"):
             kw = {"default": True}
         elif sub.lower() in ("undo", "back", "previous"):
             kw = {"undo": True}
         else:
-            kw = {"target": sub}
-        console.print("[dim]Switching her model everywhere (phone, the app, here)…[/dim]")
+            name, _, on = sub.rpartition(" with ")
+            on = RUNNERS.get(on.strip().lower(), "")
+            kw = {"target": name.strip(), "on": on} if name and on else {"target": sub}
+        console.print("[dim]Switching her model everywhere (phone, app, here)…[/dim]")
         def show(line: str) -> None:
             console.print(f"[dim]  {escape(line)}[/dim]")
         try:
@@ -2202,12 +2247,13 @@ def _model_command(arg: str) -> None:
                 return
             result = llm.switch_model(on_line=show, agreed=True, **kw)
     except llm.ModelSwitchError as e:
-        console.print(f"[red]Can't switch: {escape(str(e))}[/red]")
+        console.print(f"[red]Can't do that: {escape(str(e))}[/red]" if word.lower() == "forget" else f"[red]Can't switch: {escape(str(e))}[/red]")
         return
     _refresh_model()
     if result.get("changed"):
-        console.print(f"[green]Cerys now runs {escape(str(result.get('model')))} everywhere.[/green] "
-                      f"[dim](was {escape(str(result.get('previous') or '-'))}"
+        shown = result.get("title") if MODEL[0] == "api" else result.get("model")
+        console.print(f"[green]Cerys now runs {escape(str(shown))} everywhere.[/green] "
+                      f"[dim](was {escape(str(result.get('previous') or '-'))}" + (f"; it {escape(str(result['tested']))}" if result.get("tested") else "")
                       + ("" if MODEL[0] == "api" else "; the model loads on her next answer, a big one can take a few minutes")
                       + ")[/dim]")
     else:
@@ -2224,16 +2270,21 @@ HELP_TEXT = (
     "  auto = run the task to completion without stopping for approval\n"
     "  /plan /build /research /auto /chat   switch directly (with a task: switch + run)\n"
     "  /research <question>  deep-research, cited report kept in this conversation\n\n"
+    "[bold]Settings[/bold]\n"
+    "  /settings          everything you can set, and what it does; the menu shows names and values while you type\n"
+    "  /settings <name> <value|default>   change one\n"
+    "  /mcp               other programs' tools for her (MCP) · check · add · on|off|ask|trust|remove <name>\n\n"
     "[bold]Reasoning[/bold]\n"
     "  /think off|low|medium|high   (default: high)\n\n"
     "[bold]Model[/bold]  one brain, one model: a switch changes her on the phone and in the app too\n"
-    "  /model            her Strata models (numbered)\n"
-    "  /model <n|name>   switch her everywhere\n"
+    "  /model            every model on this computer, and what can run it\n"
+    "  /model <n|name>   switch her everywhere; a new one is tested first · /model <name> with ollama|llama.cpp\n"
     "  /model undo       back to the one before\n"
     "  /model default    back to her default model\n"
+    "  /model forget <name>   take a model of Ollama or llama.cpp off her list; the model itself stays\n"
     "  /model status     in memory or not · /model load · /model unload (frees the graphics card)\n"
     "  /model test       does she use her tools, and how fast · /model test slots compares all three\n"
-    "  /model scores     the last test results\n"
+    "  /model scores     the last test results · /model card  this model's result, to paste into an issue\n"
     "  /model why        why is she slow?\n"
     "  /model library    every model on this computer, its size and slot\n"
     "  /model think <level> · /model context <64k|default>   remembered for each model\n"
@@ -2302,6 +2353,24 @@ HELP_TEXT = (
     "  /rewind <n>       go back n edit steps\n"
     "  /quit"
 )
+
+
+def _say_lines(lines: list[tuple[str, str]]) -> None:
+    for text, style in lines:
+        console.print(f"[{style}]{escape(text)}[/{style}]" if style else escape(text), highlight=False)
+
+
+def _apply_setting(key: str, val) -> None:
+    """A change in /settings counts in this session too. Most settings are read when they are needed; these aren't."""
+    if key == "think":
+        set_think(val)
+    elif key == "theme":
+        ui.apply(val)
+    elif key == "trust":
+        _safety.trust = val is True
+    elif key == "sandbox":
+        confined.switch(val is True)
+        confined.warm()
 
 
 def handle_command(cmd: str, project_context: str) -> bool:
@@ -2443,6 +2512,17 @@ def handle_command(cmd: str, project_context: str) -> bool:
             console.print(f"{tool_name}: rule {rule.get('name')!r} {action} → {effect}; {detail}")
         except Exception as e:
             console.print(f"[yellow]Permission test unavailable: {e}[/yellow]")
+        return True
+
+    elif command in ("/settings", "/config"):
+        import settings_menu
+        _cfg["think"] = THINK                                       # /model may have brought this model's own level along
+        _say_lines(settings_menu.command(arg, _cfg, confirm=_confirm, apply=_apply_setting))
+        return True
+
+    elif command == "/mcp":
+        import mcp_menu
+        _say_lines(mcp_menu.command(arg, confirm=_confirm))
         return True
 
     elif command == "/tools":
@@ -2626,8 +2706,7 @@ def handle_command(cmd: str, project_context: str) -> bool:
         if choice != "auto" and choice not in ui.SKINS:
             console.print(f"[yellow]Unknown theme '{choice}'. Pick: {', '.join(names)}, auto[/yellow]")
             return True
-        _cfg["theme"] = choice
-        config.save(_cfg)
+        _save_cfg(theme=choice)
         ui.apply(choice)
         banner(project_context)
         return True
@@ -2749,11 +2828,13 @@ def handle_command(cmd: str, project_context: str) -> bool:
                 console.print("[yellow]No active grant — nothing to roll back. "
                               "To undo an old self-edit, use git directly.[/yellow]")
                 return True
-            console.print(f"[bold yellow]This puts {REPO} back to {g['pre_hash'][:12]} — "
+            console.print(f"[bold yellow]This puts {REPO} and the safety rules in ../scripts back to {g['pre_hash'][:12]} — "
                            "every change to her source since then is discarded. The rest of the repository is not touched.[/bold yellow]")
             ans = ask("  Roll back? [y/N] ").strip().lower()
             if ans in ("y", "yes"):
-                r = subprocess.run(["git", "restore", f"--source={g['pre_hash']}", "--staged", "--worktree", "--", "."],
+                rules = subprocess.run(["git", "ls-tree", "--name-only", g["pre_hash"], "--", *(f"../scripts/{n}.py" for n in GUARD_RULES)],
+                                       cwd=REPO, capture_output=True, text=True, timeout=10).stdout.split()      # the ones that were there then
+                r = subprocess.run(["git", "restore", f"--source={g['pre_hash']}", "--staged", "--worktree", "--", ".", *rules],
                                    cwd=REPO, capture_output=True, text=True, timeout=30)
                 if r.returncode == 0:
                     _safety.revoke_selfedit()
@@ -3040,8 +3121,7 @@ def _sessions_command(arg: str) -> bool:
     import sessions
     words = arg.lower().split()
     if words in (["on"], ["off"]):
-        _cfg["keep_sessions"] = words == ["on"]
-        config.save(_cfg)
+        _save_cfg(keep_sessions=words == ["on"])
         console.print("[dim]From now on conversations are kept on this computer (owner-only, 90 days). Go on with one: /resume <n>, or `cerys -c`.[/dim]" if words == ["on"]
                       else "[dim]Nothing new is kept. /sessions clear deletes what is there.[/dim]")
         return True
@@ -3155,7 +3235,7 @@ def _short_path(path: str) -> str:
 def banner(project_context: str) -> None:
     provider, _ = _refresh_model()
     engine = (f"{'Ollama' if config.on_ollama(_cfg) else 'Strata'} · {'this PC' if config.engine_is_here(_cfg) else 'your main PC'} · /model" if provider == "cerys"
-              else f"{'this PC' if llm.is_local(MODEL) else 'leaves this PC'} · /model" if provider == "api"
+              else f"{llm.runs_on(MODEL) + ' · ' if llm.runs_on(MODEL) else ''}{'this PC' if llm.is_local(MODEL) else 'leaves this PC'} · /model" if provider == "api"
               else f"Ollama · {_short_path(_cfg['ollama_url'])}")
     voice_state = ("off" if not VOICE.enabled
                    else f"{VOICE.cfg.get('default', 'on')}, wake on"
@@ -3176,6 +3256,8 @@ def banner(project_context: str) -> None:
     if _safety.selfedit:
         console.print(f"   [yellow]self-edit is on: {_safety.selfedit['description']}[/yellow]")
     console.print(f"\n   [dim]/help commands · Shift+Tab mode · Ctrl+C stop · F9 to talk · Ctrl-D to leave[/dim]")
+
+    _first_model()
 
     lines = project_context.splitlines()
     summary = [l for l in lines if not l.startswith("  ") or l.strip().startswith(("Type:", "Git:"))]

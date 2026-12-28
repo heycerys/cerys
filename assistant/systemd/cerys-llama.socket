@@ -1,0 +1,6 @@
+[Unit]
+Description=Cerys: the only door to the model that llama.cpp runs for her (127.0.0.1:8194 -> its private network)
+
+[Socket]
+ListenStream=127.0.0.1:8194
+Service=cerys-llama.service

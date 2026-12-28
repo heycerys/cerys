@@ -7,6 +7,7 @@
   import ModelsPane from "./settings/ModelsPane.svelte";
   import SecurityPane from "./settings/SecurityPane.svelte";
   import TelegramPane from "./settings/TelegramPane.svelte";
+  import McpPane from "./settings/McpPane.svelte";
   import SkillsPane from "./settings/SkillsPane.svelte";
 
   let {
@@ -144,6 +145,8 @@
         </div>
       {:else if section === "skills"}
         <SkillsPane {onCommand} />
+      {:else if section === "mcp"}
+        <McpPane {onCommand} />
       {:else if section === "telegram"}
         <TelegramPane {onCommand} />
       {:else if section === "privacy"}

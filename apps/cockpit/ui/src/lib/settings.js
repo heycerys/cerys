@@ -5,6 +5,7 @@ export const SETTINGS_SECTIONS = [
   ["models", "▣", "Models"],
   ["cerys", "◉", "Cerys"],
   ["skills", "✦", "Skills"],
+  ["mcp", "⧉", "MCP servers"],
   ["notifications", "◷", "Notifications"],
   ["telegram", "➤", "Telegram"],
   ["privacy", "◈", "Privacy and security"],

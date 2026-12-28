@@ -197,17 +197,20 @@ class SelfEditTest(Base):
         repo, desk = self.tmp / "repo", self.tmp / "repo/desk"
         desk.mkdir(parents=True)
         git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True, text=True).stdout  # noqa: E731
-        (desk / "a.py").write_text("one\n"), (repo / "other.txt").write_text("one\n")
+        rule = repo / "scripts/send_rule.py"
+        rule.parent.mkdir()
+        (desk / "a.py").write_text("one\n"), (repo / "other.txt").write_text("one\n"), rule.write_text("one\n")
         git("init", "-q"), git("add", "-A"), git("commit", "-qm", "start")
         saved = SavedChatsTest.typed
         self.addCleanup(cerys._safety.revoke_selfedit)
         with mock.patch.object(cerys, "REPO", desk), mock.patch.object(cerys, "GIT_ROOT", repo), mock.patch.object(cerys, "ask", return_value="y"):
             self.assertIn("GRANTED", saved(self, "/selfedit make it say two"))
-            (desk / "a.py").write_text("two\n"), (desk / "b.py").write_text("new\n"), (repo / "other.txt").write_text("someone else's work\n")
+            (desk / "a.py").write_text("two\n"), (desk / "b.py").write_text("new\n"), (repo / "other.txt").write_text("someone else's work\n"), rule.unlink()
             git("add", "-A"), git("commit", "-qm", "both")
             self.assertIn("Rolled back", saved(self, "/selfedit rollback"))
         self.assertEqual((desk / "a.py").read_text(), "one\n")
         self.assertFalse((desk / "b.py").exists())
+        self.assertEqual(rule.read_text(), "one\n")                    # her guard's shared rules come back with it
         self.assertEqual((repo / "other.txt").read_text(), "someone else's work\n")
 
     def test_her_real_source_is_in_a_repository(self):

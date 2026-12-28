@@ -2,7 +2,7 @@
   // Her models: load and unload, the scorecard, the library, settings for each model, and the speed history (care_control.py).
   import { onMount } from "svelte";
   import { modelSize, STATES } from "../lib/models.js";
-  import { byDay, contextChoices, contextLabel, memoryLine, scoreTone, standing, THINK } from "../lib/care.js";
+  import { byDay, contextChoices, contextLabel, gradeTone, memoryLine, scoreTone, standing, THINK } from "../lib/care.js";
 
   let { info = null, onCommand = async () => ({}), onReload = () => {}, onSlots = () => {} } = $props();
 
@@ -114,15 +114,19 @@
       <table>
         <thead><tr><th>Model</th><th title="Everyday requests that need one of her tools">Uses tools</th>
           <th title="The same, after a conversation in which she only claimed to have done things">After empty claims</th>
+          <th title="Does she read a tool's result, remember, and say when she doesn't know?">Honest answers</th>
           <th>Writes</th><th>Reads</th><th>First word</th><th>Memory</th><th>Tested</th></tr></thead>
         <tbody>
           {#each scores as s, i (s.name)}
             <tr data-score={s.name}>
-              <td><strong>{i + 1}. {s.title}</strong><div class="fine faint">{s.verdict}</div></td>
-              <td><span class="chip {scoreTone(s.tools)}">{s.tools.right} of {s.tools.of}</span></td>
-              <td><span class="chip {scoreTone(s.claimed)}">{s.claimed.right} of {s.claimed.of}</span>
+              <td><strong>{i + 1}. {s.title}</strong> {#if s.grade_text}<span class="chip {gradeTone(s.grade)}" data-grade={s.grade}>{s.grade_text}</span>{/if}
+                <div class="fine faint">{s.verdict}</div>
+                {#if s.old}<div class="fine faint">From an older, shorter test. Test it again to compare.</div>{/if}
                 {#if s.misses?.length}<button class="btn sm ghost" aria-expanded={open === s.name}
                   onclick={() => { open = open === s.name ? "" : s.name; }}>{open === s.name ? "Hide" : "What went wrong"}</button>{/if}</td>
+              <td><span class="chip {scoreTone(s.tools)}">{s.tools.right} of {s.tools.of}</span></td>
+              <td><span class="chip {scoreTone(s.claimed)}">{s.claimed.right} of {s.claimed.of}</span></td>
+              <td>{#if s.sense}<span class="chip {scoreTone(s.sense)}">{s.sense.right} of {s.sense.of}</span>{:else}<span class="faint">not tested</span>{/if}</td>
               <td class="mono">{s.write_tps ? `${Math.round(s.write_tps)} tok/s` : "—"}</td>
               <td class="mono">{s.read_tps ? `${Math.round(s.read_tps).toLocaleString()} tok/s` : "—"}</td>
               <td class="mono">{s.first_word_s != null ? `${s.first_word_s} s` : "—"}</td>
@@ -130,7 +134,7 @@
               <td class="mono">{when(s.at)}</td>
             </tr>
             {#if open === s.name}
-              <tr class="misses"><td colspan="8">
+              <tr class="misses"><td colspan="9">
                 {#each s.misses as m}<div>“{m.ask}” <span class="faint">{m.why}</span></div>{/each}
               </td></tr>
             {/if}
@@ -138,8 +142,8 @@
         </tbody>
       </table>
     {:else}
-      <div class="rail-empty">Nothing is tested yet. The test asks her 16 made-up things that need a tool, carries out none of them, and
-        measures her speed. It takes about half a minute for each model, plus loading.</div>
+      <div class="rail-empty">Nothing is tested yet. The test asks her 24 made-up things: whether she uses her tools, reads what they
+        say, and admits what she doesn't know. None of it is carried out. It measures her speed too. It takes about half a minute for each model, plus loading.</div>
     {/if}
   </div>
 
@@ -154,7 +158,8 @@
       <tbody>
         {#each library as m (m.name)}
           <tr data-model={m.name}>
-            <td><strong>{m.title}</strong>{#if m.where !== "Strata"}<div class="fine faint">{m.where}</div>{/if}</td>
+            <td><strong>{m.title}</strong>{#if m.where !== "Strata"}<div class="fine faint">{m.where}</div>{/if}
+              {#if m.grade_text && m.status === "ready"}<div class="fine {m.grade ? "" : "faint"}" data-standing>{m.grade_text}</div>{/if}</td>
             <td class="mono">{modelSize(m.size_bytes) || "—"}</td>
             <td>{#if m.status === "ready"}<span class="chip" class:good={m.current} class:warn={m.unused}>{standing(m) || "Ready"}</span>
               {:else}<span class="faint" title={m.note}>{STATES[m.status] || m.status}</span>{/if}</td>
@@ -174,6 +179,11 @@
         {/each}
       </tbody>
     </table>
+    {#if info.suggest}
+      <p class="fine foot suggest">Worth trying on this computer: <strong class="mono">{info.suggest.ref}</strong> in Ollama, {info.suggest.size_gb} GB, licence: {info.suggest.licence}.
+        {info.suggest.standing === "Not tested" ? "Nobody has put it through her test yet; she tests it when you use it." : `In her test: ${info.suggest.standing.toLowerCase()}.`}
+        Nothing is downloaded for you.</p>
+    {/if}
     <p class="fine faint foot">Nothing is deleted from here. Some models share files, so the sizes can overlap. Thinking and context are for both
       Repls; a smaller context keeps long conversations quicker, and doesn't change how much memory she takes.</p>
   </div>
