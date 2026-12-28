@@ -479,10 +479,16 @@
     }
   }
 
+  let prefsSaved = Promise.resolve();    // one after the other: the first of two quick changes must not be the one that stays
+  let themeChoice = 0;
   async function savePrefs(change) {
-    const answer = await transport.request({ type: "settings_set", ...change });
-    if (settingsInfo) settingsInfo = { ...settingsInfo, prefs: { ...answer.prefs, theme: answer.prefs.theme || theme } };
-    if (change.theme) theme = answer.prefs.theme;
+    const choice = change.theme ? ++themeChoice : themeChoice;
+    const saved = prefsSaved.then(() => transport.request({ type: "settings_set", ...change }));
+    prefsSaved = saved.catch(() => {});
+    const answer = await saved;
+    const latest = choice === themeChoice;
+    if (settingsInfo) settingsInfo = { ...settingsInfo, prefs: { ...answer.prefs, theme: (latest && answer.prefs.theme) || theme } };
+    if (change.theme && latest) theme = answer.prefs.theme;
   }
 
   function setSettingsSection(section) {
