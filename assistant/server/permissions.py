@@ -1,4 +1,6 @@
-"""One permission policy for Cerys's brain (hands, tools, MCP): trust mode and the hard safety floor.
+"""One permission policy for Cerys's brain (hands, tools, MCP): how free she is, the owner's own list, and the hard safety floor.
+
+Three presets, careful, moderate and free, and the list are shared with the Repls: scripts/freedom.py. "Trust mode" below is the free one.
 
 In trust mode Cerys acts on her own like the owner would -
 reading, writing, installing, launching apps, restarting user services - and only genuinely
@@ -11,8 +13,8 @@ destructive, no-way-back actions still stop for a confirmation tap:
   * sudo / su / doas / pkexec (refused by hands: the owner runs those themselves)
   * sensitive files: key/credential folders and secret-file names
 
-`mode = "ask"` in [permissions] (or CERYS_PERMISSION_MODE=ask) is the default: every change asks.
-Nothing here talks to the network or stores anything.
+What is chosen in Settings counts; until then `mode` in [permissions]: a preset, or "trust" for free and "ask" for careful, as before 2026-12-28.
+CERYS_PERMISSION_MODE overrides both. Nothing here talks to the network or stores anything.
 """
 from __future__ import annotations
 
@@ -23,25 +25,39 @@ import re
 
 from .config import ROOT, settings
 
-DEFAULT_MODE = "ask"
+DEFAULT_MODE = "moderate"
 # Set while a tool runs for a message that came from somewhere trust mode doesn't reach (Telegram: server/telegram.py). Then every
 # change asks, whatever the setting says.
 ask_here: contextvars.ContextVar[bool] = contextvars.ContextVar("ask_here", default=False)
 
 
-def mode() -> str:
-    """'trust' (default) or 'ask'. Read live so tests and the owner can switch it."""
+def preset() -> str:
+    """careful, moderate or free. Read live, so that a change in Settings counts at once."""
     if ask_here.get():
-        return "ask"
+        return "careful"
     env = (os.environ.get("CERYS_PERMISSION_MODE") or "").strip().lower()
-    if env in ("trust", "ask"):
+    if (env := freedom.OLDER.get(env, env)) in freedom.PRESETS:
         return env
-    value = str((settings.get("permissions") or {}).get("mode") or DEFAULT_MODE).strip().lower()
-    return value if value in ("trust", "ask") else DEFAULT_MODE
+    return freedom.preset(str((settings.get("permissions") or {}).get("mode") or DEFAULT_MODE))
 
 
 def is_trust() -> bool:
-    return mode() == "trust"
+    return preset() == "free"
+
+
+def listed(tool: str, args: dict | None = None, cwd: str = "") -> str:
+    """What the owner's own list says to this call: "block", "ask", "allow" or "". From Telegram an allow doesn't count."""
+    rule = freedom.says(tool, args, cwd)
+    return "" if rule is None or rule.do == "allow" and ask_here.get() else rule.do
+
+
+def wants_tap(tool: str, args: dict | None = None, everyday: bool = True) -> bool:
+    """Does a tool that acts on the computer wait for a tap? `everyday`: this call is harmless enough for the moderate preset."""
+    said = listed(tool, args)
+    if said:
+        return said != "allow"
+    now = preset()
+    return now == "careful" or now == "moderate" and not (everyday and tool in freedom.EVERYDAY)
 
 
 # Catastrophic, hard to undo, or system-wide in a way that can strand the machine. These survive
@@ -88,6 +104,7 @@ def _load_rule(name: str):
 # The desk uses the same files.
 delete_rule = _load_rule("delete_rule")     # deleting the home folder or the system, however it is written
 net_words = _load_rule("net_words")         # which programs in a command go online, for the network log
+freedom = _load_rule("freedom")             # the three presets and their own list
 send_rule = _load_rule("send_rule")         # sending something out of this computer to a place they didn't name
 
 

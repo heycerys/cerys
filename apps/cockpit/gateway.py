@@ -78,6 +78,7 @@ try:  # script mode (`python3 apps/cockpit/gateway.py`)
     from tasks_control import TaskList, dispatch_tasks  # type: ignore  # noqa: E402
     from telegram_control import TelegramControl, dispatch_telegram  # type: ignore  # noqa: E402
     from mcp_control import McpControl, dispatch_mcp  # type: ignore  # noqa: E402
+    from freedom_control import FreedomControl, dispatch_freedom  # type: ignore  # noqa: E402
     from skills_control import SkillsControl, dispatch_skills  # type: ignore  # noqa: E402
 except ImportError:  # package mode (`apps.cockpit.gateway`)
     from .attachments import AttachmentError, AttachmentStore  # noqa: E402
@@ -94,6 +95,7 @@ except ImportError:  # package mode (`apps.cockpit.gateway`)
     from .tasks_control import TaskList, dispatch_tasks  # noqa: E402
     from .telegram_control import TelegramControl, dispatch_telegram  # noqa: E402
     from .mcp_control import McpControl, dispatch_mcp  # noqa: E402
+    from .freedom_control import FreedomControl, dispatch_freedom  # noqa: E402
     from .skills_control import SkillsControl, dispatch_skills  # noqa: E402
 
 COOKIE = "cerys_session"
@@ -154,6 +156,7 @@ ALLOWED_COMMANDS = frozenset().union(*(kind.commands for kind in ADDONS.values()
     "picture", "picture_save", "picture_open", "paste_picture", "complete",
     "skills_list", "skill_get", "skill_save", "skill_switch", "skill_delete",
     "mcp_list", "mcp_check", "mcp_add", "mcp_switch", "mcp_permission", "mcp_remove",
+    "freedom_get", "freedom_set", "freedom_add", "freedom_remove",
     "pty_open", "pty_input", "pty_resize", "pty_close",
     "brain_state", "brain_watch", "brain_voice", "brain_voices", "brain_voice_set",
     "brain_confirm", "brain_board", "brain_board_save", "brain_board_clear", "brain_board_send",
@@ -272,6 +275,7 @@ class SessionHost:
         self.telegram = TelegramControl(self.brain, demo=isinstance(session, FakeSession))
         self.skills = SkillsControl(self.brain, demo=isinstance(session, FakeSession))
         self.mcp = McpControl(demo=isinstance(session, FakeSession))
+        self.freedom = FreedomControl(demo=isinstance(session, FakeSession))
         self.pty = PtyHost(hub, allowed={"shell"}, resolver=self._pty_surface)
         self.addons = addons if addons is not None else {name: kind(hub, demo=isinstance(session, FakeSession)) for name, kind in ADDONS.items()}
         self.editor = editor
@@ -1998,6 +2002,8 @@ def dispatch_command(host: SessionHost, data: dict) -> dict:
         return dispatch_skills(host.skills, kind, data)
     if kind.startswith("mcp_") and kind in ALLOWED_COMMANDS:
         return dispatch_mcp(host.mcp, kind, data)
+    if kind.startswith("freedom_") and kind in ALLOWED_COMMANDS:
+        return dispatch_freedom(host.freedom, kind, data)
     if kind.startswith("telegram_") and kind in ALLOWED_COMMANDS:
         return dispatch_telegram(host.telegram, kind, data)
     if kind.startswith("care_") and kind in ALLOWED_COMMANDS:

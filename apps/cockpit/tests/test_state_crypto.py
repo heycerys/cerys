@@ -81,6 +81,28 @@ class KeyLifecycleTest(unittest.TestCase):
             self.assertFalse(sc.lock_state(self.root))
             self.assertIsNone(sc.load_runtime_key(self.root))
 
+    def test_the_opened_key_is_never_beside_the_wrapped_one(self):
+        """Without XDG_RUNTIME_DIR it went to the disk and stayed there after a crash (audit of 2026-12-28)."""
+        home, me = Path(self._tmp.name), str(os.getuid())
+        sessions, memory = home / "run-user", home / "shm"
+        env = {k: v for k, v in os.environ.items() if k not in ("XDG_RUNTIME_DIR", "CERYS_APP_STATE_KEY_FILE", "CERYS_APP_STATE_RUNTIME_KEY")}
+        env["XDG_STATE_HOME"] = str(home / "state")
+        memory.mkdir()
+        with _fast_kdf(), mock.patch.dict(os.environ, env, clear=True), mock.patch.multiple(sc, SESSIONS=sessions, MEMORY=memory):
+            on_disk = sc.state_root() / "state.key"
+            sc.init_state_key("correct horse battery")
+            on_disk.write_bytes(b"left by an older version")
+            sc.unlock_state_key("correct horse battery")
+            self.assertEqual(sc.runtime_key_path(), memory / f"cerys-desktop-{me}" / "state.key")
+            self.assertEqual(stat.S_IMODE(sc.runtime_key_path().parent.stat().st_mode), 0o700)
+            self.assertFalse(on_disk.exists())
+            self.assertTrue(sc.lock_state())
+            self.assertFalse(sc.runtime_key_path().exists())
+            (sessions / me).mkdir(parents=True)
+            self.assertEqual(sc.runtime_key_path(), sessions / me / "cerys-desktop" / "state.key")
+            os.environ["XDG_RUNTIME_DIR"] = str(home / "told")
+            self.assertEqual(sc.runtime_key_path(), home / "told" / "cerys-desktop" / "state.key")
+
     def test_init_refuses_to_overwrite(self):
         with _fast_kdf():
             sc.init_state_key("correct horse battery", root=self.root)

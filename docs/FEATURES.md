@@ -59,8 +59,9 @@ Cerys working on your computers, as you. Code: `assistant/server/hands.py`, `ass
 | Keyboard, mouse, clipboard | Types and clicks, and checks which window is in front before she does | Ready |
 | Screenshots | She looks at the screen, or only at a page she made, without opening anything on yours | Ready |
 | A second computer | The same hands on a laptop, over your own SSH | Ready |
-| Ask first, or trust | By default every change waits for your tap. In trust mode only what can't be undone does | Ready |
-| Guard on sending | Once she has read something private, a command that could send it away waits for you, in trust mode too | Ready |
+| How free she is | Careful, moderate or free, in Settings, on the phone and with `/permissions`. You start with moderate: she works by herself in a project's sandbox, and asks before the rest | Ready |
+| Your own list | Allow, ask or block a command, a folder, a website or something she can do. It holds in every preset | Ready |
+| Guard on sending | Once she has read something private, a command that could send it away waits for you, whatever you allowed | Ready |
 
 ## Phone
 
@@ -142,13 +143,13 @@ Every AI agent on your computers: Cerys, Claude Code, OpenCode, or any program y
 answers or paths; file names only if you want them.
 
 ### Editor
-A code editor over one folder: tabs, quick open, project search, highlighting, and a real terminal below.
+A code editor over one folder: tabs, quick open, project search, colours for about seventy kinds of file, Markdown shown as a page and CSV as a table, and a real terminal below.
 
 ### Repl
 The terminal's Cerys in a window: diffs, plans, approvals, attachments, a queue for what you type meanwhile, and a side channel for quick questions.
 
 ### Settings
-Her voice, models, skills, MCP servers, keys, Telegram, notifications, password, auto-lock, and where everything is kept.
+Her voice, models, how free she is, skills, MCP servers, keys, Telegram, notifications, password, auto-lock, and where everything is kept.
 
 ## Terminal editor
 
@@ -212,4 +213,4 @@ The whole story is in [PRIVACY.md](PRIVACY.md) and [SECURITY.md](../SECURITY.md)
 | Cleaning up | Conversations, logs, photos and old versions go by themselves. Forget everything is one button | Ready |
 | Private names | Files called `.env`, `*.key` or `*secret*` are refused by every tool | Ready |
 | Other people's words are data | Text from pages, files and messages is marked, and what it asks for isn't done by itself | Ready |
-| Backups | Your memory and conversations in a second, encrypted place | Planned |
+| Backups | Her memory, conversations and settings in one encrypted file, wherever you want it, and the way back (`assistant/scripts/backup.py`) | Built |

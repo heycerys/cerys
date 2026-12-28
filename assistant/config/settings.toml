@@ -100,10 +100,11 @@ studio_no_network = true   # run the worker in a network namespace with nothing 
 keys_dir = "~/.config/cerys/keys"
 
 [permissions]
-# "ask": every action that changes something waits for a tap. "trust": Cerys acts as you would, and only what can't be undone
-# still waits: wiping or formatting a disk, deleting root, home or system folders, shutdown, reboot and suspend, taking the
-# network down, and key and secret files. sudo is always refused. CERYS_PERMISSION_MODE overrides this.
-mode = "ask"
+# How free she is: "careful", "moderate" or "free". Better chosen in Settings > How free she is, on the phone or with /permissions in the
+# terminal: that holds for all of Cerys (~/.config/cerys/freedom.json) and counts before this line. The words there say what each one means.
+# In every one these wait for you: wiping or formatting a disk, deleting root, home or system folders, shutdown, reboot and suspend, taking
+# the network down, and key and secret files. sudo is always refused here. CERYS_PERMISSION_MODE overrides both.
+mode = "moderate"
 
 [limits]
 chat_per_min = 20
@@ -206,7 +207,7 @@ branch_prefix = "cerys/job"
 # Hands (server/hands.py): Cerys working on your computers as your own user. Reads (list_dir,
 # read_host_file, search_files) work anywhere under `roots`, except private places: hidden entries
 # directly in the home folder not listed in `hidden_allow`, key folders anywhere, the privacy
-# exclusion list plus `excluded_extra`, and `deny_paths`. With [permissions] mode = "trust",
+# exclusion list plus `excluded_extra`, and `deny_paths`. In the free preset ([permissions]),
 # run_command runs everything at once except the hard floor (disk wipes, root/home deletion,
 # shutdown/reboot/suspend, network teardown, key/secret files); sudo is always refused. Every action
 # goes to an owner-only audit log (data/hands_audit.jsonl; no contents), pruned with the tool log.

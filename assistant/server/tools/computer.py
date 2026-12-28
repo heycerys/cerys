@@ -28,6 +28,8 @@ def _handler(tool: str, fn, target, remote_extra: dict | None = None):
             if host == "desktop":
                 result = fn(args)
             else:
+                if tool == "run_command" and (no := hands.classify(args.get("command", ""), args.get("cwd", "")))[0] == "refuse":
+                    raise hands.HandsError(f"I won't run that: {no[1]}")
                 payload = _remote_args(args)
                 if remote_extra:
                     payload.update(remote_extra)
@@ -43,10 +45,11 @@ def _handler(tool: str, fn, target, remote_extra: dict | None = None):
 def _needs_tap(args: dict) -> bool:
     try:
         host = hands.resolve_host(args.get("host"))
+        here = hands.classify(args.get("command", ""), args.get("cwd", ""))[0] == "confirm"
         if host == "desktop":
-            return hands.classify(args.get("command", ""), args.get("cwd", ""))[0] == "confirm"
-        if permissions.ask_here.get() and hands.classify(args.get("command", ""), args.get("cwd", ""))[0] == "confirm":
-            return True           # asked from Telegram: the other computer would go by its own trust mode
+            return here
+        if here and (not permissions.is_trust() or permissions.listed("run_command", args)):
+            return True           # the other computer would go by its own preset and knows nothing of the list here
         try:
             kind, _why = hands_remote.classify(host, args.get("command", ""), args.get("cwd", "") or "")
             return kind == "confirm"

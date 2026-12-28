@@ -7,6 +7,7 @@
 ## them; what lies below works as before.
 
 import std/[os, strutils]
+from std/posix import getuid
 
 const shimDirectory = currentSourcePath().parentDir
 
@@ -54,6 +55,9 @@ proc privatePlaces*(extra: openArray[string] = []): seq[string] =
     let value = getEnv(variable)
     if value.len > 1 and value[0] == '/':
       places.add(if below.len > 0: value / below else: value)
+  # The opened key, where a session has no XDG_RUNTIME_DIR (sealed.nim, runtimeKeyPath).
+  places.add("/run/user" / $int(getuid()))
+  places.add("/dev/shm" / ("cerys-desktop-" & $int(getuid())))
   for path in extra:
     if path.len > 1: places.add(path)
   for path in places:

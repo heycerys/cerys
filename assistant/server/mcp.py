@@ -17,6 +17,7 @@ tool name and a short summary). Server output is passed back to the model wrappe
 from __future__ import annotations
 
 import atexit
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -24,6 +25,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -130,7 +132,11 @@ class McpClient:
                     msg = json.loads(line)
                 except ValueError:
                     continue
-                if isinstance(msg, dict) and "id" in msg:
+                if not isinstance(msg, dict) or "id" not in msg:
+                    continue
+                if "method" in msg:                                  # the server asks something of its own; its numbers are not ours
+                    self._answer(msg)
+                else:
                     with self._lock:
                         waiter = self._pending.pop(msg["id"], None)
                     if waiter is not None:
@@ -141,6 +147,13 @@ class McpClient:
             pass
         finally:
             self._mark_dead("server closed its output")
+
+    def _answer(self, asked: dict) -> None:
+        """A ping is answered; anything else a server may ask for isn't offered here."""
+        said = {"result": {}} if asked["method"] == "ping" else {"error": {"code": -32601, "message": "this client doesn't do that"}}
+        with contextlib.suppress(OSError, ValueError), self._lock:
+            self._stdin.write(json.dumps({"jsonrpc": "2.0", "id": asked["id"], **said}) + "\n")
+            self._stdin.flush()
 
     def _read_stderr(self) -> None:
         assert self.proc and self.proc.stderr
@@ -316,14 +329,12 @@ class McpClient:
         except Exception:  # noqa: BLE001
             pass
         if self.proc is not None:
-            try:
-                self.proc.terminate()
-                self.proc.wait(timeout=3)
-            except Exception:  # noqa: BLE001
-                try:
-                    self.proc.kill()
-                except Exception:  # noqa: BLE001
-                    pass
+            for sign, wait in ((signal.SIGTERM, 3), (signal.SIGKILL, 1)):      # the whole group: what the server started goes with it
+                with contextlib.suppress(OSError):
+                    os.killpg(self.proc.pid, sign)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    self.proc.wait(timeout=wait)
+                    break
         if self._http is not None:
             try:
                 self._http.close()

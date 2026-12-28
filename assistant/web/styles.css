@@ -888,3 +888,14 @@ h2 { margin: 4px 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -.01e
 .slash { display: block; width: 100%; min-height: 52px; padding: 8px 16px; border: 0; border-radius: 0; background: none; color: var(--ink); text-align: left; }
 .slash + .slash { border-top: 1px solid var(--line); }
 .slash:active { background: var(--overlay); }
+
+/* ---------- how free she is (Settings) ---------- */
+.fr-presets { display: flex; flex-direction: column; gap: 8px; }
+.fr-preset { display: flex; flex-direction: column; gap: 4px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); text-align: left; }
+.fr-preset span { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.fr-preset[aria-checked=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.fr-ask { margin-top: 10px; padding: 11px 13px; border: 1px solid var(--accent); border-radius: 12px; }
+.fr-ask[hidden] { display: none; }
+.fr-ask p { margin: 0 0 10px; }
+#freedomGroup select, #freedomGroup input { min-width: 0; max-width: 60%; }
+#freedomGroup [hidden] { display: none; }

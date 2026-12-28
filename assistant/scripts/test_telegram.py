@@ -315,7 +315,7 @@ async def changing_things() -> None:
     jobs_before = len(db.list_jobs())
     await ask('start a coding job called "zed" in Projects', ["I can't."])
     check(len(db.list_jobs()) == jobs_before and not (Path.home() / "Projects" / "zed").exists(), "a coding job isn't prepared before the tap")
-    check(permissions.mode() == "trust" and not permissions.ask_here.get(), "the app's trust mode is untouched")
+    check(permissions.preset() == "free" and not permissions.ask_here.get(), "the app's trust mode is untouched")
     for p in waiting():
         client.post(f"/api/pending/{p['id']}/cancel", headers=H)
 

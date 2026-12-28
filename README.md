@@ -41,7 +41,7 @@ line, what left it.
 - **She is the same everywhere.** The chat on your phone, the one in the app and the one in a terminal are one assistant with one memory.
 - **She is yours.** Bring any model behind an OpenAI-compatible address: Ollama, llama.cpp, or one of your own. No account, no telemetry, no update check.
 - **She shows her work.** Every request that leaves the computer is a row in a log you can read, and the log says what it can't see.
-- **She asks first.** Anything that changes something waits for your tap. You can loosen that; what can't be undone always waits.
+- **You choose how free she is.** Careful, moderate or free, and a list of your own to block or allow. You start with moderate: in a project she works in a sandbox, and the rest waits for your yes. What can't be undone always waits.
 - **She has company.** One page shows every AI agent at work on your computers, hers and others, and which one needs you.
 
 ## On your phone

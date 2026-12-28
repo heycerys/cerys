@@ -217,6 +217,7 @@ class ShellSafetyTest(unittest.TestCase):
         self.attach = (Path(self.tmp.name) / "attachments").resolve()
         self.attach.mkdir()
         self.ask = Safety([self.root], trust=False)
+        self.ask.boxed = lambda: True
         self.trust = Safety([self.root], trust=True)
 
     def tearDown(self):

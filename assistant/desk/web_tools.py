@@ -573,6 +573,14 @@ def _sni_hostname(host: str) -> str | None:
         return _ascii_host(host)
 
 
+def _on_his_list(host: str) -> str:
+    """What she is told when the owner's own list blocks this site, else empty."""
+    from safety import Safety
+    rule = Safety.shared_rule("freedom")
+    row = rule.blocks_site(host)
+    return rule.refused(row) if row else ""
+
+
 def _guarded_get(url: str, *, timeout: float, max_bytes: int, max_redirects: int, purpose: str = "cerys.web_fetch"):
     """Return (final_url, ctype, body_bytes, truncated). Every site it connects to is a row in the network log, also after a
     redirect. A refused address isn't one."""
@@ -582,6 +590,8 @@ def _guarded_get(url: str, *, timeout: float, max_bytes: int, max_redirects: int
                       trust_env=False) as client:
         for _ in range(max(0, max_redirects) + 1):
             parts, port = _parse_target(current)
+            if refused := _on_his_list(parts.hostname):              # at every step of a redirect
+                raise WebError(refused)
             ips = _resolve_public(parts.hostname, port)
             target = _ip_url(parts, port, ips[0])
             headers = {"Host": _host_header(parts, port)}

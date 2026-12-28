@@ -19,7 +19,7 @@ PATTERNS = [
     ("tailscale_key", re.compile(r"\btskey-[A-Za-z0-9-]{10,}\b")),
     ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{30,}\b")),
     ("telegram_token", re.compile(r"\b\d{8,12}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])")),
-    ("cerys_key", re.compile(r"\bcerys-mk-[A-Za-z0-9_-]{20,}")),
+    ("cerys_key", re.compile(r"\b[a-z]{2,24}-mk-[A-Za-z0-9_-]{20,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
     ("assignment", re.compile(r"(?i)(\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY)[A-Z0-9_]*\s*[=:]\s*)([^\s\"',;\\]+)")),
 ]

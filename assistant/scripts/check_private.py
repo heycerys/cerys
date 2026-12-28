@@ -53,7 +53,7 @@ SECRET_PATTERNS = [
     (r"\bAKIA[0-9A-Z]{16}\b", "AWS access key"),
     (r"\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}", "GitHub token"),
     (r"\bsk-(ant-|proj-)?[A-Za-z0-9_-]{20,}", "Anthropic/OpenAI key"),
-    (r"\bcerys-mk-[A-Za-z0-9_-]{20,}", "Cerys model key"),
+    (r"\b[a-z]{2,24}-mk-[A-Za-z0-9_-]{20,}", "Cerys model key"),
     (r"\bxox[abposr]-[A-Za-z0-9-]{10,}", "Slack token"),
     (r"\bAIza[0-9A-Za-z_-]{35}\b", "Google API key"),
     (r"\btskey-[A-Za-z0-9-]{10,}", "Tailscale key"),

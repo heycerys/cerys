@@ -25,7 +25,7 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
-from . import jobs, mailbox, net_log, push
+from . import jobs, mailbox, net_log, permissions, push
 from .config import DATA_DIR, settings
 
 log = logging.getLogger("assistant.peer_reply")
@@ -210,6 +210,7 @@ def _run_reply(message: dict) -> str:
             "CERYS_DESK_CONFIG_DIR": str(cfg),
             "CERYS_APP_PEER_DIR": str(peers),
             "CERYS_APP_PEER_NAME": "cerys-reply",
+            "CERYS_FREEDOM_FILE": str(permissions.freedom.path()),
         }
         cmd = command + [_prompt(message), "--root", str(work), "--result-json", str(result)]
         proc = subprocess.Popen(cmd, cwd=work, env=env, stdout=subprocess.PIPE,

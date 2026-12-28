@@ -219,7 +219,7 @@ do_brain() {
 do_terminal() {
   step "The terminal"
   [ -x "$DESK_VENV/bin/python" ] || quietly "its Python" "$UV" venv --managed-python --python 3.13 "$DESK_VENV"
-  quietly "its packages" "$UV" pip install --python "$DESK_VENV/bin/python" -r "$ROOT/assistant/desk/requirements.txt"
+  quietly "its packages" "$UV" pip install --python "$DESK_VENV/bin/python" --require-hashes -r "$ROOT/assistant/desk/requirements.pinned.txt"
   mkdir -p "$BIN"; ln -sfn "$ROOT/assistant/desk/cerys" "$BIN/cerys"; ok "the command: cerys"
 }
 do_app() {

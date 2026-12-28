@@ -280,6 +280,9 @@ class Claim(unittest.TestCase):
         import sys
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", *extra])
         self.addCleanup(lambda: (proc.poll() is None and proc.kill(), proc.wait()))
+        until = time.monotonic() + 5                    # for an instant after the start /proc still shows this process's own name, or none
+        while b"time.sleep(30)" not in Path(f"/proc/{proc.pid}/cmdline").read_bytes() and time.monotonic() < until:
+            time.sleep(0.01)
         return proc
 
     def test_claim_records_its_kind(self):

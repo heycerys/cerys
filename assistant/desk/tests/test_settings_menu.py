@@ -13,6 +13,7 @@ os.environ.setdefault("CERYS_DESK_CONFIG_DIR", str(Path(_TMP) / "cfg"))
 
 import cerys
 import config
+import freedom_menu
 import mentions
 import settings_menu as sm
 
@@ -24,6 +25,9 @@ class SettingsTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"CERYS_DESK_CONFIG_DIR": self.dir.name})
         env.start()
         self.addCleanup(env.stop)
+        for name in ("CERYS_CONFIG_DIR", "CERYS_FREEDOM_FILE"):          # the choice of how free she is goes beside this test's folder
+            os.environ.pop(name, None)
+        os.environ["CERYS_FREEDOM_FILE"] = str(Path(self.dir.name) / "freedom.json")
         for row in sm.ROWS:
             if row.env:
                 os.environ.pop(row.env, None)
@@ -46,7 +50,7 @@ class SettingsTest(unittest.TestCase):
         keys = {f"{k}.{s}" for k in groups for s in config.DEFAULTS[k]} | {k for k in config.DEFAULTS if k not in groups}
         known = set(sm.BY_KEY) | set(sm.ELSEWHERE)
         self.assertEqual(keys - known, set(), "a setting without a row in settings_menu.ROWS or a line in ELSEWHERE")
-        self.assertEqual(known - keys, set(), "a row for a setting that is gone")
+        self.assertEqual(known - keys, {"freedom"}, "a row for a setting that is gone")      # freedom has a file of its own
         self.assertEqual(set(sm.BY_KEY) & set(sm.ELSEWHERE), set())
 
     def test_every_default_and_every_offered_value_is_accepted(self):
@@ -88,8 +92,7 @@ class SettingsTest(unittest.TestCase):
             self.assertEqual(sm.read(sm.BY_KEY["compact_at"], word), 0.7)
 
     def test_what_costs_safety_or_privacy_needs_a_yes(self):
-        self.cfg["trust"] = False                              # on in one copy of Cerys, off in the other
-        risky = {"trust on", "sandbox off", "checkpoints off", "keep_sessions on", "web_search.privacy_filter off", "subagent_write_roles on", "code_mode on", "desktop_tools on"}
+        risky = {"sandbox off", "checkpoints off", "keep_sessions on", "web_search.privacy_filter off", "subagent_write_roles on", "code_mode on", "desktop_tools on"}
         self.assertEqual({f"{r.key} {r.ask[0]}" for r in sm.ROWS if r.ask}, risky)
         for words in risky:
             self.assertIn("Nothing was changed", self.run_(words, yes=False), words)
@@ -131,11 +134,13 @@ class SettingsTest(unittest.TestCase):
     def test_it_works_through_the_dispatcher(self):
         with mock.patch.object(cerys, "_confirm", return_value=True), mock.patch.object(cerys, "_cfg", {**config.load(), "trust": True}), \
                 mock.patch.object(cerys._safety, "trust", True), mock.patch.object(cerys.confined, "_switch", None):
-            self.assertTrue(cerys.handle_command("/settings trust off", ""))
-            self.assertFalse(cerys._safety.trust)
+            self.assertTrue(cerys.handle_command("/settings freedom careful", ""))
+            self.assertEqual((cerys._safety.trust, cerys._safety.careful), (False, True))
+            self.addCleanup(setattr, cerys._safety, "careful", False)
             cerys.handle_command("/settings sandbox off", "")
             self.assertFalse(cerys.confined._switch)
-        self.assertEqual(self.saved(), {"trust": False, "sandbox": False})
+        self.assertEqual(self.saved(), {"sandbox": False})
+        self.assertEqual(freedom_menu.rules().load().preset, "careful")
 
 
 if __name__ == "__main__":

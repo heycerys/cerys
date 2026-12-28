@@ -5,7 +5,8 @@ This is the phase-1 foundation, not a migration of existing data:
 * a random 32-byte state key is generated once and stored **wrapped** under
   Argon2id(password) at ``$XDG_STATE_HOME/cerys-desktop/keys/state.key`` (0600);
 * ``unlock`` writes the raw key to a session-scoped, owner-only runtime file
-  (``$XDG_RUNTIME_DIR/cerys-desktop/state.key``, 0600); ``lock`` removes it;
+  (``$XDG_RUNTIME_DIR/cerys-desktop/state.key``, 0600) that lives in memory, never on the
+  disk beside the wrapped one (``key_home``); ``lock`` removes it;
 * files are encrypted with libsodium secretbox (XSalsa20-Poly1305) and a
   random 24-byte nonce, with a versioned magic header;
 * nothing is deleted or rewritten until a caller explicitly asks for it.
@@ -266,6 +267,24 @@ def runtime_root(root: Path | str | None = None) -> Path:
     return state_root()
 
 
+SESSIONS, MEMORY = Path("/run/user"), Path("/dev/shm")          # folders that Linux keeps in memory
+
+
+def key_home(root: Path | str | None = None) -> Path:
+    """Where the opened key lies. Some sessions have no XDG_RUNTIME_DIR (su, cron, a system without systemd). The key must not go to
+    the disk then: it would lie beside the wrapped one, and stay there after a crash. The kernel looks in the same places
+    (cerys_kernel/sealed.nim, runtimeKeyPath)."""
+    if root is not None or os.environ.get("XDG_RUNTIME_DIR"):
+        return runtime_root(root)
+    session = SESSIONS / str(os.getuid())
+    try:
+        if stat.S_ISDIR(session.lstat().st_mode) and session.lstat().st_uid == os.getuid():
+            return session / "cerys-desktop"
+    except OSError:
+        pass
+    return MEMORY / f"cerys-desktop-{os.getuid()}" if MEMORY.is_dir() else state_root()
+
+
 def key_path(root: Path | str | None = None) -> Path:
     override = os.environ.get("CERYS_APP_STATE_KEY_FILE")
     if override:
@@ -277,7 +296,16 @@ def runtime_key_path(root: Path | str | None = None) -> Path:
     override = os.environ.get("CERYS_APP_STATE_RUNTIME_KEY")
     if override:
         return Path(override).expanduser()
-    return runtime_root(root) / "state.key"
+    return key_home(root) / "state.key"
+
+
+def _drop_from_disk(root: Path | str | None = None) -> bool:
+    """Remove an opened key that an older version left on the disk."""
+    old = state_root(root) / "state.key"
+    if old == runtime_key_path(root) or not (old.is_file() or old.is_symlink()):
+        return False
+    old.unlink()
+    return True
 
 
 def _ensure_dir(path: Path) -> None:
@@ -347,6 +375,7 @@ def unlock_state_key(password: str, *, root: Path | str | None = None) -> bytes:
     wrapped = _read_private(key_path(root))
     key = unwrap_key(password, wrapped)
     _write_private(runtime_key_path(root), key)
+    _drop_from_disk(root)
     if wrapped.startswith(MAGIC_KEY_1):
         try:
             rewrap_state_key(password, password, lambda: None, root=root)
@@ -406,12 +435,12 @@ def load_runtime_key(root: Path | str | None = None) -> bytes | None:
 
 
 def lock_state(root: Path | str | None = None) -> bool:
-    path = runtime_key_path(root)
+    dropped = _drop_from_disk(root)
     try:
-        path.unlink()
+        runtime_key_path(root).unlink()
         return True
     except FileNotFoundError:
-        return False
+        return dropped
 
 
 def status(root: Path | str | None = None) -> dict[str, Any]:

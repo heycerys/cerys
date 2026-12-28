@@ -109,7 +109,7 @@ DEFAULTS = {
     "compact_at": 0.55,                # fraction of num_ctx that triggers compaction
     "max_tool_rounds": 96,             # hard safety cap per user turn (compaction lets it continue)
     "sandbox": True,                   # her commands run in a sandbox (confined.py); CERYS_SANDBOX and /sandbox override it
-    "trust": False,                    # trust mode: act like the owner; only the hard floor asks. Off: every action that changes something asks
+    "trust": False,                    # the older switch, until something is chosen for all of Cerys (freedom_menu.py): on is free, off is moderate
     "lsp": {},                         # optional language servers: {"python": {"command": [...], "args": [...],
                                        # "root_markers": [...], "request_timeout_s": ...}}; empty = auto-detect only
     "lsp_auto_diagnostics": True,      # append diagnostics after edit/write only when that language's server is already running

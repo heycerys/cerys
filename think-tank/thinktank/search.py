@@ -16,6 +16,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from .config import get_secret
+from .guard import open_page
 from .utils import canonical_url, clean_text, domain_of, safe_http_url, stemmed_tokens, tokens
 
 USER_AGENT = (
@@ -348,7 +349,7 @@ class SearchClient:
         if self.gate is not None:
             self.gate.check_page(clean_url)
         try:
-            with self._http.stream("GET", clean_url) as resp:
+            with open_page(self._http, clean_url) as resp:
                 if resp.status_code >= 400:
                     return {"ok": False, "url": clean_url, "title": "", "text": "",
                             "error": f"HTTP {resp.status_code}"}

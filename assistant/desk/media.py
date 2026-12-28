@@ -43,6 +43,7 @@ MAX_SHEET_COLS = 50
 MAX_SLIDES = 50
 
 TOOL_TIMEOUT_S = 20.0
+MAX_PDF_BYTES = 300 << 20
 
 
 class MediaError(ValueError):
@@ -202,6 +203,27 @@ def _cap_text(text: str, limit: int | None = None) -> tuple[str, bool]:
     return cut, True
 
 
+def _run_on(document: Path, cmd: list[str], work: Path) -> subprocess.CompletedProcess:
+    """A program that reads a document somebody else made. In the sandbox where there is one: without a network, and it can only write in `work`. It gets
+    a copy, because attachments lie in a folder the sandbox hides."""
+    import confined
+    if not confined.active():
+        return _run_tool([*cmd[:1], *[str(document) if c == "DOCUMENT" else c for c in cmd[1:]]])
+    if document.stat().st_size > MAX_PDF_BYTES:
+        raise MediaError(f"the document is larger than {MAX_PDF_BYTES >> 20} MB")
+    copy = work / "document"
+    shutil.copyfile(document, copy)
+    proc = confined.sandbox().Box([work], nobody=True).start([str(copy) if c == "DOCUMENT" else c for c in cmd], work, quick=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                                             stderr=subprocess.PIPE, text=True, errors="replace")
+    try:
+        out, err = proc.communicate(timeout=TOOL_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.communicate()
+        raise MediaError(f"{cmd[0]} timed out after {int(TOOL_TIMEOUT_S)}s") from None
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def _run_tool(cmd: list[str], *, timeout: float = TOOL_TIMEOUT_S) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, capture_output=True, text=True, errors="replace",
@@ -227,8 +249,8 @@ def _pdf(path: Path, display: str, mode: str, start_page: int, end_page: int) ->
     if mode == "text":
         if not shutil.which("pdftotext"):
             raise MediaError("pdftotext is not installed")
-        r = _run_tool(["pdftotext", "-layout", "-f", str(start), "-l", str(end),
-                       "-enc", "UTF-8", "--", str(path), "-"])
+        with tempfile.TemporaryDirectory(prefix="cerys-pdf-") as work:
+            r = _run_on(path, ["pdftotext", "-layout", "-f", str(start), "-l", str(end), "-enc", "UTF-8", "--", "DOCUMENT", "-"], Path(work))
         out = (r.stdout or "").strip()
         if r.returncode != 0 and not out:
             detail = (r.stderr or "").strip().splitlines()
@@ -249,8 +271,8 @@ def _pdf(path: Path, display: str, mode: str, start_page: int, end_page: int) ->
         tmpdir = tempfile.mkdtemp(prefix="cerys-pdf-")
         try:
             prefix = str(Path(tmpdir) / "page")
-            r = _run_tool(["pdftoppm", "-f", str(start), "-l", str(end), "-r", str(PDF_RENDER_DPI),
-                           "-jpeg", "-jpegopt", f"quality={IMAGE_QUALITY}", "--", str(path), prefix])
+            r = _run_on(path, ["pdftoppm", "-f", str(start), "-l", str(end), "-r", str(PDF_RENDER_DPI),
+                               "-jpeg", "-jpegopt", f"quality={IMAGE_QUALITY}", "--", "DOCUMENT", prefix], Path(tmpdir))
             if r.returncode != 0:
                 detail = (r.stderr or "").strip().splitlines()
                 hint = detail[-1][:200] if detail else f"exit {r.returncode}"

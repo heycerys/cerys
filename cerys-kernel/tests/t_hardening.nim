@@ -3,7 +3,7 @@
 
 import std/[base64, json, net, os, osproc, posix, strutils, times]
 
-import cerys_kernel/[approvals, audit, artifacts, bus, confine, db, egress, handoff, policy, rpc, sandbox, sodium, timefmt, ulid]
+import cerys_kernel/[approvals, audit, artifacts, bus, confine, db, egress, handoff, policy, rpc, sealed, sandbox, sodium, timefmt, ulid]
 
 import ./helpers, ./receipts
 
@@ -20,6 +20,33 @@ proc refused(name, fragment: string, body: proc()) =
     check(name, false, "it was accepted")
   except CatchableError as e:
     check(name, fragment in e.msg, e.msg)
+
+# -- The opened key: in memory, not on the disk (an audit) ---
+
+block:
+  let told = getEnv("XDG_RUNTIME_DIR")
+  let (sessions, memory, uid) = (dir / "run-user", dir / "shm", $int(getuid()))
+  delEnv("XDG_RUNTIME_DIR")
+  check("without a memory folder the key stays in the state folder",
+        runtimeKeyPath(dir / "state", sessions, memory) == dir / "state" / "state.key")
+  createDir(memory)
+  check("else it is kept in memory",
+        runtimeKeyPath(dir / "state", sessions, memory) == memory / ("cerys-desktop-" & uid) / "state.key")
+  createDir(sessions / uid)
+  check("and best in the session's own folder",
+        runtimeKeyPath(dir / "state", sessions, memory) == sessions / uid / "cerys-desktop" / "state.key")
+  putEnv("XDG_RUNTIME_DIR", dir / "told")
+  check("XDG_RUNTIME_DIR comes first",
+        runtimeKeyPath(dir / "state", sessions, memory) == dir / "told" / "cerys-desktop" / "state.key")
+  if told.len > 0: putEnv("XDG_RUNTIME_DIR", told) else: delEnv("XDG_RUNTIME_DIR")
+  check("a sandbox can't open either place",
+        ("/run/user/" & uid) in privatePlaces() and ("/dev/shm/cerys-desktop-" & uid) in privatePlaces())
+  writeFile(dir / "real.key", repeat('k', 32))
+  createSymlink(dir / "real.key", dir / "link.key")
+  check("the key is read", activeKey(dir / "real.key").len == 32 and activeKey(dir / "none.key") == "")
+  refused("a link is not a key", "isn't yours", proc() = discard activeKey(dir / "link.key"))
+  if getuid() != 0:
+    refused("nor is somebody else's file", "isn't yours", proc() = discard activeKey("/etc/hostname"))
 
 # -- the sandbox: nothing outlives a run, and what is private stays out of reach ---
 

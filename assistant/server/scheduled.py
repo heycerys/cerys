@@ -28,6 +28,7 @@ paused until the owner approves exactly that, in Cerys Desktop, on the phone or 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -213,6 +214,11 @@ def _at_epoch(value) -> float:
     return dt.timestamp()
 
 
+def _damaged(path: Path) -> Path:
+    """Where a list that can't be read is kept, so that it can be repaired by hand: one, the newest."""
+    return path.with_name(path.name + ".damaged")
+
+
 def _load() -> dict:
     path = store_path()
     if path.is_symlink():
@@ -228,8 +234,16 @@ def _load() -> dict:
             data["tasks"] = rows[-MAX_TASKS:]
             if data["tasks"]:
                 data["next_id"] = max(data["next_id"], max(t["id"] for t in data["tasks"]) + 1)
-    except (OSError, ValueError, TypeError):
+    except FileNotFoundError:
         pass
+    except OSError as e:
+        raise TaskError(f"the list of tasks can't be read right now ({type(e).__name__})") from None      # not "no tasks": the next change would write that
+    except (ValueError, TypeError):
+        aside = _damaged(path)
+        with contextlib.suppress(OSError):
+            os.replace(path, aside)
+            os.utime(aside)                          # its time to be deleted counts from now
+        log.warning("the list of tasks was damaged; it is kept as %s, and a new one begins", aside.name)
     return data
 
 
@@ -480,6 +494,10 @@ def forget_runs(older_than: float | None = None) -> int:
     removed = 0
     with _lock:
         data = _load()
+        aside = _damaged(store_path())               # its tasks and results are in there too
+        with contextlib.suppress(OSError):
+            if older_than is None or aside.stat().st_mtime < older_than:
+                aside.unlink()
         for t in data["tasks"]:
             keep = [e for e in t["log"] if older_than is not None and float(e.get("ts") or 0) >= older_than]
             removed += len(t["log"]) - len(keep)

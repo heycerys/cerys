@@ -15,8 +15,8 @@ trap 'rm -rf "${WORK:?}"' EXIT
 chmod 700 "$WORK"
 export ASSISTANT_MODELS=${ASSISTANT_MODELS:-$PWD/data/models} PYTHONDONTWRITEBYTECODE=1
 
-# The settings the tests were written for: her own engine, and trust mode, where only what can't be undone asks.
-sed -E 's|^base_url = .*|base_url = "http://127.0.0.1:8191/v1"|; s|^key_file = .*|key_file = "~/.config/cerys/engine.env"|; s|^mode = "ask"|mode = "trust"|; s|^unload_ollama_model = .*|unload_ollama_model = "another-model"|; s|^slots = .*|slots = ["one", "two", "three"]|' \
+# The settings the tests were written for: her own engine, and the free preset, where only what can't be undone asks.
+sed -E 's|^base_url = .*|base_url = "http://127.0.0.1:8191/v1"|; s|^key_file = .*|key_file = "~/.config/cerys/engine.env"|; s|^mode = "moderate"|mode = "free"|; s|^unload_ollama_model = .*|unload_ollama_model = "another-model"|; s|^slots = .*|slots = ["one", "two", "three"]|' \
   config/settings.toml > "$WORK/settings.toml"
 printf 'token = "%s"\nallowed_logins = ["someone@example"]\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$WORK/secrets.toml"
 export ASSISTANT_SETTINGS="$WORK/settings.toml" ASSISTANT_SECRETS="$WORK/secrets.toml"
@@ -40,18 +40,29 @@ suite() {
     echo "FAILED   $name"; grep -aE '^FAIL|Error' "$own.txt" | head -12 | cut -c1-300; touch "$WORK/failed"
   fi
 }
+DESK_PARTS=4
+desk_part() {      # every fourth test file, with folders of its own
+  local own="$WORK/desk$1" files=() all=(desk/tests/test_*.py) i
+  for i in "${!all[@]}"; do [ $((i % DESK_PARTS)) != "$1" ] || files+=("${all[$i]#desk/}"); done
+  mkdir -p "$own"
+  (cd desk && CERYS_UNLOAD_OLLAMA_MODEL=another-model CERYS_DESK_CONFIG_DIR="$own/config" CERYS_USER_MEMORY="$own/memory.md" CERYS_APP_PEER_DIR="$own/peers" CERYS_VOICE_FILE="$own/voice.json" \
+      CERYS_ENGINE_CONFIG="$own/engine.json" "$DESK_PY" -m pytest -q -p no:cacheprovider "${files[@]}") > "$own.txt" 2>&1 || touch "$own.failed"
+}
 desk() {
-  if (cd desk && CERYS_UNLOAD_OLLAMA_MODEL=another-model CERYS_DESK_CONFIG_DIR="$WORK/desk" CERYS_USER_MEMORY="$WORK/desk-memory.md" CERYS_APP_PEER_DIR="$WORK/desk-peers" CERYS_VOICE_FILE="$WORK/voice.json" \
-      CERYS_ENGINE_CONFIG="$WORK/engine.json" "$DESK_PY" -m pytest -q -p no:cacheprovider tests) > "$WORK/desk.txt" 2>&1; then
-    echo "ok       desk: $(tail -1 "$WORK/desk.txt")"
+  local i pids=()
+  for ((i = 0; i < DESK_PARTS; i++)); do desk_part "$i" & pids+=($!); done
+  wait "${pids[@]}"
+  if compgen -G "$WORK/desk*.failed" > /dev/null; then
+    touch "$WORK/failed"; echo "FAILED   desk"          # noted first: a grep that finds nothing ends this function
+    grep -haE '^(FAILED|ERROR|E  )' "$WORK"/desk?.txt | head -40 | cut -c1-300 || for i in "$WORK"/desk*.failed; do tail -n 15 "${i%.failed}.txt" | cut -c1-300; done
   else
-    echo "FAILED   desk"; grep -aE '^(FAILED|ERROR|E  )' "$WORK/desk.txt" | head -40 | cut -c1-300; touch "$WORK/failed"
+    echo "ok       desk: $(tail -qn1 "$WORK"/desk?.txt | grep -oE '^[0-9]+ passed' | awk '{n += $1} END {print n}') passed"
   fi
 }
 words() {      # how her words become a page: the same file on the phone and in the app
   if ! command -v node >/dev/null; then echo "skipped  words: no Node"
   elif node --test scripts/test_words.mjs > "$WORK/words.txt" 2>&1; then echo "ok       words"
-  else echo "FAILED   words"; grep -E "not ok|Error" "$WORK/words.txt" | head -8; touch "$WORK/failed"; fi
+  else touch "$WORK/failed"; echo "FAILED   words"; grep -E "not ok|Error" "$WORK/words.txt" | head -8 || tail -n 15 "$WORK/words.txt"; fi
 }
 export -f suite why_not
 

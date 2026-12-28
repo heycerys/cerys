@@ -14,7 +14,7 @@
 <link rel="icon" href="/icons/icon-192.png">
 <!-- The theme is a choice on this phone only (a name, nothing else); set before the first paint so there's no flash. -->
 <script>try { var t = JSON.parse(localStorage.getItem('theme') || 'null'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="stylesheet" href="/styles.css?v=cerys30">
+<link rel="stylesheet" href="/styles.css?v=cerys31">
 </head>
 <body data-view="brain">
 
@@ -209,6 +209,27 @@
     <h3>Appearance</h3>
     <div id="themeGrid" class="theme-grid" role="radiogroup" aria-label="Theme"></div>
     <p class="muted">The theme is kept on this phone only.</p>
+  </section>
+
+  <section class="group" id="freedomGroup">
+    <h3>How free she is</h3>
+    <p id="frProblem" class="error" role="alert" hidden></p>
+    <div id="frPresets" class="fr-presets" role="radiogroup" aria-label="How free she is"></div>
+    <div id="frAsk" class="fr-ask" role="group" aria-label="Are you sure?" hidden>
+      <p id="frAskText"></p>
+      <div class="row-actions"><button id="frAskYes" class="primary" type="button">Yes, do it</button><button id="frAskNo" class="secondary" type="button">No</button></div>
+    </div>
+    <p id="frMsg" class="muted" role="status"></p>
+    <p id="frYours"></p>
+    <p id="frAlways" class="muted"></p>
+    <h4>Your own list</h4>
+    <div id="frRules" class="list" hidden></div>
+    <label class="row"><span>Rule</span><select id="frDo"></select></label>
+    <label class="row"><span>What it is about</span><select id="frKind"></select></label>
+    <label class="row"><span>Which</span><input id="frValue" type="text" maxlength="300" autocapitalize="off" autocorrect="off" spellcheck="false"><select id="frAbility" hidden></select></label>
+    <button id="frAdd" class="secondary" type="button">Put it on the list</button>
+    <p id="frAbout" class="muted"></p>
+    <p class="muted">For all of Cerys: this phone, Cerys Desktop and the terminal.</p>
   </section>
 
   <section class="group">
@@ -618,18 +639,19 @@
 </dialog>
 
 <audio id="player" playsinline preload="auto"></audio>
-<script src="/brain.js?v=cerys30"></script>
-<script src="/words.js?v=cerys30"></script>
-<script src="/chat-words.js?v=cerys30"></script>
-<script src="/chat-files.js?v=cerys30"></script>
-<script src="/app.js?v=cerys30"></script>
-<script src="/app-data.js?v=cerys30"></script>
-<script type="module" src="/planner.js?v=cerys30"></script>
-<script type="module" src="/overview.js?v=cerys30"></script>
-<script src="/models.js?v=cerys30"></script>
-<script src="/telegram.js?v=cerys30"></script>
-<script src="/skills.js?v=cerys30"></script>
-<script type="module" src="/activity.js?v=cerys30"></script>
-<script type="module" src="/agents.js?v=cerys30"></script>
+<script src="/brain.js?v=cerys31"></script>
+<script src="/words.js?v=cerys31"></script>
+<script src="/chat-words.js?v=cerys31"></script>
+<script src="/chat-files.js?v=cerys31"></script>
+<script src="/app.js?v=cerys31"></script>
+<script src="/app-data.js?v=cerys31"></script>
+<script type="module" src="/planner.js?v=cerys31"></script>
+<script type="module" src="/overview.js?v=cerys31"></script>
+<script src="/models.js?v=cerys31"></script>
+<script src="/telegram.js?v=cerys31"></script>
+<script src="/skills.js?v=cerys31"></script>
+<script src="/freedom.js?v=cerys31"></script>
+<script type="module" src="/activity.js?v=cerys31"></script>
+<script type="module" src="/agents.js?v=cerys31"></script>
 </body>
 </html>

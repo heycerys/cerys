@@ -19,10 +19,11 @@ The first public state of the code. Nothing has been released yet. Under the Apa
 - Any model in one click: the models in Ollama and in your folders, what can run them, whether they fit, and a test before she uses one.
 - Models of every Strata version, side by side: a new one needs one click, and the older ones stay as they are.
 - A test that also shows whether a model makes things up, and a list of models to try (`docs/MODELS.md`).
+- How free she is, as a choice: careful, moderate (where you start) or free, and a list of your own to allow, ask or block. One choice for the app, the phone and the terminal.
 - `/settings` and `/mcp` in the terminal, MCP servers in the app's Settings, and one list of servers for all of her.
 - An installer, `install.sh`: parts to choose from, a look before it changes anything, and a way to take it off again.
 - An archive for each release with the window, the kernel and the editor finished, so that nothing has to be compiled (`scripts/build-release.sh`).
-- Colours for bash and fish scripts in the app's editor, and colours that fit every theme for the other languages.
+- Colours for about seventy kinds of file in the app's editor, from TOML and YAML to Dockerfiles, in every theme; Markdown shown as a page and CSV as a table (Ctrl+Shift+M).
 - Backups in one encrypted file, and the way back (`assistant/scripts/backup.py`).
 - The licence of every package an installation gets (`docs/LICENCES.md`).
 

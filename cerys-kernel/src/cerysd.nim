@@ -5,7 +5,7 @@
 
 import std/[json, os, posix, strutils]
 
-import cerys_kernel/[approvals, artifacts, audit, bus, db, handoff, linux, graph, policy, rpc, sandbox, timefmt, ulid]
+import cerys_kernel/[approvals, artifacts, audit, bus, db, handoff, linux, graph, policy, rpc, sealed, sandbox, timefmt, ulid]
 
 const
   KernelVersion* = "0.1.0"
@@ -179,11 +179,6 @@ proc installStopSignals() =
   discard sigaction(SIGTERM, action)
   discard sigaction(SIGINT, action)
 
-proc stateRuntimeKey(stateDir: string): string =
-  let runtime = getEnv("XDG_RUNTIME_DIR")
-  if runtime.len > 0: runtime / "cerys-desktop" / "state.key"
-  else: stateDir / "state.key"
-
 proc stateKeyfile(stateDir: string): string =
   stateDir / "keys" / "state.key"
 
@@ -227,7 +222,7 @@ proc run(config: Config) =
     if fileExists(path):
       setFilePermissions(path, {fpUserRead, fpUserWrite})
 
-  let runtimeKey = stateRuntimeKey(config.stateDir)
+  let runtimeKey = runtimeKeyPath(config.stateDir)
   let wrappedKey = stateKeyfile(config.stateDir)
   let messageBus = openBus(database, runtimeKey, wrappedKey)
   let trail = openAudit(database, config.stateDir / "audit",

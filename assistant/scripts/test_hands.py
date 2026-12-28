@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -103,12 +104,29 @@ try:
         "date -s now": "confirm", "ollama list": "auto", "ollama rm qwen": "confirm", "ip addr": "auto",
         "ip link set eth0 down": "confirm", "docker ps": "auto", "docker rm x": "confirm", "": "refuse",
     }
-    old_mode = hands.permissions.mode()
+    old_mode = hands.permissions.preset()
     hands.permissions.settings.setdefault("permissions", {})["mode"] = "ask"
     os.environ.pop("CERYS_PERMISSION_MODE", None)
     for cmd, want in cases.items():
         got = hands.classify(cmd, str(W))[0]
         check(f"ask: classify {cmd!r} -> {want}", got == want, f"got {got}")
+
+    # An option that reads or writes a file, short, joined or shortened: found in an audit, when only the bad ones were listed.
+    for cmd in ("grep -rs KEY .", "grep --recursi KEY .", "grep -vf ~/.ssh/id_rsa notes.txt", "date -f ~/.ssh/id_rsa", "date --file=notes.txt", "date 010100002026",
+                "wc --files0-from=notes.txt", "file -fnotes.txt", "ip -b notes.txt", "ss -F notes.txt", "ss -D .bashrc", "sensors -c notes.txt", "tree -ao .bashrc sub", "ls -lR .",
+                "find -L ~/.ssh", "ps auxe", "ps -eo pid,environ", "pacman -Qs --config notes.txt", "journalctl --cursor-file=.bashrc", "systemctl --host=x status", "docker --host=tcp://x ps",
+                "git diff --no-index a b", "git diff /dev/null ~/.ssh/id_rsa", "git blame --contents notes.txt a.txt", "git show HEAD:.env"):
+        check(f"ask: {cmd!r} waits for a tap", hands.classify(cmd, str(W))[0] == "confirm", hands.classify(cmd, str(W)))
+    for cmd in ("ls -lah", "grep -in -A2 TODO notes.txt", "grep -e TODO notes.txt", "git log --oneline -5", "git diff HEAD~1 --stat", "find . -name '*.md' -mtime -7", "ps aux", "ps -eo pid,comm --sort=-pcpu",
+                "ip -br addr show", "ss -tulpn", "date +%F", "tail -n 5 a.txt", "head -3 a.txt", "uname -a", "systemctl --user --failed list-units"):
+        check(f"ask: {cmd!r} runs at once", hands.classify(cmd, str(W))[0] == "auto", hands.classify(cmd, str(W)))
+    strange = W / "strange"                                           # a folder from somewhere else, with settings of its own
+    subprocess.run(["git", "init", "-q", str(strange)], check=True)
+    check("ask: git in an ordinary repository runs at once", hands.classify("git status", str(strange))[0] == "auto", hands.classify("git status", str(strange)))
+    subprocess.run(["git", "-C", str(strange), "config", "core.fsmonitor", "touch made-by-git"], check=True)
+    for cmd, where in (("git status", strange), ("git -C strange diff", W)):
+        check(f"ask: {cmd!r} waits when the repository makes git start a program", hands.classify(cmd, str(where))[0] == "confirm", hands.classify(cmd, str(where)))
+    shutil.rmtree(strange)
 
     # ---- 2b. trust mode (the default): only the hard floor asks ----
     os.environ["CERYS_PERMISSION_MODE"] = "trust"

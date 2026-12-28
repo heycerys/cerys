@@ -11,23 +11,15 @@
   import { searchKeymap, highlightSelectionMatches, openSearchPanel, gotoLine } from "@codemirror/search";
   import {
     bracketMatching, indentOnInput, foldGutter, foldKeymap,
-    syntaxHighlighting,
   } from "@codemirror/language";
   import {
     closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap,
   } from "@codemirror/autocomplete";
   import { lintKeymap } from "@codemirror/lint";
-  import { javascript } from "@codemirror/lang-javascript";
-  import { python } from "@codemirror/lang-python";
-  import { json } from "@codemirror/lang-json";
-  import { markdown } from "@codemirror/lang-markdown";
-  import { html } from "@codemirror/lang-html";
-  import { css } from "@codemirror/lang-css";
-  import { rust } from "@codemirror/lang-rust";
-  import { cpp } from "@codemirror/lang-cpp";
-  import { sql } from "@codemirror/lang-sql";
-  import { yaml } from "@codemirror/lang-yaml";
-  import { bash, codeColours, fish } from "../lib/shell.js";
+  import { indentUnit } from "@codemirror/language";
+  import { readerFor } from "../lib/languages.js";
+  import { indentOf, isProse, viewOf } from "../lib/formatted.js";
+  import FormattedView from "./FormattedView.svelte";
   import TerminalPane from "./TerminalPane.svelte";
   import { ctx, copyText, askCerys, toast } from "../lib/contextmenu.js";
 
@@ -117,6 +109,15 @@
   const file = $derived(files[active] || null);
   const dirty = $derived(!!file && file.text !== file.original);
   const languageLabel = $derived(file?.language || "text");
+  // Markdown as a page, a CSV as a table: for each open file, until it is closed.
+  let formatted = $state({});
+  const canFormat = $derived(!!viewOf(file?.language));
+  const showsFormatted = $derived(canFormat && !!formatted[file.path]);
+  function toggleFormatted() {
+    if (!canFormat) return;
+    formatted = { ...formatted, [file.path]: !formatted[file.path] };
+    if (!formatted[file.path]) tick().then(() => { view?.requestMeasure(); view?.focus(); scheduleMinimap(); });
+  }
   const crumbs = $derived(String(file?.path || "").split("/").filter(Boolean));
 
   $effect(() => {
@@ -145,28 +146,6 @@
       : quickList;
     return list.slice(0, 60);
   });
-
-  function languageExtension(language) {
-    switch (language) {
-      case "javascript": return javascript();
-      case "jsx": return javascript({ jsx: true });
-      case "typescript": return javascript({ typescript: true });
-      case "tsx": return javascript({ typescript: true, jsx: true });
-      case "python": return python();
-      case "json": return json();
-      case "markdown": return markdown();
-      case "html": return html();
-      case "css": return css();
-      case "rust": return rust();
-      case "c":
-      case "cpp": return cpp();
-      case "sql": return sql();
-      case "yaml": return yaml();
-      case "shell": return bash;
-      case "fish": return fish;
-      default: return [];
-    }
-  }
 
   const editorTheme = EditorView.theme({
     "&": {
@@ -239,8 +218,9 @@
           ...historyKeymap, ...foldKeymap, ...completionKeymap,
           ...lintKeymap, indentWithTab,
         ]),
-        syntaxHighlighting(codeColours),
-        languageExtension(target.language),
+        readerFor(target.language),
+        indentUnit.of(indentOf(target.language, target.text)),
+        isProse(target.language) ? EditorView.lineWrapping : [],
         EditorState.tabSize.of(4),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -610,6 +590,7 @@
       { label: "Quick open…", hint: "Ctrl+P", run: showQuickOpen },
       { label: "Search the project…", hint: "Ctrl+Shift+F", run: showSearch },
       { label: terminalOpen ? "Hide terminal" : "Show terminal", hint: "Ctrl+`", run: toggleTerminal },
+      canFormat ? { label: showsFormatted ? "Show the text" : "Show it formatted", hint: "Ctrl+Shift+M", run: toggleFormatted } : null,
       file ? { label: "Save", hint: "Ctrl+S", disabled: !dirty, run: save } : null,
     ],
   });
@@ -891,6 +872,9 @@
     } else if (mod && event.shiftKey && event.key.toLowerCase() === "f") {
       event.preventDefault();
       showSearch();
+    } else if (mod && event.shiftKey && event.key.toLowerCase() === "m") {
+      event.preventDefault();
+      toggleFormatted();
     } else if (mod && event.key.toLowerCase() === "b") {
       event.preventDefault();
       sidebarOpen = !sidebarOpen;
@@ -1036,6 +1020,9 @@
       <span class="spacer"></span>
       {#if file}
         <span class="editor-lang">{languageLabel}</span>
+        {#if canFormat}
+          <button class="btn sm ghost" class:active={showsFormatted} aria-pressed={showsFormatted} title="As it is meant to look (Ctrl+Shift+M)" onclick={toggleFormatted}>Formatted</button>
+        {/if}
         <button class="btn sm" onclick={save} disabled={saving || !dirty}>
           {saving ? "Saving…" : dirty ? "Save" : "Saved"}
         </button>
@@ -1053,7 +1040,8 @@
     {/if}
 
     <div class="editor-code">
-      <div class="editor-host" bind:this={host} use:ctx={codeMenu}>
+      {#if showsFormatted}<FormattedView language={file.language} text={file.text} />{/if}
+      <div class="editor-host" class:away={showsFormatted} bind:this={host} use:ctx={codeMenu}>
         {#if !file}
           <div class="editor-welcome">
             <div class="editor-welcome-mark">◇</div>
@@ -1072,7 +1060,7 @@
           </div>
         {/if}
       </div>
-      {#if file}
+      {#if file && !showsFormatted}
         <canvas class="editor-minimap" bind:this={minimapEl}
                 onclick={minimapClick} title="Document overview — click to scroll"
                 aria-label="Document overview"></canvas>
@@ -1588,4 +1576,5 @@
   .quick-hint { padding: 6px 10px; border-top: 1px solid var(--line); font-size: 10px; color: var(--ink-ghost); }
   .quick-hint { display: flex; align-items: center; gap: 8px; }
   .quick-hint .search-close { margin-left: auto; }
+  .editor-host.away { display: none; }
 </style>

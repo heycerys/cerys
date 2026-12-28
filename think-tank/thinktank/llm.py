@@ -209,7 +209,7 @@ class LLMClient:
         self.temperature = float(run_cfg.get("temperature", 0.2))
         self._http = httpx.Client(
             timeout=httpx.Timeout(300.0, connect=10.0),
-            follow_redirects=True,
+            follow_redirects=False,              # a redirect would take the whole prompt to an address nobody chose
             headers={"User-Agent": "AI-ThinkTank/0.1"},
         )
 
@@ -253,8 +253,8 @@ class LLMClient:
             if "think" in payload and resp.status_code in (400, 422):
                 payload.pop("think", None)
                 resp = self._http.post(url, json=payload)
-            if resp.status_code >= 400:
-                raise LLMError(self._response_error("Ollama", url, resp))
+        if resp.status_code >= 300:
+            raise LLMError(self._response_error("Ollama", url, resp))
         try:
             data = resp.json()
         except ValueError as exc:
@@ -318,7 +318,7 @@ class LLMClient:
             # Some compatible servers do not support response_format.
             payload.pop("response_format", None)
             resp = self._http.post(url, json=payload, headers=headers)
-        if resp.status_code >= 400:
+        if resp.status_code >= 300:
             raise LLMError(self._response_error(label, url, resp))
         try:
             data = resp.json()
@@ -350,6 +350,8 @@ class LLMClient:
 
     @staticmethod
     def _response_error(label: str, url: str, resp: httpx.Response) -> str:
+        if resp.is_redirect:
+            return f"{label} at {url} points to another address ({resp.headers.get('location', '')[:200]}). If that is the right one, set it in Settings."
         snippet = ""
         try:
             snippet = resp.text[:300].replace("\n", " ")

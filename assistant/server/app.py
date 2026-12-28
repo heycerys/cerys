@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import activity, attachments, db, door, images, job_ask, jobs, library, llm, mailbox, memory, model_history, model_switch, peer_reply, push, reminders, retention, scheduled, skills, stt, telegram, tts, vad, voice
+from . import activity, attachments, db, door, images, job_ask, jobs, library, llm, mailbox, memory, model_history, model_switch, peer_reply, permissions, push, reminders, retention, scheduled, skills, stt, telegram, tts, vad, voice
 from .agents import router as agents_router
 from .cerys_app_api import router as cerys_app_router
 from .model_switch import router as models_router
@@ -460,6 +460,64 @@ async def door_chat(request: Request):
     return await door.chat(request)
 
 
+# ---------- how free she is ----------
+# The presets and the owner's own list (scripts/freedom.py), one for all of Cerys. What takes a limit away needs a yes: `confirm`.
+
+class FreedomIn(BaseModel):
+    preset: Literal["careful", "moderate", "free"]
+    confirm: bool = False
+
+
+class FreedomRuleIn(BaseModel):
+    do: Literal["allow", "ask", "block"]
+    kind: Literal["command", "folder", "site", "ability"]
+    value: str = Field(min_length=1, max_length=300)
+    confirm: bool = False
+
+
+def _freedom_view() -> dict:
+    return permissions.freedom.view(permissions.preset())
+
+
+@app.get("/api/freedom")
+def freedom_get():
+    return _freedom_view()
+
+
+@app.put("/api/freedom", dependencies=[Depends(rate_limit("freedom", 30))])
+def freedom_choose(body: FreedomIn):
+    if permissions.freedom.freer(permissions.preset(), body.preset) and not body.confirm:
+        raise HTTPException(409, "that needs a yes first")
+    try:
+        permissions.freedom.choose(body.preset)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return _freedom_view()
+
+
+@app.post("/api/freedom/rules", dependencies=[Depends(rate_limit("freedom", 30))])
+def freedom_rule_add(body: FreedomRuleIn):
+    if permissions.freedom.loosens(body.do, body.kind, body.value) and not body.confirm:
+        raise HTTPException(409, "that needs a yes first")
+    try:
+        permissions.freedom.add(body.do, body.kind, body.value)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return _freedom_view()
+
+
+@app.delete("/api/freedom/rules/{ident}", dependencies=[Depends(rate_limit("freedom", 30))])
+def freedom_rule_remove(ident: str, confirm: bool = False):
+    row = next((r for r in permissions.freedom.load().rules if r.id == ident), None)
+    if row is not None and row.do != "allow" and not confirm:
+        raise HTTPException(409, "that needs a yes first")
+    try:
+        permissions.freedom.remove(ident)
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return _freedom_view()
+
+
 # ---------- settings / diagnostics ----------
 
 class PromptIn(BaseModel):
@@ -548,13 +606,13 @@ def memory_forget(body: MemoryFactIn):
 # ---------- search ----------
 # For the Repl on their laptop: it has no SearXNG, and this keeps its searches off other companies' servers. The words aren't stored or logged here.
 
-class SearchIn(BaseModel):
+class WebSearchIn(BaseModel):
     query: str = Field(min_length=1, max_length=500)
     category: Literal["general", "images"] = "general"
 
 
 @app.post("/api/search", dependencies=[Depends(rate_limit("web_search", 60))])
-async def search_web(body: SearchIn):
+async def search_web(body: WebSearchIn):
     try:
         data = await web.raw_search(body.query, body.category)
     except (ToolError, ValueError):

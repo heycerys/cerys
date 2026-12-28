@@ -58,6 +58,7 @@ REVIEWED: dict[str, tuple[int, str, str]] = {
     "scripts/runners.py": (1, "local", "Ollama and llama.cpp on this computer; _call refuses any other address"),
     "scripts/engine_models.py": (3, "local", _ENGINE + ", and Ollama"),
     "scripts/bench_engine.py": (1, "local", _BY_HAND),
+    "scripts/phone_browser.py": (1, "local", "only the page tests: chromedriver on this computer"),
 }
 CERYS_APP: dict[str, tuple[int, str, str]] = {
     "apps/cockpit/model_control.py": (1, "local", "her engine's numbers; it refuses an address that isn't this computer"),

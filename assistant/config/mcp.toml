@@ -3,7 +3,7 @@
 # The list is ~/.config/cerys/mcp.toml now, one for her brain and the terminal: /mcp, or Settings > MCP servers in the app. The first change
 # there copies what is in this file; after that, this one isn't read any more.
 #
-# Permission per server: "trust" (the default for a program; follows [permissions] mode), "allow" (never asks), "confirm" (always asks; the
+# Permission per server: "trust" (the default for a program; follows how free she is), "allow" (never asks), "confirm" (always asks; the
 # default for an address),
 # "deny" (not offered). deny_tools = [...] hides single tools, confirm_tools = [...] always asks for these.
 #

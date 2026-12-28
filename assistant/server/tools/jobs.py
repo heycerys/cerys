@@ -1,9 +1,13 @@
 """Coding-job tools. start/stop need a confirmation tap; the model can only queue them."""
-from .. import jobs
+from pathlib import Path
+
+from .. import jobs, permissions
 from . import Tool, ToolError, register
 
 if jobs.enabled():
     def start_job(project: str, agent: str, prompt: str) -> str:
+        if (where := jobs.load_projects().get(project)) and (rule := permissions.freedom.blocks_folder(Path(where).expanduser())):
+            raise ToolError(permissions.freedom.refused(rule))
         try:
             j = jobs.create_job(project, agent, prompt)
         except ValueError as e:

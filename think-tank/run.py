@@ -44,16 +44,19 @@ def _print_routes(cfg: dict) -> None:
 def _dashboard(args: argparse.Namespace) -> int:
     try:
         import uvicorn
-        from thinktank.server import app
+        from thinktank.server import create_app
     except Exception as exc:
         print(f"Could not load dashboard dependencies: {exc}", file=sys.stderr)
         print("Install them with: uv pip install --python .venv/bin/python fastapi uvicorn httpx beautifulsoup4", file=sys.stderr)
         return 1
     host = args.host or "127.0.0.1"
     port = int(args.port or 8420)
+    if host not in ("127.0.0.1", "localhost"):
+        print("The dashboard has no login, so it only opens on this computer (127.0.0.1).", file=sys.stderr)
+        return 2
     print(f"AI Think Tank dashboard: http://{host}:{port}")
-    print("Local only by default; press Ctrl+C to stop.")
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    print("Only this computer can open it; press Ctrl+C to stop.")
+    uvicorn.run(create_app(), host=host, port=port, log_level="warning")
     return 0
 
 
@@ -474,7 +477,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--ideas", type=int, default=None, help="Override ideas per report for this run")
     parser.add_argument("--dry-run", action="store_true", help="Print configuration and exit without model calls")
     parser.add_argument("--dashboard", action="store_true", help="Start the dashboard (same as 'dashboard')")
-    parser.add_argument("--host", default="127.0.0.1", help="Dashboard bind host (default 127.0.0.1)")
+    parser.add_argument("--host", default="127.0.0.1", help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, default=8420, help="Dashboard port (default 8420)")
     parser.add_argument("--list-models", action="store_true", help="List models from the configured provider")
     parser.add_argument("--provider", choices=list(PROVIDERS), default=None)

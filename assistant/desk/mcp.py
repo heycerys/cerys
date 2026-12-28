@@ -186,8 +186,8 @@ class McpClient:
                         ev.set()
                 elif "method" in msg and "id" in msg:
                     try:
-                        self._write({"jsonrpc": "2.0", "id": msg["id"],
-                                     "error": {"code": -32601, "message": "client doesn't handle this request"}})
+                        said = {"result": {}} if msg["method"] == "ping" else {"error": {"code": -32601, "message": "client doesn't handle this request"}}
+                        self._write({"jsonrpc": "2.0", "id": msg["id"], **said})
                     except Exception:
                         pass
         except Exception:

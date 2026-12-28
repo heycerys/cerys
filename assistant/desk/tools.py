@@ -22,6 +22,7 @@ from pathlib import Path
 
 from rich.console import Console
 
+import file_text
 import net_ledger
 
 console = Console()
@@ -70,6 +71,12 @@ def _read_text(p: Path) -> str:
     return p.read_text(errors="replace")
 
 
+def _text_to_edit(p: Path) -> str:
+    """The text an edit starts from. Unlike _read_text it can be written back without changing the rest of the file (file_text.py)."""
+    live = BUFFERS.live_text(p) if BUFFERS is not None else None
+    return live if live is not None else file_text.load(p.read_bytes())
+
+
 def _exists(p: Path) -> bool:
     return p.exists() or (BUFFERS is not None and BUFFERS.live_text(p) is not None)
 
@@ -78,7 +85,7 @@ def _propose(p: Path, original: str, content: str, label: str) -> str | None:
     """Hand an edit to the editor for review; None = write the file as usual."""
     if BUFFERS is None:
         return None
-    return BUFFERS.propose(p, original, content, label)
+    return BUFFERS.propose(p, file_text.shown(original), file_text.shown(content), label)
 
 
 # Read-before-edit guard (apply_patch): resolved paths the model has actually
@@ -421,6 +428,7 @@ def _typescript_syntax_error(p: Path, new_content: str) -> str | None:
 
 def _syntax_error(p: Path, new_content: str) -> str | None:
     """Validate known file types before any write (Python, JSON, JS, TS, shell)."""
+    new_content = file_text.shown(new_content)
     if err := _python_syntax_error(p, new_content):
         return err
     suffix = p.suffix.lower()
@@ -458,10 +466,13 @@ def write_file(path: str, content: str) -> str:
             before = ""
         if (handled := _propose(p, before, content, f"write_file {_display(p)}")) is not None:
             return handled
+    before_bytes = p.read_bytes() if p.is_file() else b""
+    if "\ufffd" in content and not file_text.is_utf8(before_bytes):
+        return f"Error: {p} isn't UTF-8 text, and your version has \ufffd where its letters were. Change it with edit_file, which keeps them."
     ck = _checkpoint_before("write_file", [p])
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content)
+        p.write_bytes(file_text.dump(content, before_bytes))
         _mark_read(p)
         result = _post_edit_quality(p, f"Written {len(content)} chars to {p}")
         return _post_edit_diagnostics(p, result)
@@ -547,7 +558,7 @@ def edit_file(path: str, old_text: str = "", new_text: str = "", edits: list | N
     if old_text or not todo:
         todo.insert(0, {"old_text": old_text, "new_text": new_text})
     try:
-        original = _read_text(p)
+        original = _text_to_edit(p)
     except Exception as e:
         return f"Error reading file: {e}"
     content, notes = original, []
@@ -558,7 +569,7 @@ def edit_file(path: str, old_text: str = "", new_text: str = "", edits: list | N
             content, note = _apply_one(content, str(e.get("old_text", "")), str(e.get("new_text", "")))
         except ValueError as err:
             prefix = f"edit {n} of {len(todo)}: " if len(todo) > 1 else ""
-            return f"Error: {prefix}{err}\nThe file was NOT modified."
+            return file_text.shown(f"Error: {prefix}{err}\nThe file was NOT modified.")
         if note:
             notes.append(f"edit {n}: {note}" if len(todo) > 1 else note)
     if err := _syntax_error(p, content):
@@ -567,12 +578,12 @@ def edit_file(path: str, old_text: str = "", new_text: str = "", edits: list | N
         return handled
     ck = _checkpoint_before("edit_file", [p])
     try:
-        p.write_text(content)
+        p.write_bytes(file_text.dump(content, p.read_bytes() if p.is_file() else b""))
     except Exception as e:
         _checkpoint_discard(ck)
         return f"Error writing file: {e}"
     _mark_read(p)
-    diff = "\n".join(difflib.unified_diff(original.splitlines(), content.splitlines(), lineterm="", n=1))
+    diff = file_text.shown("\n".join(difflib.unified_diff(original.splitlines(), content.splitlines(), lineterm="", n=1)))
     if len(diff) > 3000:
         diff = diff[:3000] + "\n[...diff truncated]"
     result = f"Edited {_display(p)}" + (f" {' '.join(notes)}" if notes else "") + f"\n{diff}"
@@ -655,7 +666,7 @@ def apply_patch(patch: str) -> str:
                 _require_read(p, "Delete File")
                 _reject_binary(p)
                 touched.add(p)
-                staged[p] = {"before": _read_text(p), "after": None, "existed": True,
+                staged[p] = {"before": _text_to_edit(p), "after": None, "existed": True,
                              "before_bytes": p.read_bytes(), "mode": p.stat().st_mode & 0o777}
                 actions.append(f"D {_display(p)}")
             elif op.kind == "update":
@@ -668,7 +679,7 @@ def apply_patch(patch: str) -> str:
                     raise patch_tool.PatchError(f"Update File {op.path}: not a file")
                 _require_read(p, "Update File")
                 _reject_binary(p)
-                original = _read_text(p)
+                original = _text_to_edit(p)
                 content = original
                 for hi, (old_text, new_text) in enumerate(op.hunks, 1):
                     try:
@@ -690,7 +701,7 @@ def apply_patch(patch: str) -> str:
                     staged[p] = {"before": original, "after": None, "existed": True,
                                  "before_bytes": p.read_bytes(), "mode": mode}
                     staged[d] = {"before": "", "after": content, "existed": False,
-                                 "before_bytes": None, "mode": mode}
+                                 "before_bytes": None, "mode": mode, "was": p.read_bytes()}
                     actions.append(f"R {_display(p)} -> {_display(d)}")
                 else:
                     touched.add(p)
@@ -700,7 +711,7 @@ def apply_patch(patch: str) -> str:
             else:  # pragma: no cover - parser only returns these
                 raise patch_tool.PatchError(f"unknown operation {op.kind}")
     except patch_tool.PatchError as e:
-        return f"Error: {e}\nNo files were modified."
+        return file_text.shown(f"Error: {e}\nNo files were modified.")
     except OSError as e:
         return f"Error: {e}\nNo files were modified."
 
@@ -734,7 +745,7 @@ def apply_patch(patch: str) -> str:
             tmp = Path(tmp_name)
             try:
                 with os.fdopen(fd, "wb") as fh:
-                    fh.write(info["after"].encode("utf-8"))
+                    fh.write(file_text.dump(info["after"], info.get("was") or info["before_bytes"] or b""))
                 if info["mode"] is not None:
                     os.chmod(tmp, info["mode"])
             except Exception:
@@ -798,9 +809,9 @@ def apply_patch(patch: str) -> str:
         after = info["after"] if info["after"] is not None else ""
         if before == after and info["existed"] == (info["after"] is not None):
             continue
-        diff = "\n".join(difflib.unified_diff(
+        diff = file_text.shown("\n".join(difflib.unified_diff(
             before.splitlines(), after.splitlines(),
-            fromfile=_display(p), tofile=_display(p), lineterm="", n=2))
+            fromfile=_display(p), tofile=_display(p), lineterm="", n=2)))
         if not diff:
             continue
         if used + len(diff) > MAX_PATCH_DIFF:
@@ -827,9 +838,24 @@ def apply_patch(patch: str) -> str:
     return result
 
 
+def _closed_to_her(names: bool = False):
+    """For a search through a whole folder: is this file a key or a secret, or in a folder that the owner's own list blocks? Asking for it by its name
+    asks them; a search over the folder around it must not show what is in it. `names`: only its name would be shown, so only their list counts."""
+    from safety import Safety
+    blocks, seen = Safety.shared_rule("freedom").blocks_folder, {}
+
+    def closed(p: Path) -> bool:
+        if p not in seen:
+            seen[p] = blocks(p) is not None if names else Safety.is_sensitive(p)
+        return seen[p]
+    return closed
+
+
 def list_directory(path: str = ".", pattern: str = "*", recursive: bool = False,
                    limit: int = 200, offset: int = 0) -> str:
     """List directory contents, optionally with a glob pattern."""
+    if ".." in Path(str(pattern)).parts or str(pattern).startswith("/"):
+        return "Error: the pattern is for names in this folder; give another folder as path."
     p = _resolve(path)
     if not p.exists():
         return f"Error: Path not found: {p}"
@@ -838,7 +864,8 @@ def list_directory(path: str = ".", pattern: str = "*", recursive: bool = False,
     try:
         limit = _clamp_int(limit, 200, 1, 1000)
         offset = _clamp_int(offset, 0, 0, 10000)
-        entries = sorted(p.rglob(pattern) if recursive else p.glob(pattern))
+        closed = _closed_to_her(names=True)
+        entries = sorted(e for e in (p.rglob(pattern) if recursive else p.glob(pattern)) if not closed(e))
         if not entries:
             return f"No matches for pattern '{pattern}' in {p}"
         shown_entries = entries[offset:offset + limit]
@@ -1108,6 +1135,7 @@ def _grep_python(pattern, p, file_glob, literal, case_sensitive, context, multil
         except ValueError as e:
             return None, f"Error: {e}"
     files: list[Path] = []
+    closed = _closed_to_her()
     if p.is_file():
         files = [p]
     else:
@@ -1139,6 +1167,8 @@ def _grep_python(pattern, p, file_glob, literal, case_sensitive, context, multil
                     target = name if glob_base else rel
                     if not glob_rx.match(target):
                         continue
+                if closed(fp):
+                    continue
                 files.append(fp)
                 if len(files) >= 5000 or time.monotonic() > deadline:
                     break
@@ -1265,8 +1295,12 @@ def grep_files(pattern: str, path: str = ".", file_glob: str = "*",
             except ValueError as e:
                 return f"Error: {e}"
 
+        closed = _closed_to_her()
+
         def accept(text: str) -> bool:
             path_part, sep, _rest = text.partition("\x00")
+            if sep and p.is_dir() and closed(Path(path_part)):
+                return False
             if sep:
                 try:
                     rel = Path(path_part).relative_to(p).as_posix() if p.is_dir() else Path(path_part).name
@@ -1367,9 +1401,11 @@ def glob_files(pattern: str, path: str = ".", hidden: bool = False,
         cmd += _skip_exclude_globs(p)
         cmd += ["."]
 
+        closed = _closed_to_her(names=True)
+
         def accept(line: str) -> bool:
             rel = _norm_rel_line(line)
-            if not rel:
+            if not rel or closed(p / rel):
                 return False
             for part in rel.split("/"):
                 if _is_skip_part(part):
@@ -1401,6 +1437,7 @@ def glob_files(pattern: str, path: str = ".", hidden: bool = False,
     try:
         rx, base_only = _glob_check(pattern)
         ignored = _load_gitignore(p)
+        closed = _closed_to_her(names=True)
         matches: list[tuple[float, Path]] = []
         scan = 0
         for root, dirs, names in os.walk(p):
@@ -1429,7 +1466,7 @@ def glob_files(pattern: str, path: str = ".", hidden: bool = False,
                 if ignored(rel, name, False):
                     continue
                 target = name if base_only else rel
-                if pattern != "*" and not rx.match(target):
+                if pattern != "*" and not rx.match(target) or closed(fp):
                     continue
                 try:
                     mtime = fp.stat().st_mtime
@@ -2159,12 +2196,6 @@ _EXT = {"mcp_sig": object(), "mcp_names": set(), "custom_sig": object(),
 _CODEMODE_CACHE = {"sig": None, "on": False}
 
 
-def _truthy(value) -> bool:
-    if isinstance(value, bool):
-        return value
-    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
-
-
 def _config_bool_cached(name: str, env_key: str, cache: dict, default: bool = False) -> bool:
     """A boolean opt-in from env or config.json, cached by config mtime."""
     env = os.environ.get(env_key)
@@ -2786,13 +2817,15 @@ def scan_project(path: str = ".") -> str:
     except Exception:
         pass
 
+    closed = _closed_to_her(names=True)
+
     # Directory tree (top 2 levels, skip junk)
     def _tree(dir_path: Path, prefix: str = "", depth: int = 0) -> list[str]:
         if depth > 2:
             return []
         lines = []
         try:
-            entries = sorted(dir_path.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower()))
+            entries = sorted((e for e in dir_path.iterdir() if not closed(e)), key=lambda e: (not e.is_dir(), e.name.lower()))
         except PermissionError:
             return []
         dirs = [e for e in entries if e.is_dir() and e.name not in SKIP_DIRS and not e.name.startswith(".")]

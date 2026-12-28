@@ -12,8 +12,8 @@ instead of a sandbox folder (the old background replies ran her in a throwaway H
   straight away, with shell support when needed, in a transient systemd user unit with a time limit.
   Only the hard floor waits for the owner's confirmation tap: disk wipes/formatting, deleting root/home/
   system paths, shutdown/reboot/suspend, network teardown, destructive git, and key/secret files.
-  sudo/su/doas/pkexec are refused (they run those themselves). `mode = "ask"` restores the old read-only
-  allowlist and asks for every change;
+  sudo/su/doas/pkexec are refused (they run those themselves). The presets careful and moderate run only what is on
+  the read-only allowlist and ask for the rest; the owner's own list allows, asks or blocks (scripts/freedom.py);
 - desktop GUI control (server/tools/gui.py): open apps/URLs, list/focus/close windows, type, press
   keys, move/click, clipboard, screenshots (Hyprland/Wayland; wtype/ydotool for typing and clicks);
 - every action is appended to an owner-only audit log (time, host, tool, target, outcome), pruned by the
@@ -150,8 +150,13 @@ def expand(path: str, base: Path | None = None) -> Path:
     return Path(os.path.normpath(p))
 
 
+BLOCKED = "it is in a folder that the user's own list blocks"
+
+
 def private_reason(p: Path) -> str | None:
     """Why this absolute, normalised path is private, or None if Cerys may read it."""
+    if permissions.freedom.blocks_folder(p):
+        return BLOCKED
     for d in H["deny_paths"]:
         if _under(p, _norm(d)):
             return "it is in a private folder"
@@ -184,6 +189,8 @@ def path_status(path: str, base: Path | None = None) -> tuple[str, str, Path]:
 
 def check_read(path: str, base: Path | None = None) -> Path:
     status, reason, real = path_status(path, base)
+    if status == "private" and reason.endswith(BLOCKED):
+        raise HandsError(reason + ". Don't look for another way; tell them that their list stops it (Settings > How free she is).")
     if status == "private":
         raise HandsError(reason + ". If you really need it, ask me to run a command for it and confirm on the phone.")
     if status == "outside":
@@ -444,146 +451,235 @@ class _NeedsConfirm(Exception):
     pass
 
 
-def _positional(args: list[str], takes_value: set[str] | frozenset[str] = frozenset()) -> list[str]:
-    out, skip, rest = [], False, False
-    for a in args:
-        if rest:
-            out.append(a)
-        elif skip:
-            skip = False
-        elif a == "--":
-            rest = True
-        elif a.startswith("-") and a != "-":
-            if a in takes_value:
-                skip = True
-        else:
-            out.append(a)
-    return out
+class _Options:
+    """What a program may be given in ask mode without a tap: these options, spelled out. Every other one means a tap, because an option can name a file
+    to read (`date -f`), one to write (`ss -D`) or a whole tree (`grep -rs`), and a list of the bad ones is never complete."""
 
+    def __init__(self, flags: str = "", long: str = "", values: str = ""):
+        self.flags, self.long, self.values = frozenset(flags), frozenset(long.split()), frozenset(values.split())      # values: the next word belongs to it
 
-def _deny(args: list[str], flags: set[str], why: str) -> None:
-    for a in args:
-        if a in flags or any(a.startswith(f + "=") for f in flags if f.startswith("--")):
-            raise _NeedsConfirm(why)
-
-
-def _only_flags(args: list[str], allowed: set[str], why: str) -> None:
-    for a in args:
-        if a not in allowed and not any(a.startswith(p) for p in allowed if p.endswith("=")):
-            raise _NeedsConfirm(why)
-
-
-def _verb(args: list[str], allowed: set[str], why: str) -> list[str]:
-    pos = _positional(args)
-    if not pos or pos[0] not in allowed:
-        raise _NeedsConfirm(why)
-    return []
-
-
-def _grep(args: list[str]) -> list[str]:
-    _deny(args, {"-r", "-R", "--recursive", "--dereference-recursive", "-d", "--directories"},
-          "a recursive grep (search_files does that safely)")
-    takes = {"-e", "--regexp", "-f", "--file", "-m", "--max-count", "-A", "-B", "-C", "--context", "--label"}
-    pos = _positional(args, takes)
-    explicit = any(a in ("-e", "--regexp", "-f", "--file") or a.startswith(("--regexp=", "--file="))
-                   for a in args)
-    files = pos if explicit else pos[1:]
-    for i, a in enumerate(args[:-1]):
-        if a in ("-f", "--file"):
-            files.append(args[i + 1])
-    return files
-
-
-def _find(args: list[str]) -> list[str]:
-    _deny(args, {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"},
-          "find that runs or deletes things")
-    paths = []
-    for a in args:
-        if a.startswith(("-", "(", "!")):
-            break
-        paths.append(a)
-    return paths
-
-
-def _git(args: list[str]) -> list[str]:
-    paths: list[str] = []
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        if args[i] == "-C" and i + 1 < len(args):
-            paths.append(args[i + 1])
-            i += 2
-            continue
-        if args[i] in ("--no-pager", "-P"):
+    def read(self, args: list[str]) -> tuple[list[str], set[str]]:
+        """(the words that aren't options, the options)."""
+        words, seen, i = [], set(), 0
+        while i < len(args):
+            arg = args[i]
             i += 1
-            continue
-        raise _NeedsConfirm("git with global options")
-    sub, rest = (args[i], args[i + 1:]) if i < len(args) else ("", [])
-    if any(a.startswith("--output") for a in rest):
-        raise _NeedsConfirm("git that writes a file")
-    if sub in {"status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "describe", "shortlog"}:
-        return paths
-    if sub == "branch":
-        _only_flags(rest, {"-a", "-r", "-v", "-vv", "--all", "--remotes", "--list", "-l", "--show-current",
-                           "--merged", "--no-merged", "--contains"}, "git branch that changes branches")
-        return paths
-    if sub == "tag":
-        _only_flags(rest, {"-l", "--list", "-n"}, "git tag that changes tags")
-        return paths
-    if sub == "stash" and rest[:1] == ["list"]:
-        return paths
-    raise _NeedsConfirm(f"git {sub or '(no command)'} isn't read-only")
+            if arg == "--":
+                return words + args[i:], seen
+            if arg == "-" or not arg.startswith("-"):
+                words.append(arg)
+            elif arg.startswith("--"):
+                name, has_value, _ = arg.partition("=")
+                if name in self.values:
+                    i += not has_value
+                elif name not in self.long:                          # also a shortened one: --recurs is --recursive
+                    raise _NeedsConfirm(f"an option I don't know as harmless ({name})")
+                seen.add(name)
+            else:
+                for at, letter in enumerate(arg[1:], 1):             # -la is -l and -a; -n5 is -n with 5
+                    seen.add(f"-{letter}")
+                    if f"-{letter}" in self.values:
+                        i += at == len(arg) - 1
+                        break
+                    if letter not in self.flags:
+                        raise _NeedsConfirm(f"an option I don't know as harmless (-{letter})")
+        return words, seen
 
 
-def _no_args(why: str):
+def _files(flags: str = "", long: str = "", values: str = ""):
+    """For a program whose words are the files it reads: they are looked at, each one."""
+    options = _Options(flags, long, values)
+    return lambda args: options.read(args)[0]
+
+
+def _info(flags: str = "", long: str = "", values: str = "", words: str = ""):
+    """For a program that tells something about the computer. `words`: what may stand beside the options, as a pattern; nothing if it is empty."""
+    options, pattern = _Options(flags, long, values), re.compile(words)
+
     def check(args: list[str]) -> list[str]:
-        if _positional(args):
-            raise _NeedsConfirm(why)
+        if odd := next((w for w in options.read(args)[0] if not pattern.fullmatch(w)), None):
+            raise _NeedsConfirm(f"more than looking something up ({odd})")
         return []
     return check
 
 
+def _verb(allowed: str, flags: str = "", long: str = "", values: str = ""):
+    """For a program with commands of its own (`docker ps`): only the ones that look."""
+    options, verbs = _Options(flags, long, values), frozenset(allowed.split())
+
+    def check(args: list[str]) -> list[str]:
+        words, _ = options.read(args)
+        if not words or words[0] not in verbs:
+            raise _NeedsConfirm(f"not one of the commands that only look ({words[0] if words else 'none given'})")
+        return []
+    return check
+
+
+_GREP = _Options("EFGPivwxycLlqosbHhnTUa0123456789",
+                 "--extended-regexp --fixed-strings --basic-regexp --perl-regexp --ignore-case --no-ignore-case --invert-match --word-regexp --line-regexp --count --color "
+                 "--colour --files-with-matches --files-without-match --only-matching --quiet --silent --no-messages --with-filename --no-filename --line-number --text",
+                 "-e --regexp -m --max-count -A -B -C --after-context --before-context --context --label")
+
+
+def _grep(args: list[str]) -> list[str]:
+    words, seen = _GREP.read(args)                                   # no -r: search_files does that, past the private places
+    return words if seen & {"-e", "--regexp"} else words[1:]         # else the first word is what it looks for
+
+
+_FIND_TESTS = frozenset("-name -iname -path -ipath -regex -iregex -type -xtype -size -mtime -mmin -atime -amin -ctime -cmin -newer -user -group -perm -links -maxdepth -mindepth".split())
+_FIND_WORDS = frozenset("-print -print0 -ls -empty -not -o -or -a -and -prune -xdev -mount -depth -readable -writable -executable -true -false".split())
+
+
+def _find(args: list[str]) -> list[str]:
+    i = 0
+    while i < len(args) and args[i] in ("-H", "-L", "-P"):
+        i += 1
+    start = i
+    while i < len(args) and not args[i].startswith("-"):
+        i += 1
+    paths = args[start:i]
+    while i < len(args):
+        if args[i] in _FIND_TESTS:
+            i += 2
+        elif args[i] in _FIND_WORDS:
+            i += 1
+        else:
+            raise _NeedsConfirm(f"find with something I don't know as harmless ({args[i]})")
+    return paths
+
+
+_GIT_SHOW = ("--stat --shortstat --numstat --summary --name-only --name-status --oneline --graph --decorate --no-decorate --all --branches --tags --remotes --patch --no-patch "
+             "--color --no-color --word-diff --color-words --minimal --histogram --patience --abbrev-commit --abbrev --no-merges --merges --first-parent --reverse --follow --date "
+             "--pretty --format --diff-filter --unified --ignore-all-space --ignore-space-change --ignore-blank-lines --check --full-index --raw --relative --no-ext-diff "
+             "--no-textconv --no-renames --find-renames --topo-order --date-order --left-right --cherry-pick --text --exit-code --quiet --compact-summary --dirstat --cached "
+             "--staged --merge-base")
+_GIT_WHICH = "-n --max-count --skip --since --until --after --before --author --committer --grep -S -G"
+_GIT = {
+    "status": _Options("sbuvznoalrm", "--short --branch --porcelain --long --show-stash --untracked-files --ignored --ahead-behind --verbose"),
+    "log": _Options("pusvwbaMCRzciEFPmt0123456789", _GIT_SHOW, _GIT_WHICH),
+    "show": _Options("pusvwbaMCRzciEFPmt0123456789", _GIT_SHOW, _GIT_WHICH),
+    "diff": _Options("puswbaMCRz0123456789", _GIT_SHOW, "-U -S -G"),
+    "rev-parse": _Options("q", "--show-toplevel --abbrev-ref --short --verify --git-dir --git-common-dir --is-inside-work-tree --is-bare-repository --show-prefix --show-cdup "
+                               "--symbolic-full-name --all --branches --tags --quiet"),
+    "ls-files": _Options("cdmosuktvz", "--cached --deleted --modified --others --stage --unmerged --exclude-standard --full-name --error-unmatch --directory"),
+    "blame": _Options("lwsefnMCtp0123456789", "--porcelain --line-porcelain --show-name --show-number --show-email --date --root --color-lines --color-by-age", "-L"),
+    "describe": _Options("", "--tags --always --dirty --long --all --abbrev --exact-match --contains --first-parent", "--match"),
+    "shortlog": _Options("snec0123456789", "--summary --numbered --email --committer --no-merges --all", "--since --until"),
+    "branch": _Options("arvl", "--all --remotes --list --show-current --merged --no-merged --contains"),
+    "tag": _Options("ln0123456789", "--list"),
+}
+
+
+def _git(args: list[str]) -> list[str]:
+    paths, i = [], 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] == "-C" and i + 1 < len(args):
+            paths.append(args[i + 1])
+            i += 2
+        elif args[i] in ("--no-pager", "-P"):
+            i += 1
+        else:
+            raise _NeedsConfirm("git with global options")
+    sub, rest = (args[i], args[i + 1:]) if i < len(args) else ("", [])
+    if sub == "stash" and rest == ["list"]:
+        return paths
+    if sub not in _GIT:
+        raise _NeedsConfirm(f"git {sub or '(no command)'} isn't read-only")
+    words, _ = _GIT[sub].read(rest)
+    if words and sub in ("branch", "tag"):
+        raise _NeedsConfirm(f"git {sub} that may change one")
+    # `git diff a b` also compares two files outside any repository, and `git show HEAD:.env` prints one: so each word counts as a path too.
+    base = os.path.join(*paths) if paths else ""
+    return paths + [os.path.join(base, os.path.expanduser(part)) for word in words for part in {word, word.partition(":")[2] or word}]
+
+
+def _git_folder(args: list[str]) -> str:
+    """Where git works: each -C counts from the one before."""
+    folder = "."
+    while args[:1] and args[0].startswith("-"):
+        folder, args = (os.path.join(folder, os.path.expanduser(args[1])), args[2:]) if args[0] == "-C" else (folder, args[1:])
+    return folder
+
+
+def _git_starts_programs(folder: Path) -> str:
+    """The setting of this repository that makes git start a program, or empty. A folder that came from somewhere else can bring its own .git/config, and
+    then `git status` runs what stands in it. The settings in their own ~/.gitconfig are theirs and don't count. This question itself starts nothing."""
+    if not folder.is_dir():
+        return ""                                                    # git says so itself
+    try:
+        asked = subprocess.run(["git", "config", "--list", "--show-scope", "--name-only", "-z"], cwd=folder, env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(HOME)},
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "settings that can't be read"
+    parts = asked.stdout.decode("utf-8", errors="replace").split("\0")
+    return next((name for scope, name in zip(parts[::2], parts[1::2]) if scope in ("local", "worktree") and _GIT_RUNS.match(name)), "")
+
+
+_GIT_RUNS = re.compile(r"(?i)(?:core\.(?:fsmonitor|hookspath|pager|editor|sshcommand|askpass|gitproxy|worktree|attributesfile|alternaterefscommand)|pager\..*|interactive\.difffilter|"
+                       r"diff\.external|diff\..*\.(?:command|textconv)|filter\..*\.(?:clean|smudge|process)|gpg\..*|include\.path|includeif\..*)$")
+
+
+def _ps(args: list[str]) -> list[str]:
+    for n, arg in enumerate(args):                                   # `ps auxe` prints every program's variables, and keys are in there
+        before = args[n - 1] if n else ""
+        if not arg.startswith("-") and "e" in arg and not re.match(r"-\w*[oOpCuUgGt]$|--\w+$", before) or "environ" in arg:
+            raise _NeedsConfirm("ps that shows the variables programs were started with")
+    _Options("eAadfFjlyLTMHwcNauxrvsmhkSnXZ", "--forest --no-headers --headers --deselect", "-o -O -p -C -u -U -g -G -t --sort --pid --ppid --format --user --cols --columns --width").read(args)
+    return []
+
+
+_COUNT = "-n -c --lines --bytes"
+_IP_LOOKS = re.compile(r"(?:a|addr|address|l|link|r|route|n|neigh|neighbour|neighbor|rule|maddr)(?: (?:show|list|ls|get)(?: .*)?)?")
+
+
+def _ip(args: list[str]) -> list[str]:
+    words = [a for a in args if a not in ("-4", "-6", "-br", "-brief", "-c", "-color", "-color=never", "-o", "-oneline", "-s", "-stats", "-j", "-json", "-p", "-pretty", "-d", "-details")]
+    if any(w.startswith("-") for w in words) or words and not _IP_LOOKS.fullmatch(" ".join(words)):
+        raise _NeedsConfirm("ip that does more than show")
+    return []
+
+
+def _pacman(args: list[str]) -> list[str]:
+    if not re.fullmatch(r"-(?:Q[ilsemokdtu]*|S[sil])q?", args[0] if args else "") or any(a.startswith("-") for a in args[1:]):
+        raise _NeedsConfirm("pacman that installs or removes, or with an option I don't know")
+    return []
+
+
+# What runs without a tap in ask mode: a program, and what it may be given. Not named here means a tap.
 SAFE = {
-    "ls": lambda a: (_deny(a, {"-R", "--recursive"}, "a recursive listing"), _positional(a))[1],
-    "cat": lambda a: _positional(a),
-    "head": lambda a: _positional(a, {"-n", "-c", "--lines", "--bytes"}),
-    "tail": lambda a: (_deny(a, {"-f", "-F", "--follow", "--retry"}, "tail that keeps running"),
-                       _positional(a, {"-n", "-c", "--lines", "--bytes", "-s", "--sleep-interval", "--pid"}))[1],
-    "wc": lambda a: _positional(a),
-    "stat": lambda a: _positional(a, {"-c", "--format", "--printf"}),
-    "file": lambda a: _positional(a),
-    "du": lambda a: (_deny(a, {"--files0-from"}, "du reading a file list"),
-                     _positional(a, {"-d", "--max-depth", "-t", "--threshold", "-B", "--block-size", "--exclude"}))[1],
-    "df": lambda a: _positional(a),
-    "tree": lambda a: (_deny(a, {"-o", "--fromfile"}, "tree writing or reading a file"),
-                       _positional(a, {"-L", "-P", "-I", "--filelimit"}))[1],
-    "realpath": lambda a: _positional(a),
-    "readlink": lambda a: _positional(a),
-    "grep": _grep,
-    "find": _find,
-    "git": _git,
-    "pwd": lambda a: [], "whoami": lambda a: [], "id": lambda a: [], "uptime": lambda a: [],
-    "uname": lambda a: [], "free": lambda a: [], "nproc": lambda a: [], "lscpu": lambda a: [],
-    "lsblk": lambda a: [], "lspci": lambda a: [], "lsusb": lambda a: [], "sensors": lambda a: [],
-    "ps": lambda a: [], "ss": lambda a: [], "which": lambda a: [], "echo": lambda a: [],
-    "hostname": _no_args("hostname that changes the name"),
-    "date": lambda a: (_deny(a, {"-s", "--set"}, "date that sets the clock"), [])[1],
-    "nvidia-smi": lambda a: (_only_flags(a, {"-L", "-q", "--query-gpu=", "--query-compute-apps=", "--format="},
-                                         "nvidia-smi that changes GPU settings"), [])[1],
-    "systemctl": lambda a: _verb(a, {"status", "is-active", "is-enabled", "is-failed", "list-units",
-                                     "list-unit-files", "list-timers", "list-sockets", "show", "cat",
-                                     "list-dependencies"}, "systemctl that changes services"),
-    "journalctl": lambda a: (_deny(a, {"--vacuum-size", "--vacuum-time", "--vacuum-files", "--rotate", "--flush",
-                                       "--sync", "--relinquish-var", "--smart-relinquish-var", "--setup-keys",
-                                       "--update-catalog", "-f", "--follow"}, "journalctl that changes logs or keeps running"),
-                             [])[1],
-    "pacman": lambda a: (_only_flags(a[:1], {"-Q", "-Qi", "-Ql", "-Qs", "-Qe", "-Qm", "-Qdt", "-Qo", "-Qk",
-                                             "-Ss", "-Si", "-Sl"}, "pacman that installs or removes"), [])[1],
-    "ollama": lambda a: _verb(a, {"list", "ps", "show"}, "ollama that changes models"),
-    "docker": lambda a: (_deny(a, {"-f", "--follow"}, "docker logs that keep running"),
-                         _verb(a, {"ps", "images", "logs", "version", "info"}, "docker that changes containers"))[1],
-    "tailscale": lambda a: _verb(a, {"status", "ip", "version"}, "tailscale that changes the network"),
-    "ip": lambda a: (_deny(_positional(a), {"set", "add", "del", "delete", "change", "replace", "flush"},
-                           "ip that changes the network"), [])[1],
+    "ls": _files("aAbBcCdfFgGhHiklLmnNopqrsStuUvxXZ1", "--all --almost-all --human-readable --size --reverse --color --classify --directory --group-directories-first --time-style --sort "
+                                                         "--time --full-time --inode --si --file-type", "-I -w -T --ignore --hide --width"),
+    "cat": _files("AbeEnstTuv", "--number --number-nonblank --show-all --show-ends --show-tabs --squeeze-blank --show-nonprinting"),
+    "head": _files("qvz0123456789", "--quiet --silent --verbose", _COUNT),
+    "tail": _files("qvz0123456789", "--quiet --silent --verbose", _COUNT),
+    "wc": _files("clmwL", "--bytes --chars --lines --words --max-line-length --total"),
+    "stat": _files("Lft", "--dereference --file-system --terse", "-c --format --printf"),
+    "file": _files("bhikLNz", "--brief --mime --mime-type --mime-encoding --dereference --no-dereference --keep-going"),
+    "du": _files("abcDhHklLmPsSx0", "--all --apparent-size --bytes --total --human-readable --summarize --one-file-system --si --time", "-d --max-depth -t --threshold -B --block-size --exclude"),
+    "df": _files("ahHiklPT", "--all --human-readable --si --inodes --local --portability --print-type --total --output", "-t --type -x --exclude-type -B --block-size"),
+    "tree": _files("adfilspughDFqNQrtcUvCnASJXx", "--dirsfirst --filesfirst --noreport --du --si --prune --sort", "-L -P -I --filelimit"),
+    "realpath": _files("emLPqsz", "--canonicalize-existing --canonicalize-missing --logical --physical --quiet --strip --no-symlinks"),
+    "readlink": _files("femnqsvz", "--canonicalize --canonicalize-existing --canonicalize-missing --no-newline --quiet --silent --verbose --zero"),
+    "grep": _grep, "find": _find, "git": _git, "ps": _ps, "ip": _ip, "pacman": _pacman,
+    "echo": lambda args: [],
+    "pwd": _info("LP"), "whoami": _info(), "uptime": _info("ps", "--pretty --since"), "nproc": _info("", "--all --ignore"), "hostname": _info("fsIiAdy"),
+    "id": _info("ugGnrz", "--user --group --groups --name --real", words=r"[\w.-]+"),
+    "uname": _info("asnrvmpio", "--all --kernel-name --nodename --kernel-release --kernel-version --machine --processor --operating-system"),
+    "free": _info("bkmghwltv", "--bytes --kibi --mebi --gibi --human --mega --giga --total --wide --si"),
+    "lscpu": _info("aebcJxyp", "--extended --parse --json --all --online --offline --bytes"),
+    "lsblk": _info("aAbdDfilmMnpPrsStTzJO", "--all --bytes --fs --json --paths --output-all --list --nodeps --noheadings --scsi --perms --topology --tree", "-o --output -e -I -x", words=r"/dev/[\w/-]+"),
+    "lspci": _info("vktnmDxb", "", "-s -d"), "lsusb": _info("vt", "", "-s -d"), "sensors": _info("uAfj", words=r"[\w*-]+"),
+    "ss": _info("tulnpaxwe460iomsHbOTZMS", "--tcp --udp --listening --numeric --processes --all --unix --summary --ipv4 --ipv6 --no-header --extended", "-f --family -A --query", words=r"[^/]*"),
+    "which": _info("a", "--all", words=r"[\w.+-]+"),
+    "date": _info("uRI", "--utc --universal --rfc-3339 --iso-8601 --rfc-email", "-d --date", words=r"\+.*"),
+    "nvidia-smi": _info("Lq", "--query-gpu --query-compute-apps --format"),
+    "systemctl": _verb("status is-active is-enabled is-failed list-units list-unit-files list-timers list-sockets show cat list-dependencies",
+                       "alqrT", "--user --system --no-pager --all --full --failed --plain --no-legend --quiet --reverse --value", "-n --lines -o --output -t --type -p --property -P --state"),
+    "journalctl": _info("abekmqrxl0123456789", "--user --system --no-pager --boot --list-boots --dmesg --reverse --catalog --no-hostname --utc --all --quiet --disk-usage --merge --full --no-full --no-tail",
+                        "-n --lines -u --unit --user-unit -p --priority -S --since -U --until -o --output -g --grep -t --identifier", words=r"[A-Z_]+=.*|/usr/.*"),
+    "ollama": _verb("list ps show", "v", "--license --modelfile --parameters --system --template --verbose"),
+    "docker": _verb("ps images logs version info", "aqlnst", "--all --no-trunc --quiet --size --latest --timestamps --details --digests", "--tail --last --since --until --filter --format"),
+    "tailscale": _verb("status ip version", "146", "--json --peers --self --active"),
 }
 
 
@@ -640,10 +736,10 @@ def _command_touches_private(command: str, cwd: str = "") -> bool:
 def classify(command: str, cwd: str = "") -> tuple[str, str]:
     """("auto" | "confirm" | "refuse", reason).
 
-    Trust mode (the default, [permissions] mode = "trust"): anything runs at once except the hard floor
-    (disk wipes, root/home deletion, shutdown/reboot/suspend, network teardown, force-push/reset, and
-    key/secret files), which still needs a confirmation tap; sudo is refused. Ask mode keeps the old
-    read-only allowlist and asks for every change.
+    Free: anything runs at once except the hard floor (disk wipes, root/home deletion, shutdown/reboot/suspend,
+    network teardown, force-push/reset, and key/secret files), which still needs a confirmation tap; sudo is refused.
+    Careful and moderate: only what is in SAFE runs at once, and everything else asks. The owner's own list goes before:
+    it can refuse a command, ask about it, or let it through up to the hard floor.
     """
     cmd = (command or "").strip()
     if not cmd:
@@ -658,12 +754,19 @@ def classify(command: str, cwd: str = "") -> tuple[str, str]:
         return "refuse", "no command given"
     if _runs_as_admin(words, cmd):
         return "refuse", "it needs administrator rights, so you'll have to run that one yourself"
-    if permissions.is_trust():
+    listed = permissions.listed("run_command", {"command": cmd}, cwd)
+    if listed == "block":
+        return "refuse", "your own list blocks it (Settings > How free she is)"
+    if permissions.freedom.guards_itself(cmd):
+        return "confirm", "it touches the list of what I may do"
+    if listed or permissions.is_trust():
         if permissions.is_hard_floor(cmd, cwd):
             return "confirm", "it's a catastrophic, hard-to-undo system action"
         if _command_touches_private(cmd, cwd):
             return "confirm", "it touches a key/secret file or private folder"
-        return "auto", "trust mode"
+        if listed == "ask":
+            return "confirm", "your own list says to ask"
+        return "auto", "it's on your list" if listed else "trust mode"
     if any(c in SHELL_CHARS for c in cmd):
         return "confirm", "it uses the shell (pipes, redirection, variables or wildcards)"
     prog = words[0]
@@ -682,6 +785,8 @@ def classify(command: str, cwd: str = "") -> tuple[str, str]:
         status, _reason, _real = path_status(p, base)
         if status != "ok":
             return "confirm", f"it reads {'a private place' if status == 'private' else 'outside my folders'} ({p})"
+    if prog == "git" and (setting := _git_starts_programs(expand(_git_folder(words[1:]), base))):
+        return "confirm", f"this repository has a setting that makes git start a program ({setting})"
     return "auto", "read-only"
 
 
@@ -953,7 +1058,8 @@ def run_command(command: str, cwd: str = "", confirmed: bool = False, timeout_s:
     if not via_shell:
         argv = [os.path.expanduser(w) if w.startswith("~") else w for w in shlex.split(command)]
         if argv[0] == "git":
-            argv = ["git", "-c", "core.fsmonitor=false"] + argv[1:]
+            hooks = [] if permissions.is_trust() or confirmed else ["-c", "core.hooksPath=/dev/null"]      # in ask mode only looking runs by itself, and a hook is a program
+            argv = ["git", "-c", "core.fsmonitor=false", *hooks] + argv[1:]
         timeout = timeout_s or H["command_timeout_s"]
         unit = ""
     else:
@@ -1963,6 +2069,24 @@ def _launch(argv: list[str], label: str, classes: set[str], reuse: bool, page: s
 _BROWSER_ALIASES = frozenset({"browser", "thebrowser", "mybrowser", "webbrowser", "defaultbrowser"})
 
 
+def plain_app(target: str) -> bool:
+    """Only the name of an installed app, or a page: what needs no tap in the moderate preset."""
+    return permissions.freedom.plain_app(target, _is_url, _BROWSER_ALIASES, _entry_for, _squash)
+
+
+def app_kind(target: str) -> str:
+    """What `open_app` takes can be a whole command line, so the floor for commands holds for it too: "refuse", "confirm" or ""."""
+    if _is_url(target or ""):
+        return ""
+    try:
+        words = shlex.split(target or "")
+    except ValueError:
+        words = (target or "").split()
+    if words and _runs_as_admin(words, target):
+        return "refuse"
+    return "confirm" if permissions.is_hard_floor(target or "") else ""
+
+
 def open_app(target: str, new_window: bool = False, workspace: str = "") -> str:
     """Open a program on the closest fresh workspace (or the chosen one) and bring it to the front,
     checking that a window really appeared. 'browser' opens their default web browser. With
@@ -1975,6 +2099,8 @@ def open_app(target: str, new_window: bool = False, workspace: str = "") -> str:
         return open_url(target, workspace=workspace)
     if _squash(target) in _BROWSER_ALIASES:
         return _open_default_browser(new_window, workspace)
+    if app_kind(target) == "refuse":
+        raise HandsError("I won't open that: it needs administrator rights, so you'll have to run that one yourself")
     argv, label, classes = _resolve_app(target)
     workspace = _consume_workspace_hint(workspace)
     return _launch(argv, label, classes, reuse=len(argv) == 1 and not new_window, workspace=workspace)
