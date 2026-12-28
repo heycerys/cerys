@@ -82,11 +82,15 @@ ENGINE_CHECK_EVERY_S = 10
 _engine = {"checked": 0.0}
 
 
-async def ensure_engine() -> None:
+async def ensure_engine(entry: dict | None = None) -> None:
     """One big model fits on the GPU. When her engine has unloaded itself (idle), ask Ollama to drop its
-    model before this request wakes the engine, so the engine gets the whole card. Checked at most every ENGINE_CHECK_EVERY_S; never blocks or breaks a reply."""
-    model = E.get("unload_ollama_model")
-    if not model or _is_ollama() or time.monotonic() - _engine["checked"] < ENGINE_CHECK_EVERY_S:
+    model before this request wakes the engine, so the engine gets the whole card. What she loaded with a runner goes too. Checked at most every ENGINE_CHECK_EVERY_S; never blocks or breaks a reply.
+    `entry`: a runner's model is the one that has to wake up instead (_ensure_runner), and that can fail with a RunnerError."""
+    if entry and entry["runner"]:
+        await _ensure_runner(entry)
+        return
+    model, mine = E.get("unload_ollama_model"), any(m["runner"] for m in api_models.models())
+    if not (model or mine) or _is_ollama() or time.monotonic() - _engine["checked"] < ENGINE_CHECK_EVERY_S:
         return
     _engine["checked"] = time.monotonic()
     try:
@@ -95,6 +99,10 @@ async def ensure_engine() -> None:
             if health.get("loaded"):
                 return
             activity.publish({"kind": "engine", "state": "waking"})   # this request loads her model (~10-15 s)
+            if mine:
+                await asyncio.to_thread(runners.make_room, api_models.models(), None)
+            if not model:
+                return
             ollama = E.get("ollama_url", "http://127.0.0.1:11434").rstrip("/")
             await c.post(f"{ollama}/api/generate", json={"model": model, "keep_alive": 0})
             log.info("engine was idle-unloaded: asked Ollama to drop the old model before waking it")
@@ -104,14 +112,67 @@ async def ensure_engine() -> None:
 
 # ---------- API models (scripts/api_models.py): a model the owner added, which may run somewhere else ----------
 
-def _load_api_models():
-    spec = importlib.util.spec_from_file_location("server_api_models", ROOT / "scripts" / "api_models.py")
+def _load(name: str, folder: str = "scripts"):
+    spec = importlib.util.spec_from_file_location(f"server_{name}", ROOT / folder / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-api_models = _load_api_models()
+api_models = _load("api_models")
+runners = _load("runners")                        # Ollama and llama.cpp, for the entries they have
+model_live, model_store = _load("model_live"), _load("model_store")
+parsing = _load("parsing", "desk")                # written tool calls, read by the same rules as in the Repls
+
+
+# ---------- a model that Ollama or llama.cpp runs for her ----------
+
+def local_entry() -> dict | None:
+    """The active model, when a runner on this computer has it."""
+    entry = api_models.active()
+    return entry if entry and entry["runner"] else None
+
+
+def place() -> tuple[str, dict, str, dict | None]:
+    """Where a request goes that must stay on this computer (programs at the door, scheduled tasks): (address, headers, the model's
+    name, its entry). The active model when a runner here has it, so that two big models never want the card at once; else her engine."""
+    entry = local_entry()
+    if entry:
+        return entry["base_url"], api_models.headers(entry), entry["model"], entry
+    return M["base_url"], _headers(), model_name(), None
+
+
+_ready = {"id": None, "at": 0.0}
+
+
+async def _ensure_runner(entry: dict) -> None:
+    """Before a runner's model answers: her engine and other runners let go of the card, and llama.cpp is started. Looked at every
+    ENGINE_CHECK_EVERY_S at most. RunnerError says in plain words why it can't answer."""
+    if _ready["id"] == entry["id"] and time.monotonic() - _ready["at"] < ENGINE_CHECK_EVERY_S:
+        return
+    if not (await asyncio.to_thread(runners.state, entry))["loaded"]:
+        activity.publish({"kind": "engine", "state": "waking"})
+        await _rest_engine()
+        await asyncio.to_thread(runners.make_room, api_models.models(), entry["id"])
+    await asyncio.to_thread(runners.ready, entry, api_models.key(entry["id"]))
+    _ready.update(id=entry["id"], at=time.monotonic())
+
+
+async def _rest_engine() -> None:
+    """Her own engine unloads its model, if it has one in memory. Without one there is nothing to do."""
+    if _is_ollama() or not _engine_file().exists():
+        return
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=2), trust_env=False) as c:
+            if (await c.get(f"{_root()}/health")).json().get("loaded"):
+                await c.post(f"{_root()}/unload", json={}, headers=_headers())
+    except Exception as e:  # noqa: BLE001 - it may be off; the runner then says if there is no room
+        log.info("her engine wasn't asked to unload: %s", type(e).__name__)
+
+
+def _engine_file() -> Path:
+    key_file = (M.get("key_file") or "").strip()
+    return Path(key_file).expanduser().with_name("engine.json") if key_file else api_models.conf_dir() / "engine.json"
 
 # The model this answer started with: None = her engine. An answer never moves to another model half-way, because what it
 # already holds was meant for the one it started with. Tools run in a copy of this context, so the Planner sees it too.
@@ -394,6 +455,45 @@ def _telegram_rows(rows: list[dict]) -> list[dict]:
     return out
 
 
+CHARS_PER_TOKEN = 3.7             # her instructions and tools: 83,000 characters were 22,300 tokens (measured, Qwen, 2026-12-27)
+ROOM_FOR_ANSWER = 5000            # tokens of the window kept for this turn: what her tools find, and her answer
+SHORTENED = "\n[... the rest is left out here to save room; ask the tool again if you need it]"
+
+
+def _history_chars(channel: str = "") -> int:
+    """How much of the conversation goes along ([model] history_chars), or less when the model's window is small. A runner cuts off
+    what doesn't fit without a word, and what it cuts off are her instructions."""
+    budget, entry = M["history_chars"], api_models.active()
+    if not entry:
+        return budget
+    fixed = (len(_system_message(channel)["content"]) + len(json.dumps(tools.schemas()))) / CHARS_PER_TOKEN
+    left = int((entry["context"] - fixed - ROOM_FOR_ANSWER) * 3)
+    return min(budget, max(6000, left // 4000 * 4000))      # in steps, so the prompt starts the same way for many turns
+
+
+def _fit(messages: list[dict], entry: dict | None) -> list[dict]:
+    """Within one answer her tools can find more than a small window holds: then the oldest results of it are shortened first."""
+    if not entry:
+        return messages
+
+    def size(m: dict) -> int:
+        content = m.get("content") or ""
+        said = len(content) if isinstance(content, str) else sum(len(p.get("text", "")) if p.get("type") == "text" else IMAGE_CHARS for p in content)
+        return said + (len(json.dumps(m["tool_calls"])) if m.get("tool_calls") else 0)
+    room = (entry["context"] - 2000) * 3.4 - len(json.dumps(tools.schemas()))
+    over = sum(map(size, messages)) - room
+    if over <= 0:
+        return messages
+    out = list(messages)
+    for i, m in enumerate(out[:-1]):
+        if over <= 0:
+            break
+        if m["role"] == "tool" and isinstance(m["content"], str) and len(m["content"]) > 900:
+            out[i] = {**m, "content": m["content"][:600] + SHORTENED + ("\n</tool_output>" if m["content"].startswith("<tool_output") else "")}
+            over -= len(m["content"]) - len(out[i]["content"])
+    return out
+
+
 def _history_for_model(cid: int, channel: str = "") -> list[dict]:
     """Recent messages within the character budget, starting at a user turn.
 
@@ -404,7 +504,7 @@ def _history_for_model(cid: int, channel: str = "") -> list[dict]:
     """
     stored = db.get_messages(cid)
     rows = [_short_file(m) for m in _paired(_telegram_rows(stored) if channel == "telegram" else stored)]
-    budget = M["history_chars"]
+    budget = _history_chars(channel)
     sizes = [len(m["content"] or "") + (len(json.dumps(m["tool_calls"])) if m["tool_calls"] else 0)
              + (IMAGE_CHARS if m.get("image") else 0) for m in rows]
     start, total = 0, sum(sizes)
@@ -515,6 +615,7 @@ class MarkupHold:
     """Stops passing text on once she starts writing a tool call out as text (<tool_call>, <function=...>), even
     when the marker is split across chunks, so it's never shown or read aloud. The rest is kept in `held`, and
     parse_text_calls turns it into a real call."""
+    marks = TOOL_MARKUP
 
     def __init__(self):
         self.buf = ""
@@ -525,13 +626,13 @@ class MarkupHold:
             self.held += text
             return ""
         self.buf += text
-        hits = [i for i in (self.buf.find(m) for m in TOOL_MARKUP) if i >= 0]
+        hits = [i for i in (self.buf.find(m) for m in self.marks) if i >= 0]
         if hits:
             i = min(hits)
             out, self.held, self.buf = self.buf[:i], self.buf[i:], ""
             return out
         keep = 0
-        for m in TOOL_MARKUP:
+        for m in self.marks:
             for k in range(1, len(m)):
                 if self.buf.endswith(m[:k]):
                     keep = max(keep, k)
@@ -541,6 +642,74 @@ class MarkupHold:
     def flush(self) -> str:
         out, self.buf = self.buf, ""
         return out
+
+
+class WrittenHold(MarkupHold):
+    """The same for a model that writes its calls because it has none of its own: ```tool blocks too, and an answer that begins with a
+    JSON object or block, as small models do. That one is held to its end, and shown if there is no call in it."""
+
+    def __init__(self):
+        super().__init__()
+        self.lead: str | None = ""                # the beginning, until it is clear what it is
+
+    def feed(self, text: str) -> str:
+        if self.lead is None or self.held is not None:
+            return super().feed(text)
+        self.lead += text
+        head = self.lead.lstrip()
+        if not head or "```".startswith(head) or (head.startswith("```") and "\n" not in head and len(head) < 12):
+            return ""
+        lead, self.lead = self.lead, None
+        if head[0] == "{" or re.match(r"```[ \t]*(?:tool|json)?[ \t]*\n", head):
+            self.held = lead
+            return ""
+        return super().feed(lead)
+
+    def flush(self) -> str:
+        lead, self.lead = self.lead or "", None
+        return lead + super().flush()
+
+    marks = TOOL_MARKUP + ("```tool",)
+
+
+def as_written(messages: list[dict], schemas: list[dict]) -> list[dict]:
+    """The conversation for a model without tool calls of its own: the tools stand in the system message, her earlier calls as she has to
+    write them, and their results as messages. Two in a row from one side are joined: some templates allow no other way."""
+    rules = f"## Tools\n{parsing.PROTOCOL}\n\nAvailable tools:\n{parsing.describe_tools(schemas)}"
+    out: list[dict] = []
+    for m in messages:
+        role, content = m["role"], m.get("content") or ""
+        if role == "system":
+            content += "\n\n" + rules
+        elif role == "assistant" and m.get("tool_calls"):
+            calls = []
+            for c in m["tool_calls"]:
+                try:
+                    args = json.loads(c["function"]["arguments"] or "{}")
+                except ValueError:
+                    args = {}
+                calls.append(parsing.written_call(c["function"]["name"], args if isinstance(args, dict) else {}))
+            content = "\n\n".join([content] * bool(content.strip()) + calls)
+        elif role == "tool":
+            role, note = "user", f"[Result of {m.get('name') or 'your tool call'}]\n"
+            content = note + content if isinstance(content, str) else [{"type": "text", "text": note}, *content]
+        if out and out[-1]["role"] == role != "system":
+            before = out[-1]["content"]
+            if isinstance(before, str) and isinstance(content, str):
+                content = f"{before}\n\n{content}"
+            else:
+                parts = lambda c: [{"type": "text", "text": c}] if isinstance(c, str) else c  # noqa: E731
+                content = [*parts(before), *parts(content)]
+            out[-1] = {"role": role, "content": content}
+        else:
+            out.append({"role": role, "content": content})
+    return out
+
+
+def _written_calls(text: str) -> list[dict]:
+    stamp = time.time_ns()
+    return [{"id": f"text_call_{stamp}_{i}", "type": "function", "function": {"name": c["tool"], "arguments": json.dumps(c["args"])}}
+            for i, c in enumerate(parsing.extract_tool_calls(text, set(tools.REGISTRY)))]
 
 
 _JSON_CALL = re.compile(r"<tool_call>\s*(\{.*?\})\s*(?:</tool_call>|$)", re.S)
@@ -600,11 +769,11 @@ def parse_text_calls(text: str) -> list[dict]:
 _MARKUP = re.compile(r"<\s*/?\s*(?:tool_call\b|function\s*=|parameter\s*=)", re.I)
 
 
-def is_quoting(messages: list[dict], held: str, before: str) -> bool:
+def is_quoting(messages: list[dict], held: str, before: str, written: bool = False) -> bool:
     """Whether the tool markup in her answer may be something she repeats rather than a call of her own: a page, a file or a message that shows
     such a call must never get it run by having her read it out. So: any markup in what she was given (or has already quoted), or a call inside a
     code block or with words after it. With a picture in front of her, whose text can't be checked here, only an answer that is nothing but the
-    call counts as hers."""
+    call counts as hers. `written`: a model that has to write its calls. It may say something after one, so there only what she was given counts."""
     pictures = False
     for m in messages:
         if m.get("role") == "system":
@@ -613,8 +782,10 @@ def is_quoting(messages: list[dict], held: str, before: str) -> bool:
         if isinstance(content, list):
             pictures = pictures or any(p.get("type") == "image_url" for p in content)
             content = " ".join(p.get("text", "") for p in content if p.get("type") == "text")
-        if _MARKUP.search(content or ""):
+        if _MARKUP.search(content or "") or written and parsing.looks_like_call(content, tools.REGISTRY):
             return True
+    if written:
+        return bool(before.count("```") % 2 or pictures and before.strip())
     after = re.split(r"</\s*(?:tool_call|function)\s*>", held)[-1]
     return bool(before.count("```") % 2 or re.sub(r"</?tool_call>", "", after).strip() and "</" in held or pictures and before.strip())
 
@@ -635,9 +806,17 @@ async def _stream_round(client: httpx.AsyncClient, messages: list[dict], use_too
             body["reasoning_effort"] = "none"
     else:                                   # only what every such API knows
         url, heads = f"{api['base_url']}/chat/completions", api_models.headers(api)
+        messages = _fit(messages, api)
         body = {"model": api["model"], "messages": messages if api["pictures"] else _without_pictures(messages), "stream": True}
-        use_tools = use_tools and api["tools"]
-    if use_tools:
+        if api["runner"]:                   # on this computer: her own way of answering, and what it counts
+            body |= {"temperature": M["temperature"], "top_p": M.get("top_p", 0.95),
+                     **runners.extras(api, "medium" if M.get("thinking", False) else "off")}
+            if api["usage"]:
+                body["stream_options"] = {"include_usage": True}
+            if use_tools and api["prompted"] and not api["tools"]:
+                body["messages"] = as_written(body["messages"], tools.schemas())
+        use_tools = use_tools and (api["tools"] or api["prompted"])
+    if use_tools and (api is None or api["tools"]):
         body["tools"] = tools.schemas()
     if api is None:
         async for ev in _read_round(client, url, heads, body, use_tools, given=messages):
@@ -657,9 +836,10 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
     send = {"json": body} if api is None else {"content": body}
     if api is not None:
         heads = {**heads, "Content-Type": "application/json"}
-    size = 0
+    size, t0, first_s, usage, timings = 0, time.monotonic(), None, None, None
     stripper = ThinkStripper()
-    hold = MarkupHold()
+    written = api is not None and api["prompted"] and not api["tools"]
+    hold = WrittenHold() if written else MarkupHold()
     content, calls = [], {}
     async with client.stream("POST", url, headers=heads, follow_redirects=False, **send) as r:
         if r.status_code != 200 and api is not None:
@@ -678,9 +858,12 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
             if data == "[DONE]":
                 break
             chunk = json.loads(data)
+            usage, timings = chunk.get("usage") or usage, chunk.get("timings") or timings
             if not chunk.get("choices"):
                 continue
             delta = chunk["choices"][0].get("delta", {})
+            if first_s is None and (delta.get("content") or delta.get("tool_calls")):
+                first_s = time.monotonic() - t0
             if delta.get("content"):
                 visible = hold.feed(stripper.feed(delta["content"]))
                 if visible:
@@ -692,6 +875,8 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
                 fn = tc.get("function") or {}
                 slot["name"] += fn.get("name") or ""
                 slot["arguments"] += fn.get("arguments") or ""
+    if api is not None and api["runner"]:
+        await asyncio.to_thread(_count, api["id"], model_live.counts(usage, timings, first_s, time.monotonic() - t0))
     tail = hold.feed(stripper.flush()) + hold.flush()
     if tail:
         content.append(tail)
@@ -701,16 +886,28 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
          "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
         for i, c in sorted(calls.items())
     ]
-    if hold.held is not None and is_quoting(given, hold.held, "".join(content)):
+    if hold.held is not None and is_quoting(given, hold.held, "".join(content), written):
         log.info("tool markup in her answer is a quote: shown, not run")
         content.append(hold.held)
         yield ("token", hold.held)
     elif hold.held is not None:
         # She wrote a call out as text: never shown or spoken; run it as a real call if it names a real tool.
-        written = parse_text_calls(hold.held) if use_tools and not tool_calls else []
-        log.info("model wrote a tool call as text: %d parsed", len(written))
-        tool_calls = tool_calls or written
+        found = (_written_calls if written else parse_text_calls)(hold.held) if use_tools and not tool_calls else []
+        log.info("model wrote a tool call as text: %d parsed", len(found))
+        if written and not found and not parsing.looks_like_call(hold.held, tools.REGISTRY):       # only JSON, and they may have asked for it
+            content.append(hold.held)
+            yield ("token", hold.held)
+        tool_calls = tool_calls or found
     yield ("round", "".join(content), tool_calls)
+
+
+def _count(ident: str, row: dict) -> None:
+    """An answer in numbers: for the Model tab, and for the speed history when they have switched that on."""
+    model_live.add(ident, row)
+    try:
+        model_store.add_history(ident, {"requests": 1, **{k: row.get(k) for k in ("read", "reused", "written", "read_ms", "write_ms")}})
+    except (OSError, ValueError):
+        pass
 
 
 _active_chats = 0
@@ -1001,8 +1198,12 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
             want = None                          # a name that isn't allowed: she tells them, through her own tool's answer
     looked: list[tuple[str, str]] = []           # web results, for the sources under the answer
     file_step = file_done = corrected = False    # its step is on the screen; some tool made a file; she was told that there is none
-    if api is None:
-        await ensure_engine()
+    if api is None or api["runner"]:
+        try:
+            await ensure_engine(api)
+        except runners.RunnerError as err:
+            yield {"type": "error", "message": f"{api['title']}: {err}"}
+            return
     first_token_ms = None
     tool_ms = 0
     rounds = 0
@@ -1015,7 +1216,9 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
     # trust_env=False: model traffic is localhost; an environment proxy must never see it. An API model outside this computer
     # does go through the owner's proxy, if one is set.
     outside = api is not None and not api_models.loopback(api_models.host_of(api))
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=10), trust_env=outside) as client:
+    # Without a graphics card, reading her instructions for the first time can take ten minutes, and a runner says nothing until then.
+    patience = runners.LOAD_S if api is not None and api["runner"] else 300
+    async with httpx.AsyncClient(timeout=httpx.Timeout(patience, connect=10), trust_env=outside) as client:
         try:
             max_rounds = M["max_tool_rounds"]
             while True:
@@ -1226,6 +1429,12 @@ def can_continue(cid: int, pid: int) -> bool:
 async def engine_state() -> str:
     """For the Brain visualizer: "awake" (her model is loaded), "asleep" (idle-unloaded) or "off" (no answer).
     Strata's /health only: no key, no model load. An API model is always awake: nothing is loaded here."""
+    if entry := local_entry():
+        try:
+            now = await asyncio.to_thread(runners.state, entry)
+        except Exception:  # noqa: BLE001 - a status light, never an error
+            return "off"
+        return "awake" if now["loaded"] else "asleep" if now["running"] else "off"
     if api_models.active():
         return "awake"
     try:
@@ -1244,6 +1453,13 @@ async def engine_state() -> str:
 
 async def model_status() -> dict:
     """Whether her model is loaded right now (for the Settings screen): Strata's /health, or Ollama's /api/ps."""
+    if entry := local_entry():
+        try:
+            now = await asyncio.to_thread(runners.state, entry)
+        except Exception as e:  # noqa: BLE001
+            return {"loaded": False, "name": entry["title"], "error": type(e).__name__}
+        out = {"loaded": now["loaded"], "name": entry["title"], "engine": runners.TITLES[entry["runner"]]}
+        return {**out, "size_vram": now["vram"]} if now["vram"] else out if now["running"] else {**out, "error": "not running"}
     if api := api_models.active():
         return {"loaded": True, "name": api["title"], "api": True, "leaves": api_models.host_of(api) if api_models.remote(api) else ""}
     try:
@@ -1291,7 +1507,7 @@ def warm_messages(cid: int) -> list[dict]:
 
 def warm(cid: int | None) -> str:
     """Start a warm-up in the background. Returns started / busy / recent."""
-    if api_models.active():
+    if api_models.active() and not local_entry():
         return "not needed"    # a warm-up sends the whole conversation, and an API has nothing to load
     if cid is None or not db.conversation_exists(cid):
         cid = db.latest_conversation()      # same default as /api/chat: her latest conversation
@@ -1308,20 +1524,30 @@ def warm(cid: int | None) -> str:
 
 
 async def _complete(body: dict, timeout_s: float = 180) -> dict:
+    """One answer from the model on this computer (place()), not streamed. Its name and what a runner needs are filled in here."""
+    base, heads, model, entry = place()
+    timeout_s = runners.LOAD_S if entry and body.get("max_tokens") == 1 else timeout_s      # a warm-up, which may do the long first reading
+    body = {**body, "model": model, **(runners.extras(entry, "medium" if M.get("thinking", False) else "off") if entry else {})}
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_s, connect=10), trust_env=False) as client:
-        r = await client.post(f"{M['base_url']}/chat/completions", json=body, headers=_headers())
+        r = await client.post(f"{base}/chat/completions", json=body, headers=heads)
         r.raise_for_status()
         return r.json()
 
 
 async def _do_warm(cid: int) -> None:
-    body = {"model": model_name(), "messages": warm_messages(cid), "stream": False, "max_tokens": 1,
-            "temperature": M["temperature"], "top_p": M.get("top_p", 0.95), "tools": tools.schemas()}
+    entry, messages = local_entry(), warm_messages(cid)
+    if entry:                                      # exactly what the next question will begin with
+        messages = messages if entry["pictures"] else _without_pictures(messages)
+        messages = as_written(messages, tools.schemas()) if entry["prompted"] and not entry["tools"] else messages
+    body = {"model": model_name(), "messages": messages, "stream": False, "max_tokens": 1,
+            "temperature": M["temperature"], "top_p": M.get("top_p", 0.95)}
+    if entry is None or entry["tools"]:
+        body["tools"] = tools.schemas()
     if not M.get("thinking", False):
         body["reasoning_effort"] = "none"
     t0 = time.monotonic()
-    await ensure_engine()
     try:
+        await ensure_engine(entry)
         usage = (await _complete(body)).get("usage") or {}
         cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
         log.info("warm-up conversation %s: %dms, prompt %s tokens, %s already cached",

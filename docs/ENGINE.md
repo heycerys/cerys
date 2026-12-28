@@ -1,6 +1,6 @@
 # Her model engine
 
-Cerys works with any OpenAI-compatible server ([INSTALL.md](INSTALL.md#2-a-model)). This page is about the other way: Strata, an engine for running a model that is bigger than your graphics
+Cerys works with the models you have in Ollama or as files ([INSTALL.md](INSTALL.md#2-a-model)). This page is about the other way: Strata, an engine for running a model that is bigger than your graphics
 card, by keeping the busy parts on the card and the rest in memory and on the disk. It is somebody else's program and isn't part of this repository.
 
 With it, Cerys gets:

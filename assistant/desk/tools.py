@@ -2458,15 +2458,6 @@ def _run_custom(name: str, kwargs: dict) -> str:
     return custom_tools.run(spec, kwargs, cwd=PROJECT_DIR)
 
 
-def _mcp_config_path() -> Path:
-    env = os.environ.get("CERYS_MCP_CONFIG")
-    if env:
-        return Path(env).expanduser()
-    base = os.environ.get("CERYS_DESK_CONFIG_DIR")
-    d = Path(base).expanduser() if base else Path.home() / ".config" / "cerys" / "desk"
-    return d / "mcp.toml"
-
-
 def _custom_tools_dir() -> Path:
     env = os.environ.get("CERYS_CUSTOM_TOOLS_DIR", "").strip()
     if env:
@@ -2515,23 +2506,19 @@ _MCP_TOOL_DEFS = {
 def register_extensions(force: bool = False) -> None:
     """Register/unregister MCP facade, custom tools and opt-in catalog tools when configs change.
 
-    Cheap when unconfigured: two stat calls, no module imports, no connections or processes.
+    Cheap when unconfigured: a few stat calls, nothing heavy imported, no connections or processes.
     Deferred custom tools appear only beyond CUSTOM_DEFER_AFTER (catalog growth), and tool_search itself
     is registered only when the catalog grows / code mode is opted in.
     """
     try:
-        mcp_path = _mcp_config_path()
-        try:
-            st = mcp_path.stat()
-            msig = (str(mcp_path), st.st_mtime_ns, st.st_size) if (mcp_path.is_file() and not mcp_path.is_symlink()) else (str(mcp_path),)
-        except OSError:
-            msig = (str(mcp_path),)
+        import mcp_list
+        msig = tuple((str(p), st.st_mtime_ns, st.st_size) for p in mcp_list.sources() for st in [p.stat()])
         if force or msig != _EXT["mcp_sig"]:
             _EXT["mcp_sig"] = msig
             for name in list(_EXT["mcp_names"]):
                 TOOLS.pop(name, None)
             _EXT["mcp_names"].clear()
-            if mcp_path.is_file() and not mcp_path.is_symlink():
+            if msig:
                 try:
                     import mcp
                     if mcp.has_enabled_server():

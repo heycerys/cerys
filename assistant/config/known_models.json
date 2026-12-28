@@ -1,0 +1,16 @@
+{
+ "looked_up": "2026-12-27",
+ "models": [
+  {"ref": "bonsai-2:4b", "size_gb": 1.6, "window": "256K", "vision": true, "licence": "Apache 2.0", "page": "https://ollama.com/library/bonsai-2", "results": []},
+  {"ref": "bonsai-2:9b", "size_gb": 3.2, "window": "256K", "vision": true, "licence": "Apache 2.0", "page": "https://ollama.com/library/bonsai-2", "results": []},
+  {"ref": "bonsai-2:27b", "size_gb": 8.3, "window": "256K", "vision": true, "licence": "Apache 2.0", "page": "https://ollama.com/library/bonsai-2", "results": []},
+  {"ref": "ornith-1.5:9b", "size_gb": 6.6, "window": "256K", "vision": true, "licence": "not stated on its page", "page": "https://ollama.com/library/ornith-1.5", "results": []},
+  {"ref": "mimo-v2.6:9b", "size_gb": 8.7, "window": "256K", "vision": true, "licence": "MIT", "page": "https://ollama.com/library/mimo-v2.6", "results": []},
+  {"ref": "qwen3.8:27b", "size_gb": 19, "window": "256K", "vision": true, "licence": "Apache 2.0", "page": "https://ollama.com/library/qwen3.8", "results": []},
+  {"ref": "muse-glimmer-1.5:30b", "size_gb": 19, "window": "1M", "vision": true, "licence": "Apache 2.0", "page": "https://ollama.com/library/muse-glimmer-1.5", "results": []},
+  {"ref": "inkling-2-mini:26b-a5b", "size_gb": 20, "window": "1M", "vision": true, "licence": "Apache 2.0", "page": "https://ollama.com/library/inkling-2-mini", "results": []},
+  {"ref": "ornith-1.5:35b", "size_gb": 23, "window": "256K", "vision": true, "licence": "not stated on its page", "page": "https://ollama.com/library/ornith-1.5", "results": []},
+  {"ref": "nemotron-3.5-lightning:30b", "size_gb": 25, "window": "1M", "vision": false, "licence": "NVIDIA Open Model License Agreement", "page": "https://ollama.com/library/nemotron-3.5-lightning", "results": []},
+  {"ref": "qwen4:35b-a3b", "size_gb": 37, "window": "1M", "vision": true, "licence": "Apache 2.0", "page": "https://ollama.com/library/qwen4", "results": []}
+ ]
+}

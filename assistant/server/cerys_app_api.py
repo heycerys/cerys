@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
 from . import cerys_app_link, db, llm
+from .config import ROOT
 from .cerys_app_unlock import UnlockError, phone
 from .security import rate_limit
 
@@ -208,7 +209,7 @@ def _next_events() -> dict:
 def _held(file: str) -> dict | None:
     """What a think-tank lock file says is running. It is read, never locked: a lock taken here for a moment could make a
     start fail."""
-    root = Path(os.environ.get("CERYS_APP_THINKTANK_ROOT") or Path.home() / "think-tank").expanduser()
+    root = Path(os.environ.get("CERYS_APP_THINKTANK_ROOT") or ROOT.parent / "think-tank").expanduser()
     root = Path(os.environ.get("THINKTANK_DATA_DIR") or root / "data")
     try:
         held = json.loads((root / file).read_text(encoding="utf-8")[:4096])

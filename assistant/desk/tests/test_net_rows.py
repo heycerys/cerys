@@ -65,7 +65,7 @@ class NetworkRows(unittest.TestCase):
         self.assertNotIn("Error", out)
         self.assertEqual(self.rows(), [("process:curl", "cerys.command", "unknown")])          # written when it started
         tools.shell_start("cat", str(self.work))
-        shell = next(iter(shell_sessions.manager()._sessions))
+        shell = next(reversed(shell_sessions.manager()._sessions))      # this one, not a shell that an earlier test left open
         self.addCleanup(shell_sessions.shell_stop, shell, "KILL")
         self.assertEqual(self.rows(), [])
         tools.shell_write(shell, "ssh SECRETWORD\n")

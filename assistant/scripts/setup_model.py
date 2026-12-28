@@ -85,6 +85,9 @@ def _unlink(link: Path) -> None:
 
 
 def find(e: dict, ident: str) -> dict:
+    if ident.startswith("ollama-"):                # the list names a model of Ollama's by its name there, not by its file
+        import local_models
+        ident = next((m["setup"] for m in local_models.look(e) if m["name"] == ident), ident)
     model = next((m for m in mf.found(e) if m["name"] == ident), None)
     if model is None:
         raise em.ModelError("that model isn't on the list any more")

@@ -142,7 +142,7 @@ async def fake_round(_client, messages, *_a, **_k):
         yield ("end", "", [{"id": f"c{len(steps)}", "type": "function", "function": {"name": step[0], "arguments": json.dumps(step[1])}}])
 
 
-async def no_engine() -> None:
+async def no_engine(_entry=None) -> None:
     return None
 
 

@@ -1,0 +1,28 @@
+# scripts/runners.py puts this in ~/.config/systemd/user when she runs a model with llama.cpp for the first time. It is never
+# enabled: she starts it when she needs it, and stops it before another program gets the graphics card.
+[Unit]
+Description=Cerys: a model of yours, run by llama.cpp in a private network
+Requires=cerys-llama.socket
+After=cerys-llama.socket
+
+[Service]
+Type=simple
+# Written by scripts/runners.py: the model file, its window and the key (0600, not in git).
+EnvironmentFile=%h/.config/cerys/llama.env
+ExecStart=/bin/sh %h/cerys/assistant/scripts/engine-start.sh ${CERYS_LLAMA_SERVER} --host 127.0.0.1 --port ${CERYS_INNER_PORT} $CERYS_LLAMA_FLAGS
+Restart=no
+TimeoutStopSec=30
+
+# The same walls as her own engine (cerys-engine.service).
+NoNewPrivileges=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+# No network at all: its own namespace with only a loopback interface. The socket above is the one way in, and there is none out.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native

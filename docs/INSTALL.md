@@ -1,18 +1,32 @@
 # Setting Cerys up
 
-There is no installer yet, so this is done by hand, one part at a time. Each part works without the ones after it.
+## The short way
+
+```bash
+git clone <the address of this repository> ~/cerys
+cd ~/cerys
+./install.sh --check         # only looks: what is here, what is missing, and the command that gets it
+./install.sh                 # asks what you want, then sets it up
+```
+
+It runs as you, never as root, and asks before it uses `sudo` for system packages. Cerys herself and the terminal are always there; the app, web search, her voice, the Think Tank, the kernel
+and a window of its own are parts you choose. Run it again to add one: `./install.sh --with kernel`. `./install.sh --remove` takes the programs off and leaves what she knows.
+What it doesn't do for you: get a model ([part 2](#2-a-model)) and connect your phone ([part 6](#6-your-phone)).
 
 > [!IMPORTANT]
-> Parts 1 to 5 and taking it off again were tried on 2026-12-26 on fresh installs of Ubuntu 26.04 and 24.04, without a
-> graphics card. The phone, voice at the desk and other systems were not. If a step doesn't work for you, that is a bug: please open an issue.
+> The installer was tried on 2026-12-27 in clean containers of Ubuntu 24.04 and 26.04, Fedora, Arch and openSUSE Tumbleweed. A container has no systemd, sandbox, Docker or graphics card, so these weren't seen there,
+> nor were her voice and the window part. The kernel part was tried on Fedora.
+> The steps by hand below were tried on 2026-12-26 on fresh installs of Ubuntu 26.04 and 24.04. The phone and voice at the desk were not. If a step doesn't work for you, that is a bug: please open an issue.
+
+The rest of this page is the same by hand, one part at a time. Each part works without the ones after it.
 
 **Contents:** [What you need](#what-you-need) · [1. The code](#1-the-code) · [2. A model](#2-a-model) · [3. Her brain](#3-her-brain) · [4. The terminal](#4-the-terminal) ·
-[5. The app](#5-the-app) · [6. Your phone](#6-your-phone) · [Voice](#voice) · [Taking it off again](#taking-it-off-again)
+[5. The app](#5-the-app) · [6. Your phone](#6-your-phone) · [Voice](#voice) · [Backups](#backups) · [Taking it off again](#taking-it-off-again)
 
 ## What you need
 
 - **Linux** with systemd. Windows, clicks and screenshots also need Hyprland on Wayland; everything else works on any desktop.
-- **A model server** with an OpenAI-compatible address, and a model that is good at calling tools. For the pleasant kind of speed that means a graphics card.
+- **[Ollama](https://ollama.com) or llama.cpp**, and a model that is good at calling tools. For the pleasant kind of speed that means a graphics card.
 - `git`, [`uv`](https://docs.astral.sh/uv/), Python 3.13 or newer, Node 22 or newer, libsodium, sqlite, `ffmpeg`, `bubblewrap`, `ripgrep` and `tmux`.
 - To read PDFs: `pdftotext` (poppler). For web search: Docker (for SearXNG). For the app as a window of its own: Rust and WebKitGTK 4.1. For the kernel and the editor: Nim 2.2.14.
 
@@ -57,22 +71,24 @@ The services expect it in `~/cerys`. For another place, change the paths in `ass
 
 ## 2. A model
 
-Cerys talks to one server, for everything. With [Ollama](https://ollama.com):
+If you have one in Ollama, or a `.gguf` file, that is all: she finds it by herself. Otherwise, with [Ollama](https://ollama.com):
 
 ```bash
 ollama pull qwen3:14b
 ```
 
-Her instructions and tools take about 20,000 tokens, so give the model a window of at least 32,000. Where Ollama runs as a system service, as its installer sets it up:
+[MODELS.md](MODELS.md) lists models to try by the graphics memory they need, with their licences.
 
-```bash
-sudo mkdir -p /etc/systemd/system/ollama.service.d
-printf '[Service]\nEnvironment=OLLAMA_CONTEXT_LENGTH=32768\n' | sudo tee /etc/systemd/system/ollama.service.d/window.conf
-sudo systemctl daemon-reload && sudo systemctl restart ollama
-```
+Then, once she runs (part 3): the app's Home offers it, and **Settings > Models** lists every model with the programs that can run it and whether it fits. In the terminal it is `/model`, and
+`/model qwen3` uses one. She tests a model first: does it answer, does it use tools, does it see pictures. A folder of your own is added in Settings > Models.
 
-Without a graphics card this works, but slowly: the first answer of a very small model took a minute and a half on eight processor cores. With another server, or another
-model, change this in `assistant/config/settings.toml`:
+**Ollama's window.** Her instructions and tools take about 22,000 tokens. Ollama gives a model far fewer by default and drops the beginning without a word, so a model chosen this way gets a window of its own:
+a second name in Ollama's list (`cerys-qwen3-14b:64k`) for the same files. Taking the model off her list removes it again.
+
+**llama.cpp** needs `llama-server` in your PATH. She starts it as a user service that can't reach any network. Ubuntu 24.04 forbids that, as it does the sandbox: there, start `llama-server --jinja -c 32768 -m <file>`
+yourself, and she finds it at port 8080.
+
+Without a graphics card this works, but slowly: reading her instructions for the first time took seven minutes with a 9B model on a processor. Take a small one. For another server, change this in `assistant/config/settings.toml`:
 
 ```toml
 [model]
@@ -81,7 +97,7 @@ name = "qwen3:14b"
 key_file = ""
 ```
 
-`/model test` in the terminal (part 4) says whether the model really uses her tools. Some only claim that they did.
+`/model test` in the terminal (part 4) says whether the model really uses her tools, and whether it makes things up. Some only claim that they did something.
 There is also an engine made for big models on one graphics card: [ENGINE.md](ENGINE.md).
 
 ## 3. Her brain
@@ -93,7 +109,7 @@ ASSISTANT_LOGIN=you@github scripts/setup_server.sh
 ```
 
 The script makes an access token in `config/secrets.toml` (only you can read it), starts SearXNG on `127.0.0.1:8888` in Docker, and downloads her voice (about 330 MB, from
-GitHub). `ASSISTANT_LOGIN` is the name you log in to Tailscale with; without Tailscale, any name will do. You can run it again.
+GitHub). Without Docker it leaves web search out; `WITHOUT="search voice"` leaves out what you name. `ASSISTANT_LOGIN` is the name you log in to Tailscale with; without Tailscale, any name will do. You can run it again.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -189,7 +205,29 @@ Talking to her on the phone needs nothing more. At your desk, the terminal's `/l
 for her name, and is off until you enable it. These two need packages and models of their own (`onnx-asr` and `kokoro-onnx`)
 and haven't been tried on a clean machine yet.
 
+## Backups
+
+One encrypted file with her memory and conversations, your notes, calendar, settings and keys, and what the Think Tank made:
+
+```bash
+cd ~/cerys/assistant
+.venv/bin/python scripts/backup.py make /media/usb-stick       # asks for a password
+.venv/bin/python scripts/backup.py check /media/usb-stick/cerys-<date>.backup
+```
+
+**Without the password nobody can open it, you neither.** Keep it on another disk. On a new computer, set Cerys up, stop her, and put it back; what was there before is moved aside, not deleted:
+
+```bash
+systemctl --user stop cerys
+.venv/bin/python scripts/backup.py restore cerys-<date>.backup --put-back
+systemctl --user start cerys
+```
+
+`restore FILE --to FOLDER` only unpacks it, to take one thing out. It never runs by itself. For a timer of your own there are `--password-file` and `--keep N`.
+
 ## Taking it off again
+
+`./install.sh --remove`, or by hand:
 
 ```bash
 systemctl --user disable --now cerys

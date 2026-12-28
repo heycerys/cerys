@@ -77,6 +77,7 @@ try:  # script mode (`python3 apps/cockpit/gateway.py`)
     from agents_control import AgentView, dispatch_agents  # type: ignore  # noqa: E402
     from tasks_control import TaskList, dispatch_tasks  # type: ignore  # noqa: E402
     from telegram_control import TelegramControl, dispatch_telegram  # type: ignore  # noqa: E402
+    from mcp_control import McpControl, dispatch_mcp  # type: ignore  # noqa: E402
     from skills_control import SkillsControl, dispatch_skills  # type: ignore  # noqa: E402
 except ImportError:  # package mode (`apps.cockpit.gateway`)
     from .attachments import AttachmentError, AttachmentStore  # noqa: E402
@@ -92,6 +93,7 @@ except ImportError:  # package mode (`apps.cockpit.gateway`)
     from .agents_control import AgentView, dispatch_agents  # noqa: E402
     from .tasks_control import TaskList, dispatch_tasks  # noqa: E402
     from .telegram_control import TelegramControl, dispatch_telegram  # noqa: E402
+    from .mcp_control import McpControl, dispatch_mcp  # noqa: E402
     from .skills_control import SkillsControl, dispatch_skills  # noqa: E402
 
 COOKIE = "cerys_session"
@@ -151,6 +153,7 @@ ALLOWED_COMMANDS = frozenset().union(*(kind.commands for kind in ADDONS.values()
     "upload", "discard_upload", "attachment_save", "attachment_folder",
     "picture", "picture_save", "picture_open", "paste_picture", "complete",
     "skills_list", "skill_get", "skill_save", "skill_switch", "skill_delete",
+    "mcp_list", "mcp_check", "mcp_add", "mcp_switch", "mcp_permission", "mcp_remove",
     "pty_open", "pty_input", "pty_resize", "pty_close",
     "brain_state", "brain_watch", "brain_voice", "brain_voices", "brain_voice_set",
     "brain_confirm", "brain_board", "brain_board_save", "brain_board_clear", "brain_board_send",
@@ -169,7 +172,7 @@ ALLOWED_COMMANDS = frozenset().union(*(kind.commands for kind in ADDONS.values()
     "settings_get", "settings_set", "settings_think", "settings_password", "settings_egress_clear",
     "slots_get", "slots_set", "slots_clear", "slots_activate", "slots_undo",
     "slots_retry", "slots_place_add", "slots_place_remove", "slots_plan", "slots_setup", "slots_setup_cancel",
-    "slots_api_models", "slots_api_add", "slots_api_key", "slots_api_remove",
+    "slots_api_models", "slots_api_add", "slots_api_key", "slots_api_remove", "slots_use", "slots_forget",
     "care_get", "care_status", "care_load", "care_unload", "care_test", "care_stop", "care_why", "care_pref",
     "care_history", "care_history_clear",
     "agents_get", "agents_set",
@@ -268,6 +271,7 @@ class SessionHost:
         self.tasks = TaskList(self.brain, demo=isinstance(session, FakeSession))
         self.telegram = TelegramControl(self.brain, demo=isinstance(session, FakeSession))
         self.skills = SkillsControl(self.brain, demo=isinstance(session, FakeSession))
+        self.mcp = McpControl(demo=isinstance(session, FakeSession))
         self.pty = PtyHost(hub, allowed={"shell"}, resolver=self._pty_surface)
         self.addons = addons if addons is not None else {name: kind(hub, demo=isinstance(session, FakeSession)) for name, kind in ADDONS.items()}
         self.editor = editor
@@ -1992,6 +1996,8 @@ def dispatch_command(host: SessionHost, data: dict) -> dict:
         return dispatch_tasks(host.tasks, kind, data)
     if kind.startswith("skill") and kind in ALLOWED_COMMANDS:
         return dispatch_skills(host.skills, kind, data)
+    if kind.startswith("mcp_") and kind in ALLOWED_COMMANDS:
+        return dispatch_mcp(host.mcp, kind, data)
     if kind.startswith("telegram_") and kind in ALLOWED_COMMANDS:
         return dispatch_telegram(host.telegram, kind, data)
     if kind.startswith("care_") and kind in ALLOWED_COMMANDS:

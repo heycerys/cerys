@@ -35,6 +35,9 @@ nothing. load_settings() gives every reader the same slots, so /model, the app a
 
 A model downloaded in the Terminal but never run there has no run config and no prepared pack; it is listed as "set it
 up in the Strata Terminal first".
+
+Ollama and llama.cpp can run her too (scripts/runners.py). Such a model is an entry in scripts/api_models.py with the runner's name in
+it; switch() makes it with one click (scripts/local_models.py: find, test, then the entry) and frees the card on the way, both ways.
 """
 from __future__ import annotations
 
@@ -54,6 +57,7 @@ from pathlib import Path
 
 import api_models
 import model_store
+import runners
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -84,6 +88,7 @@ def load_settings(path: Path | None = None) -> dict:
     e["strata_root"] = Path(str(e.get("strata_root") or "~/.local/share/strata")).expanduser()
     e["strata_data"] = Path(str(e.get("strata_data") or e["strata_root"] / "Strata-data")).expanduser()
     e["key_file"] = str((s.get("model") or {}).get("key_file") or "")
+    e["base_url"] = str((s.get("model") or {}).get("base_url") or "")
     e["slots"] = load_slots(e.get("slots") or [])
     return e
 
@@ -474,7 +479,11 @@ def catalog(e: dict, current: str | None = None, all_models: bool = False) -> li
         if entry["status"] == "ready" and (trial := load_trials().get(name)) and trial["ok"] is False:
             entry.update(status="failed", note=f"It didn't work when she tried it: {trial['why']}")
         out.append(entry)
+    asked: dict = {}
     for m in api_models.models():
+        if m["runner"]:
+            out.append(_runner_row(m, current, asked))
+            continue
         away = api_models.remote(m)
         locked_out = away and not api_models.key_set(m["id"])
         out.append({"name": m["id"], "title": m["title"], "current": m["id"] == current, "default": False, "pinned": True,
@@ -491,6 +500,32 @@ def catalog(e: dict, current: str | None = None, all_models: bool = False) -> li
                         "note": "downloaded in the Strata Terminal but never run there: run it once in the Terminal "
                                 "(it fetches its engine and prepares the model), then it can be switched to"})
     return out
+
+
+def _runner_row(m: dict, current: str | None, asked: dict) -> dict:
+    """A model that Ollama or llama.cpp runs for her, and whether it still can. `asked`: Ollama's answers, so it is asked once."""
+    row = {"name": m["id"], "title": m["title"], "current": m["id"] == current, "default": False, "pinned": True, "size_bytes": m["size_bytes"],
+           "kind": "api", "remote": False, "where": runners.TITLES[m["runner"]], "runner": m["runner"], "ref": m["ref"], "status": "ready", "note": "",
+           "tools": "yes" if m["tools"] else "help" if m["prompted"] else "no"}
+    runner = runners.of(m)
+    if m["runner"] == "ollama":
+        if runner.url not in asked:
+            asked[runner.url] = {x["ref"].removesuffix(":latest") for x in runner.models()} if runner.info()["running"] else None
+        has = asked[runner.url]
+        if has is None:
+            row.update(status="not_running", note="Ollama isn't running. Start it with: sudo systemctl start ollama")
+        elif m["ref"].removesuffix(":latest") not in has:
+            row.update(status="missing", note="Ollama doesn't have it any more.")
+    elif not runner.hers(m):
+        if runner._healthy(m["base_url"], "") is None:
+            row.update(status="not_running", note="You started this llama-server yourself, and it isn't running now.")
+    elif not Path(m["ref"]).is_file():
+        row.update(status="missing", note="Its file is gone.")
+    elif not runner.exe:
+        row.update(status="unusable", note="llama.cpp isn't installed any more.")
+    if row["status"] == "ready" and row["tools"] == "no":
+        row["note"] = "It can't use tools, so she can only talk with it."
+    return row
 
 
 def _slotted(e: dict, entries: list[dict], slots: list[dict | None], current: str | None) -> list[dict]:
@@ -869,23 +904,46 @@ def restart_engine(e: dict, name: str, say=print) -> None:
             time.sleep(0.5)
 
 
-def _switch_to_api(entry: dict, cur: str | None, agreed: bool) -> dict:
-    """Use a model the owner added. Her engine isn't touched: it keeps its model, for programs and for going back."""
+def _switch_to_api(e: dict, entry: dict, cur: str | None, agreed: bool, say=print) -> dict:
+    """Use a model the owner added. Her engine isn't touched: it keeps its model, for programs and for going back. One that a runner
+    on this computer has gets the graphics card first."""
     api = api_models.get(entry["name"])
     if api is None:
         raise ModelError("that API model isn't on the list any more")
+    if api["runner"]:
+        import local_models
+        api = local_models.bring_up(e, api, say)
+        if entry["name"] != cur:
+            api_models.set_active(api["id"], previous=cur if api_models.get(cur or "") else None)
+        return {"changed": entry["name"] != cur, "model": api["id"], "previous": cur, "title": api["title"], "tested": ""}
     if entry["name"] == cur:
         return {"changed": False, "model": cur, "previous": cur, "title": entry["title"], "tested": ""}
     if api_models.remote(api) and not agreed:
         raise NeedsConsent(api_models.consent(api))
-    api_models.set_active(api["id"])
+    api_models.set_active(api["id"], previous=cur if api_models.get(cur or "") else None)
     return {"changed": True, "model": api["id"], "previous": cur, "title": entry["title"], "tested": ""}
 
 
-def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool = False) -> dict:
+def _use_found(e: dict, target: str, cur: str | None, on: str, say=print) -> dict:
+    """A model on this computer that she never used: test it with the program that can run it, then use it everywhere. It goes in an
+    empty slot, if she has slots and one is empty."""
+    import local_models
+    row = local_models.find(e, target)
+    api, tested = local_models.adopt(e, row, on, say)
+    if api["id"] != cur:
+        api_models.set_active(api["id"], previous=cur if api_models.get(cur or "") else None)
+    mine = load_settings()["slots"]
+    slots = [*mine, None, None, None][:SLOTS] if any(mine) else []
+    if slots and None in slots and not any(s and s["name"] == api["id"] for s in slots):
+        slots[slots.index(None)] = _slot("api", api["id"])
+        save_slots(slots)
+    return {"changed": True, "model": api["id"], "previous": cur, "title": api["title"], "tested": tested}
+
+
+def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool = False, on: str = "") -> dict:
     """Switch her (everywhere) to the model `target` names. Returns {"changed", "model", "previous", "title"}. If her
     engine doesn't come back with it, the model she had is put back and the error says so. A model that runs somewhere
-    else needs `agreed`, each time (NeedsConsent says what to)."""
+    else needs `agreed`, each time (NeedsConsent says what to). `on`: the runner to use, when more than one can."""
     with switch_lock():
         if restart and engine_busy(e):
             raise ModelError("she is answering something right now; try again when she has finished")
@@ -899,12 +957,20 @@ def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool =
             except ModelError:
                 if target.strip().isdigit():
                     raise
-                entry = resolve(target, everything)
+                try:
+                    entry = resolve(target, everything)
+                except ModelError as err:
+                    if "matches" in str(err):
+                        raise
+                    return _use_found(e, target, cur, on, say)
+        if on and entry.get("runner") and on != entry["runner"]:
+            import local_models
+            return _use_found(e, local_models.same_model(e, entry), cur, on, say)
         if entry["status"] != "ready":
             raise ModelError(f"{entry['name']}: {entry['note']}")
         name = entry["name"]
         if entry.get("kind") == "api":
-            return _switch_to_api(entry, cur, agreed)
+            return _switch_to_api(e, entry, cur, agreed, say)
         was, cur = cur, engine_model()              # below, `cur` is her engine's model: what a failed switch goes back to
         # A model she has never run is tested on its first switch; one she has been running was tested by use.
         trial = restart and name != cur and os.environ.get("CERYS_NO_RESTART") != "1" and (load_trials().get(name) or {"ok": entry["pinned"] or None})["ok"] is not True
@@ -912,6 +978,8 @@ def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool =
         cfg = pin_model(e, name, say)
         if restart and name != cur:
             _wait_until_idle(e, say)
+        if restart:
+            runners.make_room(api_models.models(), None)      # what Ollama or llama.cpp holds for her: one big model fits
         saved = {file: _read_text(conf_dir() / file) for file in ("engine.json", "engine.prev.json")}
         changed = write_engine_config(cfg)
         if changed and restart:
@@ -937,10 +1005,10 @@ def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool =
 
 def previous_model() -> str | None:
     """The model before the last switch, for undo."""
-    if api_models.active():
-        return engine_model()
     if (api := api_models.previous()):
         return api
+    if api_models.active():
+        return engine_model()
     try:
         name = json.loads((conf_dir() / "engine.prev.json").read_text(encoding="utf-8")).get("model_name")
     except (OSError, ValueError, AttributeError):

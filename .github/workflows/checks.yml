@@ -73,6 +73,28 @@ jobs:
       - name: Her desk
         run: assistant/scripts/run_tests.sh desk
 
+  installer:
+    name: The installer (with systemd)
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - *namespaces
+      - name: Services of the user
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Set her up, see that she is awake, take her off
+        run: |
+          ./install.sh --check
+          ./install.sh --yes --packages --without voice --without search
+          ~/.local/bin/cerys --version
+          curl -s --retry 30 --retry-all-errors --retry-delay 2 http://127.0.0.1:8190/ | grep forbidden
+          ./install.sh --yes --remove
+          test ! -e ~/.config/systemd/user/cerys.service
+
   app:
     name: The app (gateway, login, encryption)
     runs-on: ubuntu-24.04

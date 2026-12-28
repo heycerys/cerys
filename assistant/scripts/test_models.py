@@ -16,7 +16,7 @@ os.environ.update({
     "CERYS_CONFIG_DIR": str(TMP / "conf"),
     "CERYS_REFLINK": "auto",          # temp folders may not do reflinks; production pins require them
     "CERYS_NO_RESTART": "1",         # no restart, no request to an engine; and the port below is a dead one
-    "CERYS_OLLAMA_DIR": str(TMP / "ollama"),
+    "CERYS_OLLAMA_DIR": str(TMP / "ollama"), "CERYS_RUNNER_OLLAMA_URL": "http://127.0.0.1:9", "CERYS_RUNNER_OWN_PORTS": "",
     "CERYS_LLAMA_SERVER": str(TMP / "llama" / "llama-server"),
     "ASSISTANT_DATA_DIR": str(TMP / "data"),
     "ASSISTANT_WORKSPACE": str(TMP / "workspace"),

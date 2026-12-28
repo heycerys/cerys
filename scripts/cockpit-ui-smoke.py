@@ -1097,6 +1097,24 @@ def main() -> int:
         driver.js("document.querySelector('.skill-row input').click(); true")
         driver.wait("!!document.querySelector('.skill-row.off')", 5)
         check(True, "a skill is written, kept and switched off")
+        # MCP servers, made up: nothing is started.
+        settings_section("MCP servers")
+        driver.wait("document.querySelectorAll('.mcp-row').length === 1", 5)
+        check("Sets VIDEO_KEY" in driver.js("return document.querySelector('.mcp-row').innerText"), "a server shows the names of its keys")
+        driver.js("window.__asked=[]; window.confirm = (t) => { window.__asked.push(t); return true; }; "
+                  "[...document.querySelectorAll('.scan-card button')].find(b=>b.textContent.trim()==='Add a server').click(); true")
+        driver.wait("!!document.querySelector('#mcp-name')", 5)
+        driver.js("for (const [id, v] of [['name','far'],['what','https://mcp.example.com/rpc']]) { const e=document.querySelector('#mcp-'+id); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); } true")
+        driver.wait("document.querySelector('.mcp-form').innerText.includes('leaves this computer')", 3)
+        driver.js("setTimeout(()=>document.querySelector('.mcp-form button[type=submit]').click(),50); true")
+        driver.wait("document.querySelector('[data-server=far] select')?.value === 'confirm'", 5)
+        check("leaves this computer" in driver.js("return window.__asked.join(' ')"), "adding an address says that things leave, and it asks each time")
+        driver.js("[...document.querySelectorAll('[data-server=demo-video] button')].find(b=>b.textContent.trim()==='Check').click(); true")
+        driver.wait("document.querySelector('[data-server=demo-video]').innerText.includes('with 2 tools')", 5)
+        shot("mcp")
+        driver.js("document.querySelector('[data-server=far] button[aria-label=\"Remove far\"]').click(); true")
+        driver.wait("document.querySelectorAll('.mcp-row').length === 1", 5)
+        check(True, "a server is checked and removed")
 
         settings_section("Telegram")
         driver.wait("!!document.querySelector('.telegram input[type=password]')", 5)
@@ -1121,8 +1139,13 @@ def main() -> int:
               f"only models that can run are offered, and one model fits in one slot: {options}")
         others = driver.js("return [...document.querySelectorAll('.others [data-model]')].map(r=>r.querySelector('.title').textContent"
                            " + ': ' + r.querySelector('.chip').textContent)")
-        check(others == ["Demo Gone: Files missing", "Demo New: Needs setup", "Demo Other Kind: Needs llama.cpp"],
+        check(others == ["Demo Gone: Files missing", "Demo New: Needs setup", "Demo Other Kind: Can be used", "Demo Too Big: Too big"],
               f"the others say in plain words what they need: {others}")
+        row = "[data-model=\"file-other\"]"
+        text = driver.js(f"return document.querySelector('{row}').innerText")
+        check("Fits on the graphics card" in text and "Ollama has it already" in text, f"whether it fits, and what runs it best: {text!r}")
+        check(driver.js(f"return [...document.querySelectorAll('{row} select option')].map(o=>o.textContent)") == ["Ollama", "llama.cpp"], "both programs can be chosen")
+        check(driver.js("return document.querySelectorAll('.first-model').length") == 0, "with a model in use, none is suggested")
         set_value(f"{slot(1)} select", "demo-spare", "change")
         driver.wait(f"(document.querySelector('{slot(1)}')?.innerText || '').includes('demo-spare')", 5)
         check(driver.js(f"return document.querySelector('{slot(2)}').classList.contains('active')"), "she still runs Model 2")
@@ -1138,8 +1161,8 @@ def main() -> int:
 
         # Setting up a new model: a plan first, then a question before any download, then ready.
         def press(label: str, within: str = ".setup-card") -> None:
-            driver.wait(f"[...document.querySelectorAll('{within} button')].some(b=>b.innerText.startsWith({json.dumps(label)}) && !b.disabled)", 5)
-            driver.js(f"[...document.querySelectorAll('{within} button')].find(b=>b.innerText.startsWith({json.dumps(label)})).click(); true")
+            # found and clicked in one step: between two, a button that is only there for a moment can go
+            driver.wait(f"(b => !!b && (b.click(), true))([...document.querySelectorAll('{within} button')].find(b=>b.innerText.startsWith({json.dumps(label)}) && !b.disabled))", 5)
 
         def card_says(text: str) -> None:
             driver.wait(f"(document.querySelector('.setup-card')?.innerText || '').includes({json.dumps(text)})", 6)
@@ -1197,6 +1220,23 @@ def main() -> int:
         set_value(f"{slot(3)} select", "demo-broken", "change")
         driver.wait(f"(document.querySelector('{slot(3)}')?.innerText || '').includes('demo-broken')", 5)
 
+        # One click on a model that Ollama has: it is tested, then she uses it, and it can be taken off her list again.
+        driver.js("window.asked = []; window.confirm = (text) => { window.asked.push(text); return true; }; true")
+        press("Use", "[data-model=\"file-other\"]")
+        driver.wait("(document.querySelector('.others [role=status]')?.innerText || '').includes('testing it with Ollama')", 5)
+        check("Ollama loads it" in driver.js("return window.asked[0]") and "keeps the model she has" in driver.js("return window.asked[0]"), "one click says what will happen")
+        driver.wait("(document.querySelector('[data-used]')?.innerText || '').includes('In use')", 6)
+        check("Ollama" in driver.js("return document.querySelector('[data-used]').innerText") and not driver.js("return !!document.querySelector('[data-model=\"file-other\"]')"),
+              "then she uses it, and it is listed once")
+        check(driver.js("return [...document.querySelectorAll('.topmeta .chip')].some(c=>c.innerText.trim() === 'local')"), "and nothing leaves this computer")
+        driver.js("document.querySelector('.others').scrollIntoView(); true")
+        shot("one-click")
+        press("Make active", slot(2))
+        driver.wait("(document.querySelector('[data-used]')?.innerText || '').includes('Take off')", 6)
+        press("Take off", "[data-used]")
+        driver.wait("!document.querySelector('[data-used]')", 5)
+        check(True, "a model can be taken off her list")
+
         driver.click_tab("Model")
         driver.wait("document.querySelector('#model-switch')?.value === '2'", 6)
         names = driver.js("return [...document.querySelectorAll('#model-switch option')].map(o=>o.textContent)")
@@ -1220,7 +1260,9 @@ def main() -> int:
         driver.wait("[...document.querySelectorAll('.tests button')].some(b=>b.textContent.includes('Stop the test'))", 4)
         driver.wait("document.querySelectorAll('.tests [data-score]').length === 2", 8)
         first = card(".tests [data-score]")
-        check(first.startswith("1. Demo Large") and "4 of 4" in first, f"the best model comes first: {first!r}")
+        check(first.startswith("1. Demo Large") and "4 of 4" in first and "Works well" in first and "8 of 8" in first, f"the best model comes first, with its grade: {first!r}")
+        check("Works well" in card("[data-model=\"demo-large\"]") and "Not tested" in card("[data-model=\"demo-coder\"]"), "the library says what is tested")
+        check("demo-small:9b" in card(".suggest") and "Nobody has put it through" in card(".suggest"), "a suggestion says that it isn't tested")
         press("What went wrong", ".tests")
         check("Open the calculator" in card(".tests .misses"), "a missed request can be looked at")
         cut = driver.js("return [...document.querySelectorAll('.model-view .table-wrap, .agents-view .agent')]"

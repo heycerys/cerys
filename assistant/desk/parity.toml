@@ -1,0 +1,193 @@
+# What each place can do: Cerys Desktop, the phone, and the CLI. One row for each feature, and each place says "yes" or "no: why".
+# "later" in a reason means that it is planned; the others are meant to stay so.
+#
+# Two tests keep it honest: tests/test_parity_table.py here (every slash command is in a row, and none is made up) and the app's
+# tests/test_parity_table.py (every command the window may send is in a row; "care_*" stands for all that begin so).
+
+[[feature]]
+name = "Talk to her, with files and pictures"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/attach", "/clear", "/copy", "/files", "/pictures", "/queue", "/help"]
+app_commands = ["input", "cancel", "snapshot", "heartbeat", "approval", "prompt", "complete", "queue_send_now", "queue_promote", "upload", "discard_upload", "attachment_*", "picture*", "paste_picture"]
+
+[[feature]]
+name = "A quick question beside the conversation"
+app = "yes"
+phone = "no: a new chat does the same there"
+cli = "yes"
+commands = ["/btw", "/clearbtw"]
+app_commands = ["btw_*"]
+
+[[feature]]
+name = "Modes: chat, plan, build, research, auto"
+app = "yes"
+phone = "no: they are about work in a project folder"
+cli = "yes"
+commands = ["/mode", "/plan", "/build", "/chat", "/auto", "/approve", "/research"]
+app_commands = ["next_mode", "set_mode"]
+
+[[feature]]
+name = "Work on code: look at changes, undo them, folders she may use"
+app = "yes"
+phone = "no: coding jobs are the way there"
+cli = "yes"
+commands = ["/edits", "/diff", "/revert", "/undo", "/rewind", "/roots", "/grant", "/ungrant", "/scan", "/focus", "/scratchpad"]
+app_commands = ["revert", "revert_all"]
+
+[[feature]]
+name = "Editor and terminal"
+app = "yes"
+phone = "no: too small for it"
+cli = "no: it runs in your terminal, beside your own editor"
+app_commands = ["editor_*", "pty_*", "surfaces"]
+
+[[feature]]
+name = "Choose her model"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/model"]
+app_commands = ["slots_*"]
+
+[[feature]]
+name = "Look after her models: load, test, compare, why she is slow, how long she thinks"
+app = "yes"
+phone = "no: a test takes minutes and needs the graphics card to itself"
+cli = "yes"
+commands = ["/think"]
+app_commands = ["care_*", "model_*", "settings_think"]
+
+[[feature]]
+name = "Settings"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/settings", "/theme"]
+app_commands = ["settings_get", "settings_set", "settings_password", "settings_health"]
+
+[[feature]]
+name = "MCP servers: other programs' tools"
+app = "yes"
+phone = "no: a server is a program on the computer, so it is added there; she uses its tools on the phone too"
+cli = "yes"
+commands = ["/mcp"]
+app_commands = ["mcp_*"]
+
+[[feature]]
+name = "Skills"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/skill"]
+app_commands = ["skills_list", "skill_*"]
+
+[[feature]]
+name = "Voice"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/voice", "/listen", "/mic"]
+app_commands = ["brain_voice", "brain_voices", "brain_voice_set"]
+
+[[feature]]
+name = "Her shape, and the sketchboard"
+app = "yes"
+phone = "yes"
+cli = "no: a terminal can't draw them"
+app_commands = ["brain_state", "brain_watch", "brain_confirm", "brain_board*", "brain_prefs_set"]
+
+[[feature]]
+name = "Memory"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/remember", "/memory", "/goals"]
+
+[[feature]]
+name = "Conversations kept, to go on with"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/sessions", "/resume", "/save", "/load", "/compact", "/context", "/usage"]
+app_commands = ["data_delete"]
+
+[[feature]]
+name = "Agents at work, and coding jobs"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/agents", "/subagent"]
+app_commands = ["agents_*"]
+
+[[feature]]
+name = "Tasks that run by themselves"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/tasks"]
+app_commands = ["tasks_*"]
+
+[[feature]]
+name = "Planner: calendar and notes"
+app = "yes"
+phone = "yes"
+cli = "no: she reads and adds when asked; /planner comes later"
+app_commands = ["planner_*"]
+
+[[feature]]
+name = "Network log"
+app = "yes"
+phone = "yes"
+cli = "no: /network comes later"
+app_commands = ["egress", "settings_egress_clear"]
+
+[[feature]]
+name = "Backup"
+app = "no: scripts/backup.py; a page comes later"
+phone = "no: it is made on the computer"
+cli = "no: scripts/backup.py; /backup comes later"
+
+[[feature]]
+name = "Telegram"
+app = "yes"
+phone = "yes"
+cli = "yes"
+commands = ["/telegram"]
+app_commands = ["telegram_*"]
+
+[[feature]]
+name = "Think Tank"
+app = "yes"
+phone = "no: only what is running, on the overview"
+cli = "no: it has a command of its own"
+app_commands = ["thinktank_*"]
+
+[[feature]]
+name = "Encrypted data: lock and unlock"
+app = "yes"
+phone = "yes"
+cli = "no: the app's own command does it"
+app_commands = ["state_*"]
+
+[[feature]]
+name = "Keys for programs that use her model"
+app = "yes"
+phone = "no: a key is shown once, on the computer that needs it"
+cli = "no: scripts/model_keys.py"
+app_commands = ["settings_keys", "settings_key_*"]
+
+[[feature]]
+name = "What she may do: rules, sandbox, tools"
+app = "no: the Repl tab has the commands"
+phone = "no: her commands there always ask or are on a fixed list"
+cli = "yes"
+commands = ["/permissions", "/sandbox", "/tools", "/selfedit"]
+
+[[feature]]
+name = "Search in the project's files by meaning"
+app = "no: the Repl tab has the commands"
+phone = "no: it is about a project folder"
+cli = "yes"
+commands = ["/index", "/search", "/clearindex"]

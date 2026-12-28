@@ -51,13 +51,14 @@ It says what it can't see, too: a program it doesn't recognise in a command of h
 | Coding jobs: their task and log | 30 days after they end |
 | Reminders | 30 days after they were due |
 | Memory, notes, calendar | Until you delete them |
+| How fast her last 50 answers were, with Ollama or llama.cpp: counts and times, no words | In memory, until you log out |
 | The Think Tank's questions, runs, councils and reports (`think-tank/data`, `think-tank/reports`) | Until you delete them |
 | The editor's crash copies of unsaved text | Until you save or close the file |
 
 The times are in `[privacy]` of `assistant/config/settings.toml`. **Forget everything**, in the phone app's settings, deletes all of it except your notes, files and memory, and what the Think Tank keeps.
 
 Folders are readable by you only (`0700`), files too (`0600`). Files whose names say that they hold secrets (`.env`, `*.key`, `*password*` and so on) are refused by her tools,
-so they never reach the model, the history or a backup.
+so they never reach the model, the history or a backup. (A backup does hold her own keys and settings, encrypted; it says which files of yours it left out.)
 
 ## Encryption
 
@@ -70,7 +71,7 @@ log and the sketchboard. The phone can open them for a while with the same passw
 
 - Protect you from somebody who is logged in as you, or from another program running as you.
 - Stop a model from misunderstanding. That is what asking first, undo and the sandbox are for.
-- Bring anything back. There are no backups yet; that is on the [roadmap](../ROADMAP.md).
+- Bring back what you never backed up. A [backup](INSTALL.md#backups) is one encrypted file that you make yourself; none is made on its own, and without its password it is lost.
 - Speak for other companies: Telegram, Anthropic, Apple, Google and search engines have rules of their own.
 
 ## Checking it yourself

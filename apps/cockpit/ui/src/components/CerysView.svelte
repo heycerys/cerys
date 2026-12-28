@@ -133,7 +133,7 @@
 
   async function offer() {
     const before = text.slice(0, textarea?.selectionStart ?? text.length), mine = ++asked;
-    if (!/^\/[\w-]*$|(?:^|[\s(\[])@(?:"[^"\n]*|[^\s@"]*)$/.test(before)) { menu = []; return; }
+    if (!/^\/[\w-]*$|^\/(?:settings|config|mcp) [^\n]*$|(?:^|[\s(\[])@(?:"[^"\n]*|[^\s@"]*)$/.test(before)) { menu = []; return; }
     try {
       const got = await onCommand({ type: "complete", text: before });
       if (mine !== asked) return;
@@ -144,10 +144,10 @@
   }
 
   function take(item) {
-    const at = textarea?.selectionStart ?? text.length, rest = text.slice(at), start = text.slice(0, at - item.back) + item.insert + (item.label.endsWith("/") ? "" : " ");
+    const at = textarea?.selectionStart ?? text.length, rest = text.slice(at), start = text.slice(0, at - item.back) + item.insert + (/[/ ]$/.test(item.label + item.insert) ? "" : " ");
     text = start + rest.replace(/^ /, "");
     menu = [];
-    tick().then(() => { textarea?.focus(); textarea?.setSelectionRange(start.length, start.length); if (item.label.endsWith("/")) offer(); });
+    tick().then(() => { textarea?.focus(); textarea?.setSelectionRange(start.length, start.length); if (item.label.endsWith("/") || item.insert.endsWith(" ")) offer(); });
   }
 
   /** A picture in the clipboard goes with the message; [picture 1] stands for it. The window doesn't always get it, then her desk reads it. */

@@ -18,12 +18,16 @@ The snapshot prefers ``/v1/telemetry`` schema 1, falls back to
 ``/metrics`` + ``/v1/status`` (or status-only) and merges extended facts from
 ``/metrics`` when that endpoint is authorized. Missing values stay ``None``;
 nothing is turned into a made-up zero.
+
+When Ollama or llama.cpp runs her model, there is no telemetry server: the page then shows what that program says about
+its memory, and her own last answers in numbers, which her brain and the Repls count (Cerys's scripts/runners.py and model_live.py).
 """
 
 from __future__ import annotations
 
 import copy
 import http.client
+import importlib.util
 import json
 import math
 import os
@@ -636,6 +640,67 @@ def _api_model(folder: Path) -> tuple[str | None, dict[str, str]]:
     return (active if active in names else None), names
 
 
+def _runner_entry(folder: Path, active: str | None) -> dict | None:
+    """The active model's entry, when a program on this computer runs it for her (Cerys's scripts/api_models.py checks it fully)."""
+    if not active:
+        return None
+    try:
+        rows = json.loads(_read_small_file(folder / "api-models.json") or "{}").get("models")
+        row = next(r for r in rows if isinstance(r, dict) and r.get("id") == active)
+        if row.get("runner") not in ("ollama", "llamacpp") or row.get("on_this_computer") is not True:
+            return None
+        validate_url(str(row["base_url"]).removesuffix("/v1"))      # only ever this computer
+        if not all(isinstance(row.get(k), str) and row[k] for k in ("title", "model", "ref")):
+            return None
+        return {**row, "pictures": row.get("pictures") is True, "size_bytes": _int(row.get("size_bytes")) or 0, "context": _int(row.get("context")) or 0}
+    except (ValueError, KeyError, TypeError, AttributeError, StopIteration, RecursionError):
+        return None
+
+
+_cerys_modules: dict[Path, Any] = {}
+
+
+def _cerys_module(folder: Path, name: str) -> Any:
+    """One of Cerys's own files that need nothing but the standard library, loaded by its path."""
+    path = folder / f"{name}.py"
+    if path not in _cerys_modules:
+        spec = importlib.util.spec_from_file_location(f"cockpit_cerys_{name}", path)
+        if spec is None or spec.loader is None or not path.is_file():
+            raise ValueError("this Cerys is too old for that")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _cerys_modules[path] = module
+    return _cerys_modules[path]
+
+
+def runner_core(entry: dict, state: dict, hw: dict, rows: list[dict], now: float) -> dict:
+    """The same bounded snapshot shape for a model that Ollama or llama.cpp runs. What nobody counts stays empty."""
+    title = {"ollama": "Ollama", "llamacpp": "llama.cpp"}[entry["runner"]]
+    speed = lambda n, ms: round(n * 1000 / ms, 1) if n and ms else None  # noqa: E731
+    requests = [{
+        "time": r.get("at"), "duration_s": (r.get("total_ms") or 0) / 1000 or None, "prompt_tokens": r.get("read"), "reused": r.get("reused"),
+        "output_tokens": r.get("written"), "prompt_ms": r.get("read_ms"), "decode_ms": r.get("write_ms"),
+        "first_engine_token_s": None if r.get("first_ms") is None else r["first_ms"] / 1000, "decode_tok_s": speed(r.get("written"), r.get("write_ms")),
+    } for r in reversed(rows)]
+    total = lambda k: sum(r[k] for r in rows if isinstance(r.get(k), (int, float))) if any(r.get(k) is not None for r in rows) else None  # noqa: E731
+    cards = hw.get("cards") or []
+    metrics = {
+        "time": now, "live": {"state": "idle" if state["loaded"] else "unloaded"}, "requests": requests,
+        "engine": {"model": entry["title"], "max_context": state["context"] or entry["context"] or None, "engine": title, "images": entry["pictures"]},
+        "hardware": {"ram_used": hw.get("ram_used") or None, "ram_total": hw.get("ram") or None,
+                     "gpus": [{"index": i, "name": c["name"], "mem_used": c["used"], "mem_total": c["total"]} for i, c in enumerate(cards)],
+                     **({"gpu_mem_used": cards[0]["used"], "gpu_mem_total": cards[0]["total"]} if cards else {})},
+        "hardware_static": {"gpu_name": cards[0]["name"], "gpu_count": len(cards)} if cards else {},
+        "totals": {"since": rows[0].get("at") if rows else None, "requests": len(rows) or None, "prompt_tokens": total("read"), "output_tokens": total("written"),
+                   "decode_ms": total("write_ms"), "prompt_ms": total("read_ms"), "reused": total("reused")},
+    }
+    status = {"service": title, "model": entry["title"], "loaded": state["loaded"], "cache_max_tokens": state["context"] or entry["context"] or None,
+              "vision": {"enabled": entry["pictures"]}}
+    core = normalize_legacy(metrics, status)
+    core["source"] = "runner"
+    return core
+
+
 def _discover_cerys() -> dict | None:
     """Read Cerys's local settings/engine.json (read-only) to find her Strata door, key and model slots."""
     if tomllib is None:
@@ -688,9 +753,11 @@ def _discover_cerys() -> dict | None:
             name = _short(item, 160) if isinstance(item, str) else None
             if name and name not in slots:
                 slots.append(name)
-    if not any(slots) and engine_cfg is None:
+    api_active, api_names = _api_model(engine_cfg_path.parent)
+    runner = _runner_entry(engine_cfg_path.parent, api_active)
+    if not any(slots) and engine_cfg is None and runner is None:
         return None
-    endpoint = _discovered_endpoint(model.get("base_url"), engine.get("port"))
+    endpoint = _discovered_endpoint(runner["base_url"] if runner else model.get("base_url"), engine.get("port"))
     if endpoint is None:
         return None
     active_model = None
@@ -702,7 +769,6 @@ def _discover_cerys() -> dict | None:
     if isinstance(model.get("name"), str):
         default_model = _short(model.get("name"), 160)
     key = _read_cerys_key(key_path) if key_path is not None else ""
-    api_active, api_names = _api_model(engine_cfg_path.parent)
     labels = {**_slot_labels(engine), **api_names}
     return {
         "available": True,
@@ -713,6 +779,8 @@ def _discover_cerys() -> dict | None:
         "key_source": "cerys" if key else "none",
         "active_model": active_model,
         "api_active": api_active,
+        "runner": runner,
+        "scripts": settings_path.resolve().parent.parent / "scripts",
         "default_model": default_model,
         "slots": [{"id": name, "label": labels.get(name) or name} if name else None for name in slots],
     }
@@ -2428,6 +2496,8 @@ class ModelController:
             if discovery:
                 cfg = self._effective_config(cfg, discovery)
             now = self._clock()
+            if discovery and discovery.get("runner"):
+                return self._runner_snapshot(discovery, cfg, keys, exists, now)
             try:
                 telemetry_key, _tsource = _credential_info("telemetry", cfg, keys, discovery)
                 metrics_key, _msource = _credential_info("metrics", cfg, keys, discovery)
@@ -2508,6 +2578,28 @@ class ModelController:
             self._last_snapshot = copy.deepcopy(payload)
             return payload
 
+    def _runner_snapshot(self, discovery: dict, cfg: dict, keys: dict, exists: bool, now: float) -> dict:
+        entry, scripts = discovery["runner"], discovery["scripts"]
+        if self._last_snapshot is not None and self._last_snapshot.get("source") != "runner":
+            self._last_snapshot = None                  # an engine's old numbers aren't this model's
+        try:
+            state = _cerys_module(scripts, "runners").state(entry)
+            hw = _cerys_module(scripts, "model_fit").hardware()
+            rows = _cerys_module(scripts, "model_live").rows_of(entry["id"])
+        except Exception as exc:  # noqa: BLE001 - a page about a program must not break with it
+            return self._failure_snapshot("disconnected", f"her model can't be looked at ({type(exc).__name__})", cfg, keys, exists, discovery=discovery)
+        if not state["running"]:
+            return self._failure_snapshot("disconnected", {"ollama": "Ollama isn't running"}.get(entry["runner"], "llama.cpp isn't running"), cfg, keys, exists,
+                                          discovery=discovery)
+        core = runner_core(entry, state, hw, rows, now)
+        payload = _complete_snapshot(core, metrics_available=True, metrics_status="available", metrics_error="")
+        payload["model_slots"] = {**_model_slots_view(discovery, payload), "target_model": None, "switching": False}
+        self._record_device_history(payload)
+        payload["connection"] = self._connection_snapshot(cfg, keys, exists, state="connected", error="", sampled_at=now, sample_age_s=0,
+                                                          metrics_available=True, metrics_status="available", metrics_error="", discovery=discovery)
+        self._last_snapshot = copy.deepcopy(payload)
+        return payload
+
     def live_usage(self, timeout: float = LIVE_USAGE_TIMEOUT) -> dict | None:
         """The Repl's in-flight token view: one /v1/telemetry read, nothing recorded.
 
@@ -2523,6 +2615,8 @@ class ModelController:
             except ValueError:
                 return None
             discovery = self._discovery(exists)
+            if discovery and discovery.get("runner"):
+                return None                             # Ollama and llama.cpp have nothing to say about an answer that is under way
             if discovery:
                 cfg = self._effective_config(cfg, discovery)
             try:

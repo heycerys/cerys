@@ -8,13 +8,14 @@ keeps Ollama's prompt cache useful.
 The brain is the one writer: the phone's `remember` tool and the desk Repls (over /api/memory/remember
 and /api/memory/forget, via desk/brain_link.py) all land here, so there is one format and one dedup
 whatever device she is on. Facts are kept under a `## Facts` heading as `- [YYYY-MM-DD] text`. Secrets
-are scrubbed before anything is stored (`_redact`, mirroring desk/safety.py — keep the two in sync).
+are scrubbed before anything is stored (`_redact`: desk/redact_rule.py, the same file the Repls use).
 """
+import importlib.util
 import re
 import time
 from datetime import datetime
 
-from .config import NOTES_DIR, settings
+from .config import NOTES_DIR, ROOT, settings
 from .tools.sandbox import safe_read, safe_write
 
 MEMORY_PATH = NOTES_DIR / "memory.md"
@@ -27,27 +28,16 @@ PROFILE_SECTION = "## Profile"
 # dated facts then fill what's left, newest first. Desk side mirrors _split/_assemble — keep in sync.
 PROFILE_MAX = int(settings.get("memory", {}).get("profile_max_chars", 1500))
 
-# Mirrors desk/safety.py SECRET_PATTERNS so a fact learned on the phone is scrubbed the same way as one
-# learned at the desk. If you change one, change the other.
-_SECRET_PATTERNS = [
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)),
-    ("aws_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b")),
-    ("openai_style_key", re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}\b")),
-    ("slack_token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b")),
-    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
-    ("assignment", re.compile(r"(?i)(\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY)[A-Z0-9_]*\s*[=:]\s*)([^\s\"',;\\]+)")),
-]
+
+def _load_redact():
+    """Keys and passwords are blanked out by the Repls' own rule (desk/redact_rule.py), so a fact learned on the phone is scrubbed the same way."""
+    spec = importlib.util.spec_from_file_location("server_redact_rule", ROOT / "desk" / "redact_rule.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.redact
 
 
-def _redact(text: str) -> str:
-    """Replace detected secrets before anything is stored."""
-    for kind, rx in _SECRET_PATTERNS:
-        if kind == "assignment":
-            text = rx.sub(lambda m: m.group(1) + "[REDACTED:secret]", text)
-        else:
-            text = rx.sub(f"[REDACTED:{kind}]", text)
-    return text
+_redact = _load_redact()
 
 
 def read(limit: int = MAX_STORED) -> str:

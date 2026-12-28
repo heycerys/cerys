@@ -10,7 +10,7 @@ export function inMinutes(seconds) {
 /** What her engine is doing, in one line. `left`: seconds until it unloads by itself, counted down here. */
 export function memoryLine(status, left) {
   if (!status) return "";
-  if (!status.answering) return "Her engine isn't answering";
+  if (!status.answering) return `${status.runs_on && status.runs_on !== "Strata" ? status.runs_on : "Her engine"} isn't answering`;
   if (!status.loaded) return "Not in memory. It loads with her next answer";
   if (status.busy) return "In memory, and she is answering";
   return left === null || left === undefined ? "In memory" : `In memory, unloads by itself ${inMinutes(left)}`;
@@ -27,6 +27,9 @@ export const contextLabel = (tokens) => `${Math.round(tokens / 1024)}k tokens`;
 
 /** The colour of one part of a score, {right, of}: good, warn or crit. */
 export const scoreTone = ({ right, of }) => (right === of ? "good" : right / of >= 0.75 ? "warn" : "crit");
+
+/** The colour of a model's grade (model_tools.GRADES): "well", "slips" or "talks". */
+export const gradeTone = (grade) => ({ well: "good", slips: "warn", talks: "crit" })[grade] || "";
 
 /** Where a model stands: "Model 2", "In use", "In no slot". */
 export function standing(m) {

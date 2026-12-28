@@ -6,8 +6,8 @@
 import {
   DAY_REMINDERS, EVENT_COLORS, REMINDERS, REPEATS, addDays, addMinutes, addMonths, byDay, dayLabel, firstWeekday, fromForm, isDay,
   isTime, minutesBetween, monthGrid, monthLabel, newEvent, shortDay, splitTags, toForm, todayKey, weekdayLabels, whenLabel,
-} from './planner-dates.js?v=cerys27';
-import * as Tasks from './tasks.js?v=cerys27';
+} from './planner-dates.js?v=cerys28';
+import * as Tasks from './tasks.js?v=cerys28';
 
 const SPAN = 30;                    // days in one part of the list
 const SAVE_AFTER = 1200;            // ms of quiet before a note is saved

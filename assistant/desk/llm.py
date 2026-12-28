@@ -7,8 +7,10 @@
   * ollama — local models via /api/chat (CERYS_MODEL=ollama:<model>). Native tool-calling
              models get a real JSON tool schema; models without tool support fall back to prompt mode (fenced
              ```tool blocks, parsed by parsing.py). /model never offers them.
-  * api    — a model the owner added by its address and key (../scripts/api_models.py). It may run somewhere else, so only
-             a frontend the owner is talking in uses it (follow_api), and only for a conversation started for it (may_send).
+  * api    — an entry of ../scripts/api_models.py. Either a model that Ollama or llama.cpp runs on this computer for her
+             (../scripts/runners.py): that one is used by everything, like her engine. Or one the owner added by its address and
+             key: it may run somewhere else, so only a frontend the owner is talking in uses it (follow_api), and only for a
+             conversation started for it (may_send).
 """
 
 import importlib.util
@@ -51,7 +53,7 @@ def capabilities(model: tuple[str, str]) -> dict:
     caps = {"tools": False, "thinking": False}
     if provider == "api":                    # what the test found when the owner added it; may change, so not cached
         entry = api_models.get(mid)
-        return {"tools": bool(entry and entry["tools"]), "thinking": False}
+        return {"tools": bool(entry and entry["tools"]), "thinking": bool(entry and entry["runner"] and entry["thinking"])}
     if provider == "cerys":                  # her engine: native tools, Qwen4 thinking levels
         caps = {"tools": True, "thinking": True}
         _caps_cache[key] = caps
@@ -118,12 +120,21 @@ def _load_script(name: str):
 
 
 api_models = _load_script("api_models")
+runners = _load_script("runners")                # Ollama and llama.cpp, for the entries they have
+model_live = _load_script("model_live")
 model_store = _load_script("model_store")        # the owner's settings for each model (thinking, context)
 job_words = _load_script("job_words")            # reads "start a coding job called X in Y"
 
 # Only a frontend the owner is talking in follows an API model (CerysSession sets this). Headless runs, jobs and anything else
-# that imports this file stay on her engine, on this computer (the owner's choice: the phone and the app yes, programs no).
+# that imports this file stay on this computer (the owner's choice: the phone and the app yes, programs no): on her engine, or on the model
+# that a runner here has.
 follow_api = False
+
+
+def _followed() -> dict | None:
+    """The active entry, if this process may use it."""
+    entry = api_models.active()
+    return entry if entry and (follow_api or entry["runner"]) else None
 
 # Bound by cerys.py: raises LLMError unless this conversation was started for exactly this model. Unbound means refuse, so no
 # code path can send a conversation out by accident.
@@ -135,7 +146,7 @@ def live_model(model: tuple[str, str]) -> tuple[str, str]:
     """A session's model as it is right now, wherever it was switched: the active API model, or the one her engine runs."""
     if model[0] not in ("cerys", "api"):
         return model
-    if follow_api and (entry := api_models.active()):
+    if entry := _followed():
         return ("api", entry["id"])
     return ("cerys", cerys_model_id())
 
@@ -153,8 +164,19 @@ def model_title(model: tuple[str, str]) -> str:
     return entry["title"] if entry else model[1]
 
 
+def runs_on(model: tuple[str, str]) -> str:
+    """"Ollama" or "llama.cpp", when one of them runs this model here for her; else ""."""
+    entry = api_models.get(model[1]) if model[0] == "api" else None
+    return runners.TITLES[entry["runner"]] if entry and entry["runner"] else ""
+
+
+def has_engine() -> bool:
+    """Whether her own engine was ever set up here (else she needs Ollama or llama.cpp)."""
+    return _engine_config_path(config.load()).exists()
+
+
 def _api_context() -> int | None:
-    entry = api_models.active() if follow_api else None
+    entry = _followed()
     return entry["context"] if entry else None
 
 
@@ -162,7 +184,7 @@ config.api_context = _api_context
 
 
 def _model_context(cfg: dict) -> int | None:
-    entry = api_models.active() if follow_api else None
+    entry = _followed()
     return model_store.pref(entry["id"] if entry else cerys_model_id(cfg))["context"]
 
 
@@ -269,7 +291,7 @@ def _run_on_brain(script: str, args: list[str], on_line=None, on_start=None) -> 
 
 
 def her_models() -> dict:
-    """{"current", "default", "models": [...]} — every model her Strata engine could run (use_model.py's catalog)."""
+    """{"current", "default", "models": her slots, "others": what else Ollama, llama.cpp or Strata could run here, "start"}."""
     return _run_use_model([], timeout=120)
 
 
@@ -294,6 +316,11 @@ def model_places(add: str | None = None, remove: str | None = None) -> dict:
 def retry_model(name: str) -> dict:
     """Let a model that didn't work on its first switch be tried again."""
     return _run_use_model(["--retry", name], timeout=60)
+
+
+def forget_model(name: str, on: str = "") -> dict:
+    """Take a model of Ollama or llama.cpp off her list. The model itself stays. `on`: with which of the two, if she has it with both."""
+    return _run_use_model(["--forget", name, *(["--on", on] if on else [])], timeout=120)
 
 
 def plan_setup(ident: str) -> dict:
@@ -327,12 +354,12 @@ def _phone_is_idle() -> None:
 
 
 def switch_model(target: str | None = None, *, default: bool = False, undo: bool = False, agreed: bool = False,
-                 on_line=None) -> dict:
-    """Switch her everywhere (phone, the app, REPL). target: a number as /model lists them, or a name. A model that runs
-    somewhere else raises ModelSwitchError with `consent`; `agreed` says the owner agreed to exactly that, this time."""
+                 on: str = "", on_line=None) -> dict:
+    """Switch her everywhere (phone, the app, REPL). target: a number as /model lists them, or a name. One she never used is tested first;
+    `on` picks the program that runs it (ollama, llamacpp), when more than one can. A model that runs somewhere else raises ModelSwitchError with `consent`; `agreed` says the owner agreed to exactly that, this time."""
     _phone_is_idle()
     args = ["--default"] if default else ["--undo"] if undo else [str(target)]
-    return _run_use_model(args + (["--agreed"] if agreed else []), on_line=on_line)
+    return _run_use_model(args + (["--on", on] if on else []) + (["--agreed"] if agreed else []), on_line=on_line)
 
 
 # ---------------------------------------------------------------------------
@@ -371,6 +398,7 @@ def _cerys_wake(cfg: dict) -> None:
     try:
         if requests.get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
             return
+        runners.make_room(api_models.models(), None)
         old = os.environ.get("CERYS_UNLOAD_OLLAMA_MODEL", "")
         if old:
             requests.post("http://127.0.0.1:11434/api/generate", json={"model": old, "keep_alive": 0}, timeout=20)
@@ -645,7 +673,7 @@ def chat(messages: list[dict], system: str, *, model: tuple[str, str] | None = N
         return _chat_cerys(messages, system, cerys_model_id(fresh=True), think, tools_schema, on_token, on_thinking,
                            should_stop=should_stop)
     if provider == "api":
-        return _chat_api(messages, system, mid, tools_schema, on_token, on_thinking, should_stop=should_stop)
+        return _chat_api(messages, system, mid, tools_schema, on_token, on_thinking, think=think, tool_names=tool_names, should_stop=should_stop)
     raise LLMError(f"unknown model provider '{provider}' (her engine is 'cerys')")
 
 
@@ -865,10 +893,35 @@ class _BearerAuth(requests.auth.AuthBase):
         return r
 
 
-def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, should_stop=None) -> dict:
-    """One turn on an API model (OpenAI-compatible, streamed). There is nothing to fall back to, on purpose."""
+_runner_checked: dict = {"id": None, "at": 0.0}
+
+
+def _runner_wake(entry: dict) -> None:
+    """Before Ollama or llama.cpp answers for her: her engine lets go of the graphics card, and llama.cpp is started (the brain does the
+    same, server/llm.py _ensure_runner). At most every 10 s."""
+    if _runner_checked["id"] == entry["id"] and time.monotonic() - _runner_checked["at"] < 10:
+        return
+    cfg = config.load()
+    try:
+        if not runners.state(entry)["loaded"]:
+            if config.engine_is_here(cfg) and _engine_config_path(cfg).exists():
+                try:
+                    if requests.get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
+                        requests.post(f"{cfg['cerys_url']}/unload", json={}, headers=_cerys_headers(cfg), timeout=60)
+                except (requests.RequestException, ValueError):
+                    pass
+            runners.make_room(api_models.models(), entry["id"])
+        runners.ready(entry, api_models.key(entry["id"]), lambda line: notice(f"[dim]{line}[/dim]"))
+    except runners.RunnerError as e:
+        raise LLMError(f"{entry['title']}: {e}") from None
+    _runner_checked.update(id=entry["id"], at=time.monotonic())
+
+
+def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, think="off", tool_names=None, should_stop=None) -> dict:
+    """One turn on an API model or on one that a runner here has (OpenAI-compatible, streamed). There is nothing to fall back to, on
+    purpose."""
     entry = api_models.get(ident)
-    if entry is None or not follow_api:
+    if entry is None or not (follow_api or entry["runner"]):
         raise LLMError("that API model isn't on the list any more; choose another with /model")
     if api_models.remote(entry):
         may_send(ident)
@@ -879,16 +932,20 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, s
         payload["tools"] = tools_schema
     if entry["usage"]:
         payload["stream_options"] = {"include_usage": True}
+    if entry["runner"]:
+        payload.update({"temperature": 0.6, "top_p": 0.95, **runners.extras(entry, str(think))})
+        _runner_wake(entry)
     body = json.dumps(payload).encode("utf-8")
     secret, title = api_models.key(ident), entry["title"]
     acc, response_text, stopped, thinking_started, size = _OpenAIToolAccumulator(), "", False, False, 0
     usage = {"prompt": 0, "eval": 0, "llm_calls": 1}
-    succeeded = False
+    succeeded, t0, first_s, counted, timings = False, time.monotonic(), None, None, None
     session = requests.Session()
     session.trust_env = not api_models.loopback(api_models.host_of(entry))      # the owner's proxy, if one is set
     try:
         with session.post(f"{entry['base_url']}/chat/completions", data=body, headers={"Content-Type": "application/json"},
-                          auth=_BearerAuth(api_models.headers(entry)), stream=True, timeout=(15, 300),
+                          auth=_BearerAuth(api_models.headers(entry)), stream=True,
+                          timeout=(15, runners.LOAD_S if entry["runner"] else 300),       # without a graphics card the first reading takes minutes
                           allow_redirects=False) as r:
             if r.status_code != 200:
                 raise LLMError(f"{title}: {api_models.explain(r.status_code, r.raw.read(65536, decode_content=True), secret)}")
@@ -913,7 +970,9 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, s
                     continue
                 if chunk.get("error"):
                     raise LLMError(f"{title}: {api_models.explain(500, data, secret)}")
+                timings = chunk.get("timings") or timings
                 if isinstance(chunk.get("usage"), dict):
+                    counted = chunk["usage"]
                     usage.update(prompt=chunk["usage"].get("prompt_tokens", 0) or 0,
                                  eval=chunk["usage"].get("completion_tokens", 0) or 0)
                 choices = chunk.get("choices") or []
@@ -925,6 +984,8 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, s
                     if on_thinking and not thinking_started:
                         thinking_started = True
                         on_thinking()
+                if first_s is None and delta:
+                    first_s = time.monotonic() - t0
                 token = delta.get("content") or ""
                 if token:
                     response_text += token
@@ -938,12 +999,25 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, s
     finally:
         session.close()
         api_models.log(entry, len(body), succeeded)
+    if entry["runner"] and not stopped:
+        _count(ident, model_live.counts(counted, timings, first_s, time.monotonic() - t0))
     raw = acc.result()
+    if not entry["tools"] and tool_names and not stopped:      # no tool calls of its own: she writes them, and they are read here
+        raw = [{"name": c["tool"], "arguments": c["args"], "id": f"call_{i}"} for i, c in enumerate(extract_tool_calls(response_text, tool_names))]
     result = {"content": response_text, "tool_calls": [{"tool": c["name"], "args": c["arguments"]} for c in raw],
               "raw_tool_calls": raw, "usage": usage, "model": ("api", ident)}
     if stopped:
         result["stopped"] = True
     return result
+
+
+def _count(ident: str, row: dict) -> None:
+    """An answer in numbers, for the Model tab, and for the speed history when it is on."""
+    model_live.add(ident, row)
+    try:
+        model_store.add_history(ident, {"requests": 1, **{k: row.get(k) for k in ("read", "reused", "written", "read_ms", "write_ms")}})
+    except (OSError, ValueError):
+        pass
 
 
 # ---------------------------------------------------------------------------

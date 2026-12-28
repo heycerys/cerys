@@ -57,9 +57,11 @@ class DemoCare:
     def _score(self, name: str, title: str, claimed: int, tps: float) -> dict:
         right = 12 + claimed
         words = "uses her tools reliably" if right >= 15 else "usually uses her tools"
+        grade = "well" if right >= 15 else "slips"
         return {"name": name, "title": title, "at": 1797900000, "tools": {"right": 12, "of": 12}, "claimed": {"right": claimed, "of": 4},
+                "sense": {"right": 8, "of": 8}, "set": 2, "old": False, "grade": grade, "grade_text": {"well": "Works well", "slips": "Works, with slips"}[grade],
                 "write_tps": tps, "read_tps": 5000.0, "first_word_s": 0.3, "load_s": 11.0, "vram_bytes": 15 * 2 ** 30, "ram_bytes": 40 * 2 ** 30,
-                "errors": 0, "verdict": f"{words} ({right} of 16), writes {tps:.0f} tokens a second",
+                "errors": 0, "verdict": f"{words} ({right} of 16), answers can be trusted (8 of 8), writes {tps:.0f} tokens a second",
                 "misses": [{"ask": "Open the calculator on the desktop.", "why": "no native tool call"}] * (4 - claimed)}
 
     def _library(self) -> list[dict]:
@@ -67,7 +69,11 @@ class DemoCare:
                 ("demo-small", "Demo Small", 20, 1, False)]
         return [{"name": n, "title": t, "status": "ready", "size_bytes": gb * 2 ** 30, "where": "Strata", "slot": slot, "current": now, "note": "",
                  "last_used": None, "unused": slot is None, "pref": self.prefs.get(n, {"think": None, "context": None}), "longest": 131072,
-                 "tested": any(s["name"] == n for s in self.scores)} for n, t, gb, slot, now in rows]
+                 "tested": any(s["name"] == n for s in self.scores), **next(({k: s[k] for k in ("grade", "grade_text")} for s in self.scores if s["name"] == n),
+                                                                            {"grade": "", "grade_text": "Not tested"})} for n, t, gb, slot, now in rows]
+
+    def _suggest(self) -> dict:
+        return {"ref": "demo-small:9b", "size_gb": 8.7, "standing": "Not tested", "fit": "Fits on the graphics card.", "licence": "MIT", "page": "https://example.com/demo-small"}
 
     def _history(self) -> dict:
         rows = [{"day": "2026-12-21", "model": "demo-large", "requests": 12, "read": 9000, "reused": 4000, "written": 2400, "read_ms": 1000,
@@ -104,7 +110,7 @@ class DemoCare:
             if len(args) > 1 and args[1] in ("on", "off"):
                 self.on = args[1] == "on"
             return {"history": self._history()}
-        return {"status": self._status(), "scores": self.scores, "library": self._library(), "history": self._history()}
+        return {"status": self._status(), "scores": self.scores, "library": self._library(), "history": self._history(), "suggest": self._suggest()}
 
 
 class ModelCare:
@@ -125,7 +131,7 @@ class ModelCare:
             data = self.link("all")
         except ValueError as exc:
             return self._with_job({"available": False, "error": str(exc)})
-        return self._with_job({"available": True, "error": "", **{k: data[k] for k in ("status", "scores", "library", "history")}})
+        return self._with_job({"available": True, "error": "", **{k: data[k] for k in ("status", "scores", "library", "history")}, "suggest": data.get("suggest")})
 
     def status(self) -> dict:
         return self._with_job({"status": self.link("status")["status"]})

@@ -28,11 +28,11 @@ class GatedLink(DemoLink):
         self.gate = threading.Event()
         self.switched = []
 
-    def switch(self, target, *, undo, on_line, agreed=False):
+    def switch(self, target, *, undo, on_line, agreed=False, on=""):
         self.switched.append(target)
         on_line("copying a model")
         self.gate.wait(5)
-        return super().switch(target, undo=undo, on_line=on_line, agreed=agreed)
+        return super().switch(target, undo=undo, on_line=on_line, agreed=agreed, on=on)
 
 
 class SlowSession(FakeSession):
@@ -199,6 +199,34 @@ class SetupTest(SlotsTest):
         self.run_command("slots_activate", slot=1)
         self.assertEqual(self.finish()["state"], "done")
         self.assertEqual(self.run_command("slots_get")["current"], "demo-new")
+
+    def test_one_click_uses_a_model_of_another_program(self):
+        info = self.run_command("slots_get")
+        row = next(m for m in info["models"] if m["name"] == "file-other")
+        self.assertEqual(([r["title"] for r in row["runs_on"]], row["best"], row["fit"]), (["Ollama", "llama.cpp"], "ollama", "card"))
+        self.run_command("slots_use", name="file-other", on="llamacpp")
+        self.assertEqual(self.finish()["state"], "done")
+        info = self.run_command("slots_get")
+        used = next(m for m in info["models"] if m["title"] == "Demo Other Kind")
+        self.assertEqual((info["current"], used["status"], used["where"], used["remote"]), (used["name"], "ready", "llama.cpp", False))
+        self.assertEqual(info["apis"], [], "it isn't a model by address")
+        with self.assertRaisesRegex(ValueError, "uses it now"):
+            self.run_command("slots_forget", name=used["name"])
+
+    def test_what_one_click_refuses(self):
+        for fields, needle in (({"name": "file-huge"}, "Too big"), ({"name": "file-new"}, "set up once"), ({"name": "demo-small"}, "isn't possible"),
+                               ({"name": "nope"}, "list"), ({"name": None}, "list"), ({"name": "file-other", "on": "strata"}, "can't run it"),
+                               ({"name": "file-other", "on": "rm"}, "can't run it"), ({"name": "demo-gone"}, "gone")):
+            with self.subTest(fields), self.assertRaisesRegex(ValueError, needle):
+                self.run_command("slots_use", **fields)
+        with self.assertRaises(ValueError):
+            self.run_command("slots_forget", name="demo-small")
+        self.assertEqual(self.link.switched, [])
+
+    def test_the_first_start_is_passed_on(self):
+        self.assertTrue(self.run_command("slots_get")["start"]["chosen"])
+        self.link.start = {"chosen": False, "offer": {"name": "file-other", "title": "Demo Other Kind"}, "hint": ""}
+        self.assertEqual(self.run_command("slots_get")["start"]["offer"]["name"], "file-other")
 
     def test_only_a_model_that_needs_setup_can_be_set_up(self):
         for name in ("file-other", "demo-small", "nope", None):

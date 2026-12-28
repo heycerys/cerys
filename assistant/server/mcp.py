@@ -1,14 +1,14 @@
 """Minimal MCP (Model Context Protocol) client for the brain.
 
-Configured in config/mcp.toml (owner-only; override with CERYS_MCP_CONFIG). Servers are connected at
+Configured in ~/.config/cerys/mcp.toml, one list with the Repls (desk/mcp_list.py). Servers are connected at
 startup (deterministic order, fixed tool list so the prompt prefix stays cacheable) and their tools are
 registered in the normal tool registry as `mcp__<server>__<tool>`. Stdio servers are the default
 (newline-delimited JSON-RPC 2.0, no extra dependency); a remote `url` uses basic JSON-RPC over HTTP(S).
 
 Permissions (per server, or via deny_tools / confirm_tools):
-  trust    default: follows [permissions] mode = trust/ask
+  trust    default for a program: follows [permissions] mode = trust/ask
   allow    always runs without a tap
-  confirm  always asks for a confirmation tap
+  confirm  always asks for a confirmation tap; the default for a server at an address
   deny     server/tool is not exposed at all
 
 Nothing is stored or logged from MCP results beyond the normal tool log (which already records the
@@ -18,15 +18,16 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import importlib.util
 import json
 import logging
 import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import net_log
@@ -44,66 +45,25 @@ class McpError(RuntimeError):
     """A safe-to-show MCP failure."""
 
 
-@dataclass
-class ServerConfig:
-    name: str
-    command: list[str] = field(default_factory=list)
-    env: dict[str, str] = field(default_factory=dict)
-    url: str = ""
-    enabled: bool = True
-    permission: str = "trust"
-    deny_tools: list[str] = field(default_factory=list)
-    confirm_tools: list[str] = field(default_factory=list)
+def _load_list():
+    """The one list of servers, shared with the Repls (desk/mcp_list.py)."""
+    spec = importlib.util.spec_from_file_location("server_mcp_list", ROOT / "desk" / "mcp_list.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module                      # its dataclass looks itself up there
+    spec.loader.exec_module(module)
+    return module
+
+
+mcp_list = _load_list()
+ServerConfig = mcp_list.ServerConfig
 
 
 def config_path() -> Path:
-    env = os.environ.get("CERYS_MCP_CONFIG")
-    return Path(env).expanduser() if env else ROOT / "config" / "mcp.toml"
-
-
-def _home(text: str) -> str:
-    """Expand a leading `~` or `~/`, so the config needs no home path (or username) in it."""
-    return os.path.expanduser(text) if text == "~" or text.startswith("~/") else text
+    return mcp_list.path()
 
 
 def load_config(path: Path | None = None) -> dict[str, ServerConfig]:
-    path = path or config_path()
-    if not path.exists():
-        return {}
-    try:
-        import tomllib
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except Exception as e:  # noqa: BLE001 - a bad config must not stop the brain
-        log.warning("MCP config %s couldn't be read: %s", path, type(e).__name__)
-        return {}
-    servers: dict[str, ServerConfig] = {}
-    raw = data.get("servers") or {}
-    if not isinstance(raw, dict):
-        return {}
-    for name, spec in raw.items():
-        if not isinstance(spec, dict) or not re.match(r"^[A-Za-z0-9_-]{1,32}$", str(name)):
-            log.warning("MCP server %r: bad name, skipped", name)
-            continue
-        cmd = spec.get("command") or []
-        if isinstance(cmd, str):
-            cmd = cmd.split()
-        if not isinstance(cmd, list):
-            cmd = []
-        env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
-        servers[str(name)] = ServerConfig(
-            name=str(name),
-            command=[_home(str(x)) for x in cmd],
-            env={str(k): ":".join(_home(p) for p in str(v).split(":")) for k, v in env.items()},
-            url=str(spec.get("url") or ""),
-            enabled=bool(spec.get("enabled", True)),
-            permission=str(spec.get("permission") or "trust").strip().lower(),
-            deny_tools=[str(x) for x in (spec.get("deny_tools") or [])],
-            confirm_tools=[str(x) for x in (spec.get("confirm_tools") or [])],
-        )
-        if servers[str(name)].permission not in ("trust", "allow", "confirm", "deny"):
-            log.warning("MCP server %s: permission is trust, allow, confirm or deny; asking every time until it is one of them", name)
-            servers[str(name)].permission = "confirm"
-    return servers
+    return mcp_list.load(path)
 
 
 class McpClient:

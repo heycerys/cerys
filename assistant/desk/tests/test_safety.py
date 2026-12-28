@@ -27,11 +27,31 @@ class RedactTest(unittest.TestCase):
     def test_plain_text_untouched(self):
         self.assertEqual(redact("hello world, x = 1"), "hello world, x = 1")
 
+    def test_the_rule_is_part_of_her_own_source(self):
+        import redact_rule
+        self.assertIs(redact, redact_rule.redact)
+        self.assertTrue(is_protected(Path(redact_rule.__file__)))       # changing it needs /selfedit
+
 
 class ProtectedTest(unittest.TestCase):
     def test_own_repo_is_protected(self):
         self.assertTrue(is_protected(REPO / "cerys.py"))
         self.assertFalse(is_protected(Path("/tmp") / "elsewhere.py"))
+
+    def test_the_shared_safety_rules_are_protected_too(self):
+        import safety
+        scripts = REPO.parent / "scripts"
+        for name in safety.GUARD_RULES:
+            self.assertTrue((scripts / f"{name}.py").is_file(), name)
+            self.assertTrue(is_protected(scripts / f"{name}.py"), name)
+            self.assertTrue(is_protected(REPO / ".." / "scripts" / f"{name}.py"), name)
+        self.assertFalse(is_protected(scripts / "test_send_rule.py"))
+        s = Safety([REPO.parent], trust=True)
+        write = {"path": str(scripts / "send_rule.py"), "content": "x"}
+        self.assertTrue(s.is_critical("write_file", write))            # auto mode asks as well
+        self.assertIn("own source", s.needs_confirmation("write_file", write) or "")
+        s.grant_selfedit("a better rule", "abc")
+        self.assertFalse(s.is_critical("write_file", write))
 
 
 class SafetyCheckTest(unittest.TestCase):

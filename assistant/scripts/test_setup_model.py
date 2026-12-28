@@ -18,7 +18,7 @@ from pathlib import Path
 TMP = Path(tempfile.mkdtemp(prefix="cerys-setup-"))
 os.environ.update({
     "CERYS_SETTINGS": str(TMP / "settings.toml"), "CERYS_CONFIG_DIR": str(TMP / "conf"),
-    "CERYS_REFLINK": "auto", "CERYS_NO_RESTART": "1", "CERYS_OLLAMA_DIR": str(TMP / "ollama"),
+    "CERYS_REFLINK": "auto", "CERYS_NO_RESTART": "1", "CERYS_OLLAMA_DIR": str(TMP / "ollama"), "CERYS_RUNNER_OLLAMA_URL": "http://127.0.0.1:9", "CERYS_RUNNER_OWN_PORTS": "",
     "CERYS_LLAMA_SERVER": str(TMP / "llama" / "llama-server"), "CERYS_MODEL_LINKS": str(TMP / "links"),
     "PYTHONDONTWRITEBYTECODE": "1",
 })
@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import engine_models as em  # noqa: E402
+import local_models as lm  # noqa: E402
 import model_files as mf  # noqa: E402
 import setup_model as sm  # noqa: E402
 
@@ -168,7 +169,7 @@ slots = ["old"]
 
 
 def by_title(e: dict) -> dict:
-    return {m["title"]: m for m in mf.everything(e)}
+    return {m["title"]: m for m in lm.everything(e)}
 
 
 def finding() -> None:
@@ -182,7 +183,7 @@ def finding() -> None:
     check(mf.places_path().stat().st_mode & 0o777 == 0o600, "the owner's places are owner-only")
     got = by_title(e)
     states = {t: m["status"] for t, m in got.items()}
-    want = {"old": "ready", "tuned": "not_set_up", "nine": "needs_llamacpp", "mystery": "unknown", "odd": "unsupported",
+    want = {"old": "ready", "tuned": "not_set_up", "nine": "can_use", "mystery": "unknown", "odd": "unsupported",
             "My Tune": "not_set_up", "strange": "not_set_up", "big": "missing"}
     check(states == want, "every model gets its state; helpers, parts, prepared and hidden files are left out", states)
     check(got["big"]["note"] == "Part 2 of 3 is missing.", "a missing part is named", got["big"]["note"])
@@ -354,7 +355,7 @@ def first_switch() -> None:
             except em.ModelError as err:
                 check(needle in str(err) and "back on old" in str(err) and started == [name, "old"] and em.current_model() == "old",
                       f"a model that {what} leaves her on the old one", err)
-            entry = next(m for m in mf.everything(em.load_settings()) if m["name"] == name)
+            entry = next(m for m in lm.everything(em.load_settings()) if m["name"] == name)
             check(entry["status"] == "failed" and needle in entry["note"], "and is marked, with the reason", entry["note"])
             refused("a model that didn't work can't be picked", "didn't work", em.set_slot, em.load_settings(), 3, name)
             em.save_trial(name, None)

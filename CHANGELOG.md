@@ -16,7 +16,16 @@ The first public state of the code. Nothing has been released yet. Under the Apa
 - The Think Tank: Ask, research runs and the Council (`think-tank/`).
 - The terminal editor.
 - The kernel: approvals, sandbox, message bus, vault and audit trail.
+- Any model in one click: the models in Ollama and in your folders, what can run them, whether they fit, and a test before she uses one.
+- A test that also shows whether a model makes things up, and a list of models to try (`docs/MODELS.md`).
+- `/settings` and `/mcp` in the terminal, MCP servers in the app's Settings, and one list of servers for all of her.
+- An installer, `install.sh`: parts to choose from, a look before it changes anything, and a way to take it off again.
+- Backups in one encrypted file, and the way back (`assistant/scripts/backup.py`).
+- The licence of every package an installation gets (`docs/LICENCES.md`).
 
 ### Security
 
+- An MCP server at an address asks before every use, for her brain too.
 - Actions that change something ask first by default.
+- Keys of Google, Tailscale, Hugging Face and Telegram and GitHub's newer tokens are blanked out before anything is stored, like the others.
+- The rules of her sandbox and her guard can only be changed after `/selfedit`, like the rest of her source.

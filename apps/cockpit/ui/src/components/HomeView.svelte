@@ -1,6 +1,7 @@
 <script>
   import { ctx, copyText } from "../lib/contextmenu.js";
   import TrailRibbon from "./TrailRibbon.svelte";
+  import FirstModel from "./FirstModel.svelte";
   import { bytes, relativeTime, truncate } from "../lib/format.js";
 
   let {
@@ -17,6 +18,9 @@
     modules = [],
     onAsk = () => {},
     onLock = () => {},
+    models = null,                     // slots_get, until she has a model
+    onUseModel = async () => {},
+    onModels = () => {},
     addons = [],                       // the add-ons of this copy (lib/addons.js)
   } = $props();
 
@@ -115,6 +119,7 @@
 
 <section class="home" aria-label="Home" use:ctx={homeMenu}>
   <div class="home-scroll">
+    <FirstModel info={models} onUse={onUseModel} {onModels} />
     <header class="home-hero">
       <div class="hero-copy">
         <div class="hero-kicker">cerys · local cockpit</div>

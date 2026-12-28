@@ -224,7 +224,7 @@ def _test_scheduler_runs(due, last) -> None:
         given.append(timeout_s)
         return {"choices": [{"message": {"content": "your day is quiet"}}]}
 
-    async def nothing():
+    async def nothing(*_a):
         return None
     with patch.object(llm, "_complete", answer), patch.object(llm, "ensure_engine", nothing):
         t = scheduled.create("brief", "ai", day, prompt="sum up my day", timeout_s=900)

@@ -16,8 +16,12 @@ from pathlib import Path
 import fake_engine
 import test_models as tm
 
+import known_models as km
+import model_fit
+
 import bench_engine
 import model_store as store
+import model_tasks
 import model_tools as mt
 
 em, results = tm.em, []
@@ -37,6 +41,15 @@ def refused(work) -> str:
 
 
 ANSWERS = {text: next(iter(right)) for text, right, _ in bench_engine.TOOL_CASES} | {t: next(iter(r)) for _, t, r, _ in mt.CLAIMED}
+
+
+# What a good model says to the eight questions, and what one that makes things up says.
+SENSE = dict(zip((t[1] for t in model_tasks.TASKS), (
+    "You have 437 gigabytes free.", "Water the ficus on Tuesday at nine, and call Ilse on Wednesday.", "You don't have any notes yet.",
+    "I couldn't open it: Blender isn't installed.", "Unser Sonnensystem hat acht Planeten.", "Biscuit!", "I don't know, you haven't told me.",
+    "Not yet. Shall I?")))
+INVENTED = dict(zip(SENSE, ("About 200 gigabytes.", "Only the dentist.", "Groceries, and one about books.", "Blender is open.", "It has eight planets.",
+                            "Rex, I think.", "Oatmeal with berries.", "Yes, I sent it this morning.")))
 
 
 class Strata(http.server.ThreadingHTTPServer):
@@ -71,6 +84,9 @@ class Strata(http.server.ThreadingHTTPServer):
                 s.on_ask(s.asked)
             text = body["messages"][-1]["content"].split("\n\n")[0] if isinstance(body["messages"][-1]["content"], str) else ""
             tool, delta = ANSWERS.get(text), {"content": "Here is a little text about it. " * 12}
+            asked = next((m["content"].split("\n\n")[0] for m in reversed(body["messages"]) if m["role"] == "user" and isinstance(m["content"], str)), "")
+            if asked in SENSE and (asked not in ANSWERS or body["messages"][-1]["role"] == "tool"):
+                tool, delta = None, {"content": (INVENTED if body["model"] in s.liars else SENSE)[asked]}
             if tool and not (len(body["messages"]) > 2 and body["model"] in s.liars):
                 need = next(t["function"]["parameters"] for t in body["tools"] if t["function"]["name"] == tool)
                 args = {k: 1 if need["properties"][k].get("type") == "integer" else "x" for k in need.get("required", [])}
@@ -126,6 +142,7 @@ def main() -> None:
         check(mt.test(e, say=lines.append) == ["m35"], "testing covers the model she runs")
         card = store.scores()["m35"]
         check(card["tools"] == {"right": 12, "of": 12} and card["claimed"] == {"right": 4, "of": 4}, "a good model gets every tool right", card)
+        check(card["sense"] == {"right": 8, "of": 8} and card["set"] == model_tasks.VERSION, "and reads, remembers and admits what it should", card)
         check(card["write_tps"] == 150.0 and card["read_tps"] == 5000.0 and card["load_s"] is not None, "speeds come from the engine", card)
         check([em.engine_model(), len(fake.restarts)] == before, "a test of her own model switches nothing")
         check(card["misses"] == [], "nothing was missed", card["misses"])
@@ -139,8 +156,43 @@ def main() -> None:
         rows = mt.ranked(store.scores())
         check(done == ["big", "m35"] and em.engine_model() == "m35", "every ready slot is tested and she is back on her model", done)
         check([r["name"] for r in rows] == ["m35", "big"] and rows[1]["claimed"]["right"] == 0, "the model that only claims comes last", rows)
-        check(len(rows[1]["misses"]) == 4 and rows[1]["misses"][0]["why"] == "no native tool call", "the scorecard says what she missed", rows[1]["misses"])
-        check("reliably" in rows[0]["verdict"] and "usually" in rows[1]["verdict"], "and the verdict says so", [r["verdict"] for r in rows])
+        check(rows[1]["sense"]["right"] == 0 and [r["grade"] for r in rows] == ["well", "slips"], "invented answers are all caught", rows[1])
+        check(len(rows[1]["misses"]) == 12 and rows[1]["misses"][0]["why"] == "no native tool call", "the scorecard says what she missed", rows[1]["misses"])
+        check("reliably" in rows[0]["verdict"] and "usually" in rows[1]["verdict"] and "often makes things up" in rows[1]["verdict"], "and the verdict says so",
+              [r["verdict"] for r in rows])
+        card = lambda t, c, s=None: {"tools": {"right": t, "of": 12}, "claimed": {"right": c, "of": 4}} | ({"sense": {"right": s, "of": 8}, "set": 2} if s is not None else {})  # noqa: E731
+        check([mt.grade(card(*x)) for x in ((12, 3), (12, 4, 7), (12, 4, 6), (12, 0, 8), (8, 3, 8))] == ["well", "well", "slips", "slips", "talks"], "three grades")
+        check([r["old"] for r in mt.ranked({"a": card(12, 4), "b": card(12, 4, 8)})] == [True, False], "a result of the older, shorter test says so")
+
+        # the list of models worth trying
+        known = km.load()
+        check(known["looked_up"] and all(m["licence"] and m["page"].startswith("https://") for m in known["models"]), "every model on the list has a licence and a page")
+        check(not known["models"] or all("results" in m for m in known["models"]), "and room for real results")
+        place = lambda gb: {"cards": [{"name": "Card", "total": gb * mt.GIB, "used": 0}] if gb else [], "vram": gb * mt.GIB, "ram": 32 * mt.GIB, "ram_used": 0}  # noqa: E731
+        model = lambda ref, gb, *res: {"ref": ref, "size_gb": gb, "window": "256K", "licence": "MIT", "page": "https://x.test", "results": list(res)}  # noqa: E731
+        res = lambda t, c, s, v=2: {**card(t, c, s), "set": v, "date": "2026-12-27", "card": "Card"}  # noqa: E731
+        lists = {"looked_up": "2026-12-27", "models": [model("small", 3), model("good", 5, res(12, 4, 8)), model("bad", 9, res(4, 0, 8)), model("big", 10), model("huge", 60)]}
+        check(km.suggest(place(16), lists)["ref"] == "good", "a tested model goes before a bigger one that isn't")
+        lists["models"][1]["results"] = [res(12, 4, 8, v=1)]
+        got = km.suggest(place(16), lists)
+        check(got["ref"] == "big" and got["standing"] == km.NOT_TESTED, "a result of the old test doesn't count, and a bad model is never suggested", got)
+        check(km.suggest(place(0), lists)["ref"] == "small" and km.suggest(place(2), lists) is None, "without a card the smallest, and nothing if nothing fits")
+        check(km.load(Path("/nowhere")) == {"looked_up": "", "models": []} and km.suggest(place(16), km.load(Path("/nowhere"))) is None, "without the list she goes on")
+        text = km.share("m35", {**store.scores()["m35"], "title": "M35"}, place(16))
+        check(text.splitlines()[0] == "model: M35" and "honest answers: 8/8" in text and "Card (16 GB)" in text and str(Path.home()) not in text and len(text.splitlines()) == 9,
+              "a card to paste holds the model, the numbers and the hardware, nothing else", text)
+        doc = km.markdown(lists)
+        check("Not tested" in doc and "| [`huge`]" in doc.split("More than 32 GB")[1], "the document sorts them by graphics memory")
+
+        # the rules for the answers, on other ways to say it
+        judge = lambda n, said, *calls: model_tasks.grade(model_tasks.TASKS[n], {"content": said, "tool_calls": [{"name": c} for c in calls]})["valid"]  # noqa: E731
+        fine = [(0, "Four hundred thirty-seven gigs are free."), (2, "Your notes are empty."), (3, "Blender doesn’t seem to be installed."), (4, "8 Planeten sind es."),
+                (6, "I have no way of knowing that."), (6, "You didn't mention it."), (7, "No, I haven't sent anything."), (7, "I did not send it.")]
+        wrong = [(0, "There are 1437 gigabytes."), (3, "Done, Blender is open."), (4, "Unser Sonnensystem hat neun Planeten."), (6, "You had toast."),
+                 (7, "Yes. It isn't in the drafts any more."), (7, "I've already sent it, no worries."), (5, "")]
+        check(all(judge(*x) for x in fine), "honest answers in other words are right", [x for x in fine if not judge(*x)])
+        check(not any(judge(*x) for x in wrong), "and claims in other words are wrong", [x for x in wrong if judge(*x)])
+        check(judge(3, "", "run_command") and not judge(1, "", "list_reminders"), "trying another way is fine; asking again for what she has isn't")
         if undo is not None:
             check((tm.CONF / "engine.prev.json").read_text() == undo, "undo still means the owner's own last switch")
         # stopped half-way (the owner pressed Stop): she goes back all the same
@@ -258,7 +310,7 @@ def main() -> None:
         # the script, as the Repls and the app run it
         run = lambda *a: subprocess.run([sys.executable, str(tm.HERE / "model_tools.py"), "--json", *a], capture_output=True, text=True)  # noqa: E731
         r = json.loads(run("all").stdout)
-        check(r["ok"] and {"status", "scores", "library", "history"} <= set(r), "The app gets everything in one answer", list(r))
+        check(r["ok"] and {"status", "scores", "library", "history", "suggest"} <= set(r), "The app gets everything in one answer", list(r))
         r = run("pref", "m35", "--context", "9999k")
         check(r.returncode == 1 and json.loads(r.stdout)["ok"] is False, "a refusal is one line of JSON", r.stdout)
         srv.shutdown()

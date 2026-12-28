@@ -150,7 +150,7 @@ def command(arg: str, cfg: dict) -> list[tuple[str, str]]:
     words = arg.split()
     if words in (["on"], ["off"]):
         cfg["pictures"] = words == ["on"]
-        config.save(cfg)
+        config.change("pictures", cfg["pictures"])
         return [("Pictures are drawn in the terminal." if words == ["on"] else "Pictures are only a line that opens them.", "dim")]
     if words and words[-1].isdigit() and words[:-1] in ([], ["save"], ["open"]):
         if not 1 <= int(words[-1]) <= len(SEEN):

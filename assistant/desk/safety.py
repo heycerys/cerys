@@ -28,6 +28,8 @@ import stat
 import time
 from pathlib import Path
 
+from redact_rule import redact  # noqa: F401  (everything here takes it from safety)
+
 # ---------------------------------------------------------------------------
 # Toolsets
 # ---------------------------------------------------------------------------
@@ -207,28 +209,7 @@ SENSITIVE_NAME_RE = re.compile(
     r"(^\.env(\..*)?$|\.pem$|\.key$|\.p12$|\.pfx$|^id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$|^\.netrc$|^credentials(\.json)?$)"
 )
 
-# ---------------------------------------------------------------------------
-# Secret redaction — applied before anything is stored (memory, saves, reports)
-# ---------------------------------------------------------------------------
-SECRET_PATTERNS = [
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)),
-    ("aws_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("github_token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{30,}\b")),
-    ("openai_style_key", re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}\b")),
-    ("slack_token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b")),
-    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
-    ("assignment", re.compile(r"(?i)(\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY)[A-Z0-9_]*\s*[=:]\s*)([^\s\"',;\\]+)")),
-]
-
-
-def redact(text: str) -> str:
-    """Replace detected secrets before anything is stored."""
-    for kind, rx in SECRET_PATTERNS:
-        if kind == "assignment":
-            text = rx.sub(lambda m: m.group(1) + "[REDACTED:secret]", text)
-        else:
-            text = rx.sub(f"[REDACTED:{kind}]", text)
-    return text
+# Secret redaction, applied before anything is stored (memory, saves, reports): redact_rule.py, which the brain uses too.
 
 
 # ---------------------------------------------------------------------------
@@ -238,11 +219,13 @@ REPO = Path(__file__).resolve().parent
 # Worktrees of Cerys's own repository are added here by worktrees.py, so editing a copy in a
 # linked worktree still needs the /selfedit grant (not a back door around own-source protection).
 EXTRA_PROTECTED: set = set()
+# The rules this file asks that the brain uses too (_rule): in ../scripts, and just as much a part of her guard. /selfedit rollback brings them back as well.
+GUARD_RULES = ("sandbox", "outside_rule", "send_rule", "delete_rule")
 
 
 def is_protected(path: Path) -> bool:
     p = Path(path).resolve()
-    if p == REPO or REPO in p.parents:
+    if p == REPO or REPO in p.parents or p.parent == REPO.parent / "scripts" and p.suffix == ".py" and p.stem in GUARD_RULES:
         return True
     for root in list(EXTRA_PROTECTED):
         try:

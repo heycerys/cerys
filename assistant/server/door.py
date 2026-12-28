@@ -116,7 +116,7 @@ def error(status: int, message: str, kind: str = "invalid_request_error") -> JSO
 
 def models() -> dict:
     return {"object": "list", "data": [{"id": PUBLIC_MODEL, "object": "model", "created": 0, "owned_by": "cerys",
-                                        "root": llm.model_name()}]}
+                                        "root": llm.place()[2]}]}
 
 
 def _number(body: dict, name: str, lo: float, hi: float) -> float | None:
@@ -315,6 +315,17 @@ def _engine_error(status: int, data) -> str:
     return f"her engine said {status}" + (f": {msg[:200]}" if isinstance(msg, str) and msg else "")
 
 
+async def _aim(body: dict) -> tuple[str, dict]:
+    """The model on this computer that answers programs now, made ready: her engine, or the one a runner has for her (llm.place). A
+    model that runs somewhere else never answers here."""
+    base, heads, body["model"], entry = llm.place()
+    if entry:
+        effort = body.pop("reasoning_effort", "none")
+        body.update(llm.runners.extras(entry, "off" if effort == "none" else effort))
+    await llm.ensure_engine(entry)
+    return base, heads
+
+
 async def chat(request: Request):
     via = getattr(request.state, "door_client", "tool")
     raw = await request.body()
@@ -330,10 +341,14 @@ async def chat(request: Request):
         return StreamingResponse(_stream(body, via), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
     async with _turn(via):
-        await llm.ensure_engine()
+        try:
+            base, heads = await _aim(body)
+        except llm.runners.RunnerError as e:
+            _publish("error", via)
+            return error(503, str(e), "server_error")
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), trust_env=False) as c:
-                r = await c.post(f"{M['base_url']}/chat/completions", json=body, headers=llm._headers())
+                r = await c.post(f"{base}/chat/completions", json=body, headers=heads)
         except httpx.HTTPError as e:
             log.warning("door: her engine didn't answer (%s)", type(e).__name__)
             _publish("error", via)
@@ -389,13 +404,18 @@ def _sse(obj) -> str:
 
 async def _stream(body: dict, via: str):
     async with _turn(via):
-        await llm.ensure_engine()
+        try:
+            base, heads = await _aim(body)
+        except llm.runners.RunnerError as e:
+            _publish("error", via)
+            yield _sse({"error": {"message": str(e), "type": "server_error"}})
+            yield "data: [DONE]\n\n"
+            return
         tokens = activity.Tokens("door", via=via)
         stripper = llm.ThinkStripper()
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10), trust_env=False) as c:
-                async with c.stream("POST", f"{M['base_url']}/chat/completions", json=body,
-                                    headers=llm._headers()) as r:
+                async with c.stream("POST", f"{base}/chat/completions", json=body, headers=heads) as r:
                     if r.status_code != 200:
                         try:
                             data = json.loads(await r.aread())

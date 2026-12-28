@@ -164,7 +164,7 @@ def main():
             c = db.new_conversation("voice")
             return "".join([e["text"] async for e in llm.chat(c, "read me my day", voice=True) if e["type"] == "token"])
 
-        async def awake():
+        async def awake(_entry=None):
             return None
         with patch.object(llm, "_stream_round", rounds), patch.object(llm, "ensure_engine", awake):
             return asyncio.run(go()).strip()

@@ -281,14 +281,14 @@ PERSONA = [
 # ---------- the client ----------
 
 class Engine:
-    def __init__(self, base_url: str, model: str, key: str, llm, tools):
+    def __init__(self, base_url: str, model: str, key: str, llm, tools, entry: dict | None = None):
         import httpx
         self.base = base_url.rstrip("/")
         self.model = model
         self.headers = {"Authorization": f"Bearer {key}"} if key else {}
         # trust_env=False: loopback only, and an environment proxy must never see this traffic.
         self.client = httpx.Client(timeout=900, trust_env=False)
-        self.llm, self.tools = llm, tools
+        self.llm, self.tools, self.entry = llm, tools, entry        # entry: a runner's model (scripts/api_models.py), asked the way the brain does
         self.schemas = tools.schemas()
         self.records: list[dict] = []
 
@@ -308,7 +308,12 @@ class Engine:
                 "top_p": M.get("top_p", 0.95), "stream_options": {"include_usage": True}}
         if not M.get("thinking", False):
             body["reasoning_effort"] = "none"
-        if use_tools:
+        written = self.entry is not None and not self.entry["tools"]
+        if self.entry:
+            body.update(self.llm.runners.extras(self.entry, "medium" if M.get("thinking", False) else "off"))
+        if use_tools and written:
+            body["messages"] = self.llm.as_written(messages, self.schemas)
+        elif use_tools:
             body["tools"] = self.schemas
         rec = {"section": section, "keep": keep, "ttft": None, "total": None, "error": None, "content": "",
                "tool_calls": [], "usage": None, "timings": None, "finish": None}
@@ -347,7 +352,7 @@ class Engine:
             rec["error"] = f"{type(err).__name__}: {str(err)[:200]}"
         rec["total"] = time.monotonic() - t0
         rec["content"] = ("".join(content) + stripper.flush()).strip()
-        rec["tool_calls"] = [calls[i] for i in sorted(calls)]
+        rec["tool_calls"] = [calls[i] for i in sorted(calls)] or ([c["function"] for c in self.llm._written_calls(rec["content"])] if use_tools and written else [])
         u = rec["usage"] or {}
         rec["prompt_tokens"] = u.get("prompt_tokens")
         rec["completion_tokens"] = u.get("completion_tokens")

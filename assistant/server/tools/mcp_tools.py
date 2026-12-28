@@ -1,4 +1,4 @@
-"""MCP tools registered from config/mcp.toml (see server/mcp.py)."""
+"""MCP tools from the one list of servers (see server/mcp.py)."""
 from .. import mcp, permissions
 from . import Tool, ToolError, register
 

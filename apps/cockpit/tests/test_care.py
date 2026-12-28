@@ -64,7 +64,7 @@ class CareTest(unittest.TestCase):
     def test_the_page_in_one_answer(self):
         info = self.run_command("care_get")
         self.assertTrue(info["available"])
-        self.assertEqual({"status", "scores", "library", "history", "job", "available", "error"}, set(info))
+        self.assertEqual({"status", "scores", "library", "history", "suggest", "job", "available", "error"}, set(info))
         self.assertFalse(info["history"]["on"])                     # off by default
         self.assertEqual(self.run_command("care_status")["status"]["unloads_in_s"], 1200)
 

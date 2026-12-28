@@ -285,7 +285,7 @@ if _settings.get("hands", {}).get("enabled", True):
     if _settings.get("hands", {}).get("gui", True):
         from . import gui  # noqa: E402,F401      (desktop GUI control)
 
-# MCP servers from config/mcp.toml (optional; no servers configured = nothing spawned).
+# MCP servers from ~/.config/cerys/mcp.toml (optional; no servers configured = nothing spawned).
 try:
     from . import mcp_tools  # noqa: E402,F401
 except Exception:  # noqa: BLE001 - a broken MCP config must not stop the brain
