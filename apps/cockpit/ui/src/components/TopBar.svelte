@@ -1,4 +1,5 @@
 <script>
+  import Mark from "./Mark.svelte";
   import { ctx } from "../lib/contextmenu.js";
   let {
     view = "home",
@@ -49,10 +50,7 @@
 <header class="topbar">
   <div class="brand">
     <span class="mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-           stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="2.4"/><path d="M12 3.4v6.2M12 14.4v6.2M4.6 7.7l5.3 3.1M14.1 13.2l5.3 3.1M4.6 16.3l5.3-3.1M14.1 10.8l5.3-3.1"/>
-      </svg>
+      <Mark />
     </span>
     <div>
       <div class="word">Cerys Desktop</div>

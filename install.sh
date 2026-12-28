@@ -226,9 +226,8 @@ menu() {
     terminal=true
     run="env CERYS_APP_PYTHON=$DESK_VENV/bin/python CERYS_APP_DESK_DIR=$ROOT/assistant/desk CERYS_APP_DESK=$ROOT/assistant/desk/cerys $DESK_VENV/bin/python $ROOT/apps/cockpit/gateway.py"
   fi
-  mkdir -p "$(dirname "$MENU")"
-  printf '[Desktop Entry]\nType=Application\nName=Cerys\nComment=A private assistant on your own computer\nExec=%s\nIcon=%s\nTerminal=%s\nCategories=Utility;\n' "$run" "$ROOT/docs/images/icon.png" "$terminal" > "$MENU"
-  ok "Cerys is in your menu"
+  if [ "$terminal" = true ]; then set -- --terminal; else set --; fi
+  quietly "her place in the menu" "$DESK_VENV/bin/python" "$ROOT/bin/cerys-desktop" menu --exec "$run" "$@"
 }
 do_kernel() {
   step "The kernel"
@@ -273,7 +272,7 @@ remove() {
   for f in cerys cerys-desktop cerys-brain; do
     if [ -L "$BIN/$f" ] && [[ "$(readlink -f "$BIN/$f")" == "$ROOT"/* ]] || ours "$BIN/$f"; then rm -f "$BIN/$f"; ok "the command $f"; fi
   done
-  if ours "$MENU"; then rm -f "$MENU"; ok "her place in the menu"; fi
+  if ours "$MENU"; then rm -f "$MENU" "$(dirname "$(dirname "$MENU")")"/icons/hicolor/*/apps/com.heycerys.app.png; ok "her place in the menu"; fi
   rm -rf "$ROOT/assistant/.venv" "$ROOT/think-tank/.venv" "$ROOT/apps/cockpit/ui/node_modules" "$DESK_VENV" "$TOOLS"
   ok "her Pythons and tools"
   if docker_works && docker ps -a --format '{{.Names}}' | grep -qx cerys-searxng && ask "Remove the search engine (the container cerys-searxng) too?" y; then docker rm -f cerys-searxng >/dev/null && ok "web search"; fi
@@ -346,7 +345,7 @@ case ":$PATH:" in *":$BIN:"*) ;; *) note "$BIN isn't in your PATH yet. Add to yo
 note "In a terminal:   cerys"
 if [ -n "${WANT[app]}" ]; then
   if [ -z "$YES" ] && [ -t 0 ] && "$BIN/cerys-desktop" auth status 2>/dev/null | grep -qiE "no (local )?login|not (set|configured|enrolled)"; then "$BIN/cerys-desktop" auth set-password || true; fi
-  note "The app:         Cerys in your menu. Choose its password first: cerys-desktop auth set-password"
+  note "The app:         Cerys Desktop in your menu. Choose its password first: cerys-desktop auth set-password"
 fi
 note "On your phone:   docs/INSTALL.md, part 6"
 note "A backup:        assistant/.venv/bin/python assistant/scripts/backup.py make FOLDER"

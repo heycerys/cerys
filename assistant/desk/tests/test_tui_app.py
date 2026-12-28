@@ -289,6 +289,27 @@ class LauncherTest(unittest.IsolatedAsyncioTestCase):
                                                   uninstall=True), 0)
             self.assertFalse(link.exists() or link.is_symlink())
 
+    def test_the_menu_entry_comes_and_goes(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"XDG_DATA_HOME": tmp}), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            entry, icon = Path(tmp) / "applications/com.heycerys.app.desktop", Path(tmp) / "icons/hicolor/48x48/apps/com.heycerys.app.png"
+            self.assertEqual(self.mod.menu_entry(), 0)
+            text = entry.read_text()
+            self.assertIn("Name=Cerys Desktop\n", text)
+            self.assertIn(f'Exec="{ROOT / "bin" / "cerys-desktop"}" cockpit\n', text)
+            self.assertTrue(icon.read_bytes().startswith(b"\x89PNG"))
+            self.assertEqual(self.mod.menu_entry(run="other --x", terminal=True), 0)          # ours: written anew
+            self.assertIn("Exec=other --x\nIcon=com.heycerys.app\nTerminal=true\n", entry.read_text())
+            self.assertEqual(self.mod.menu_entry(run="a\nExec=evil"), 1)
+            entry.write_text(entry.read_text().replace(str(ROOT), "/somewhere/else"))
+            self.assertEqual((self.mod.menu_entry(), self.mod.menu_entry(remove=True)), (1, 1))      # another copy's stays
+            self.assertIn("/somewhere/else", entry.read_text())
+            self.assertEqual(self.mod.menu_entry(force=True), 0)
+            self.assertEqual(self.mod.menu_entry(remove=True), 0)
+            self.assertFalse(entry.exists() or icon.exists())
+
     def test_doctor_reports_the_essentials(self):
         import contextlib
         import io
