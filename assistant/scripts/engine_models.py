@@ -1212,20 +1212,24 @@ def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool =
         if restart:
             runners.make_room(api_models.models(), None)      # what Ollama or llama.cpp holds for her: one big model fits
         saved = {file: _read_text(conf_dir() / file) for file in ("engine.json", "engine.prev.json")}
-        changed = write_engine_config(cfg)
-        if changed and restart:
-            try:
+        changed = False
+        try:                                            # from the first write on: being told to stop can come between any two lines
+            changed = write_engine_config(cfg)
+            if changed and restart:
                 restart_engine(e, name, say)
                 if trial:
                     tested = try_model(e, name, say)
                     save_trial(name, True)
-            except ModelError as err:
-                if trial:
-                    save_trial(name, False, str(err))
-                raise ModelError(f"{err}; {_put_back(e, saved, cur, say)}") from None
-            except BaseException:                       # stopped half-way (Ctrl+C): never leave a half-made switch
-                _put_back(e, saved, cur, say)
+        except ModelError as err:
+            if not changed:                             # it couldn't be written: she still has what she had
                 raise
+            if trial:
+                save_trial(name, False, str(err))
+            raise ModelError(f"{err}; {_put_back(e, saved, cur, say)}") from None
+        except BaseException:                           # stopped half-way (Ctrl+C, the brain closing): never leave a half-made switch
+            written = _read_text(conf_dir() / "engine.json") != saved["engine.json"]
+            _put_back(e, saved, cur if written and restart else None, say)          # before that, her engine has no reason to restart
+            raise
         if tested:
             _fill_slot("strata", name)
         model_store.mark_used(cur, name)            # for the library's "not used any more"

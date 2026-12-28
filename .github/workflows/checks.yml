@@ -71,6 +71,7 @@ jobs:
         run: assistant/scripts/run_tests.sh brain
         env: { JOBS: 2 }
       - name: Her desk
+        if: ${{ !cancelled() }}          # also when her brain's tests failed: one must not hide the other
         run: assistant/scripts/run_tests.sh desk
 
   installer:
