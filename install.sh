@@ -14,6 +14,7 @@
 #   think-tank   questions that are researched and argued over
 #   kernel       extra: approvals, the plugin sandbox and the audit trail (compiles for a few minutes; needs gcc)
 #   window       extra: the app as a window of its own instead of in your browser (compiles for a few minutes; needs Rust and WebKitGTK)
+# In a release's archive the kernel, the window, the editor and the app's pages are finished already. Then the last two aren't extras, and nothing is compiled.
 # Your phone needs no part: it opens a page of her brain. The guide (docs/INSTALL.md) says how.
 #
 # It writes in this folder, ~/.local/share/cerys, ~/.config/cerys, ~/.config/systemd/user, ~/.local/bin and your menu, and nowhere else.
@@ -61,6 +62,19 @@ ask() {                       # ask "question" y|n : yes or no, with the answer 
   read -r -p "  $1 $hint " a < /dev/tty || a=
   case "${a:-$2}" in [Yy]*) return 0 ;; *) return 1 ;; esac
 }
+# A release's archive has finished programs in it, and this list of them with their sums. A clone has neither, and compiles as always.
+MADE="$ROOT/ready-made.txt"
+made() {                      # made FILE: it is in the archive, whole, and was built for a system like this one
+  [ -f "$MADE" ] || return 1
+  local arch glibc here; read -r _ _ arch glibc < "$MADE"
+  here=$(getconf GNU_LIBC_VERSION 2>/dev/null) || return 1
+  [ "$arch" = "$(uname -m)" ] && [ "$(printf '%s\n' "$glibc" "${here##* }" | sort -V | head -1)" = "$glibc" ] || return 1
+  (cd "$ROOT" && grep -F "  $1" "$MADE" | sha256sum --check --status 2>/dev/null)
+}
+starts() { made "$1" && "$ROOT/$1" --version >/dev/null 2>&1; }
+KERNEL=cerys-kernel/bin/cerysd WINDOW=apps/cockpit/src-tauri/target/release/cerys-cockpit
+! made "$KERNEL" || WANT[kernel]=1
+! made "$WINDOW" || WANT[window]=1
 part() { [ -n "${WANT[$1]+x}" ] || die "there is no part called '$1' (${CHOICES[*]} ${EXTRAS[*]})"; WANT[$1]=$2; }
 
 while [ $# -gt 0 ]; do
@@ -88,11 +102,12 @@ umask 022
 # -- what the system has ---------------------------------------------------------------------------------
 manager() { for m in apt-get dnf pacman zypper apk xbps-install; do have "$m" && { echo "$m"; return; }; done; echo none; }
 MANAGER=$(manager)
+library() { { ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null; } | grep -F "$1" >/dev/null; }
 sodium() { { ldconfig -p 2>/dev/null || /sbin/ldconfig -p 2>/dev/null; } | grep -q 'libsodium\.so' || compgen -G '/usr/lib*/libsodium.so*' >/dev/null || compgen -G '/usr/lib/*/libsodium.so*' >/dev/null; }
 docker_works() { have docker && docker info >/dev/null 2>&1; }
 need() {                      # the names that are missing here: command, its package for apt, dnf, pacman, zypper
   local rows=(
-    "curl curl curl curl curl" "tar tar tar tar tar" "xz xz-utils xz xz xz" "git git git git git"
+    "curl curl curl curl curl" "find findutils findutils findutils findutils" "tar tar tar tar tar" "xz xz-utils xz xz xz" "git git git git git"
     "ffmpeg ffmpeg ffmpeg-free ffmpeg ffmpeg" "bwrap bubblewrap bubblewrap bubblewrap bubblewrap" "rg ripgrep ripgrep ripgrep ripgrep"
     "tmux tmux tmux tmux tmux" "pdftotext poppler-utils poppler-utils poppler poppler-tools")
   local column row cells
@@ -102,7 +117,12 @@ need() {                      # the names that are missing here: command, its pa
     have "${cells[0]}" || echo "${cells[$column]}"
   done
   sodium || case $MANAGER in apt-get) echo libsodium23 ;; zypper) echo libsodium26 ;; *) echo libsodium ;; esac
-  if [ -n "${WANT[kernel]}" ]; then
+  if [ -n "${WANT[window]}" ] && made "$WINDOW" && ! library libwebkit2gtk-4.1.so.0; then
+    case $MANAGER in apt-get) echo libwebkit2gtk-4.1-0 ;; dnf) echo webkit2gtk4.1 ;; pacman) echo webkit2gtk-4.1 ;; zypper) echo libwebkit2gtk-4_1-0 ;; *) echo "WebKitGTK 4.1" ;; esac
+  fi
+  if [ -n "${WANT[kernel]}" ] && made "$KERNEL"; then
+    library libsqlite3.so.0 || case $MANAGER in apt-get|zypper) echo libsqlite3-0 ;; dnf) echo sqlite-libs ;; *) echo sqlite ;; esac
+  elif [ -n "${WANT[kernel]}" ]; then
     have gcc || echo gcc
     if [ ! -e /usr/include/sodium.h ] || [ ! -e /usr/include/sqlite3.h ]; then
       case $MANAGER in apt-get) echo "libsodium-dev libsqlite3-dev libc6-dev" ;; dnf) echo "libsodium-devel sqlite-devel" ;; pacman) echo "libsodium sqlite" ;; zypper) echo "libsodium-devel sqlite3-devel" ;; *) echo "the headers of libsodium and sqlite" ;; esac
@@ -143,7 +163,7 @@ look() {
 
 # -- what is there already belongs to somebody -------------------------------------------------------------
 ours() {                      # a file that this script made, for this folder
-  [ -f "$1" ] && grep -qF "$ROOT/" "$1" 2>/dev/null
+  [ -f "$1" ] && { grep -qF "$ROOT/" "$1" || grep -qxF "X-Cerys-Folder=$ROOT" "$1"; } 2>/dev/null
 }
 strangers() {
   local f
@@ -215,13 +235,14 @@ do_app() {
 }
 do_window() {
   step "A window of its own"
+  if starts "$WINDOW"; then ok "it is in this archive, finished"; return; fi
   have cargo || die "the window needs Rust (rustup.rs) and the headers of WebKitGTK 4.1; without them, leave it out: the app opens in your browser"
   get_node
-  quietly "the window" "$DESK_VENV/bin/python" "$ROOT/bin/cerys-desktop" cockpit --build
+  quietly "the window" "$DESK_VENV/bin/python" "$ROOT/bin/cerys-desktop" cockpit --build --release
 }
 menu() {
   local run terminal=false
-  if [ -n "$(find "$ROOT/apps/cockpit/src-tauri/target" -maxdepth 2 -name cerys-cockpit -type f -perm -u+x -print -quit 2>/dev/null)" ]; then run="$BIN/cerys-desktop cockpit"
+  if [ -n "${WANT[window]}" ] || ! made "$WINDOW" && [ -n "$(find "$ROOT/apps/cockpit/src-tauri/target" -maxdepth 2 -name cerys-cockpit -type f -perm -u+x -print -quit 2>/dev/null)" ]; then run="$BIN/cerys-desktop cockpit"
   else     # in the browser: a small terminal shows that it runs, and closing it ends it
     terminal=true
     run="env CERYS_APP_PYTHON=$DESK_VENV/bin/python CERYS_APP_DESK_DIR=$ROOT/assistant/desk CERYS_APP_DESK=$ROOT/assistant/desk/cerys $DESK_VENV/bin/python $ROOT/apps/cockpit/gateway.py"
@@ -231,6 +252,8 @@ menu() {
 }
 do_kernel() {
   step "The kernel"
+  if starts "$KERNEL"; then ok "approvals, sandbox and audit trail: in this archive, finished"; return; fi
+  have gcc || die "the finished kernel doesn't start on this system, and compiling it needs gcc; without it, leave it out: --without kernel"
   get_nim
   (cd "$ROOT/cerys-kernel" && quietly "approvals, sandbox and audit trail" nim c -d:release --hints:off --nimcache:"$TOOLS/nimcache" -o:bin/cerysd src/cerysd.nim)
   rm -rf "${TOOLS:?}/nimcache"
@@ -301,6 +324,7 @@ if [ -z "$YES" ]; then
   step "What would you like? (Cerys herself and the terminal are always there)"
   for p in "${CHOICES[@]}" "${EXTRAS[@]}"; do
     about=$(sed -n "s/^#   $p  *\(.*\)/\1/p" "$0" | head -1)
+    if { [ "$p" = kernel ] && made "$KERNEL"; } || { [ "$p" = window ] && made "$WINDOW"; }; then about=${about#extra: }; about=${about% (compiles*}; fi
     if ask "$p: $about?" "$([ -n "${WANT[$p]}" ] && echo y || echo n)"; then WANT[$p]=1; else WANT[$p]=; fi
   done
 fi

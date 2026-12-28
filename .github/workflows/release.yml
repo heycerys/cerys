@@ -1,0 +1,28 @@
+# A version tag (v0.7.0) makes a draft release with the finished archive in it. Nothing is public until the owner has compared it with an archive built at
+# home, signed its checksums there, and published the draft. No key is kept here.
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]*"]
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: The archive, as a draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: The tag says the version that is in the files
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' shared/version.py)"
+      - name: Build it
+        run: scripts/build-release.sh "$RUNNER_TEMP/out"
+      - name: A draft, for the owner to sign and publish
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Cerys Desktop ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md." "$RUNNER_TEMP"/out/*
+        env: { GH_TOKEN: "${{ github.token }}" }

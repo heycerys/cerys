@@ -7,6 +7,7 @@ import asyncio
 import dataclasses
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -309,6 +310,34 @@ class LauncherTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.mod.menu_entry(force=True), 0)
             self.assertEqual(self.mod.menu_entry(remove=True), 0)
             self.assertFalse(entry.exists() or icon.exists())
+
+    def test_the_window_that_was_built_last_is_started(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self.mod, "COCKPIT_TARGET", Path(tmp)), mock.patch.dict(os.environ, {"CERYS_APP_COCKPIT_BIN": ""}):
+            self.assertIsNone(self.mod.cockpit_binary())
+            built = {}
+            for age, kind in ((200, "release"), (100, "debug")):
+                built[kind] = Path(tmp) / kind / "cerys-cockpit"
+                built[kind].parent.mkdir()
+                built[kind].write_text("")
+                self.assertNotEqual(self.mod.cockpit_binary(), built[kind])          # not a program yet
+                built[kind].chmod(0o755)
+                os.utime(built[kind], (time.time() - age,) * 2)
+            self.assertEqual(self.mod.cockpit_binary(), built["debug"])
+            os.utime(built["release"])
+            self.assertEqual(self.mod.cockpit_binary(), built["release"])
+            with mock.patch.dict(os.environ, {"CERYS_APP_COCKPIT_BIN": str(built["debug"])}):
+                self.assertEqual(self.mod.cockpit_binary(), built["debug"])
+
+    def test_the_window_is_told_where_it_lies(self):
+        import contextlib
+        import io
+        started = mock.Mock(returncode=0)
+        with mock.patch.object(self.mod, "cockpit_binary", return_value=Path("/bin/true")), mock.patch.object(self.mod, "running_cockpit", return_value=0), \
+                mock.patch.object(self.mod.EntryGate, "has_credential", return_value=True), mock.patch.object(self.mod.subprocess, "run", return_value=started) as run, \
+                mock.patch.dict(os.environ, {"CERYS_APP_ROOT": "/somewhere/else"}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.mod.cmd_cockpit(["--foreground", "--demo"]), 0)
+        env = run.call_args.kwargs["env"]
+        self.assertEqual((env["CERYS_APP_ROOT"], env["CERYS_APP_COCKPIT_DEMO"]), (str(ROOT), "1"))
 
     def test_doctor_reports_the_essentials(self):
         import contextlib

@@ -5,7 +5,7 @@
 
 import std/[strutils]
 
-{.push, cdecl, dynlib: "libsodium.so".}
+{.push, cdecl, dynlib: "libsodium.so(|.26|.23)".}     # the plain name comes with the -dev package only on Debian and Ubuntu
 
 proc sodium_init*(): cint {.importc.}
 proc sodium_memzero*(pnt: pointer, len: csize_t) {.importc.}

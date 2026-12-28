@@ -1,7 +1,6 @@
 {
   "name": "cerys-cockpit",
   "private": true,
-  "version": "0.1.0",
   "scripts": {
     "dev": "npm --prefix ui run dev",
     "build": "npm --prefix ui run build",

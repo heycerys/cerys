@@ -20,6 +20,7 @@ The first public state of the code. Nothing has been released yet. Under the Apa
 - A test that also shows whether a model makes things up, and a list of models to try (`docs/MODELS.md`).
 - `/settings` and `/mcp` in the terminal, MCP servers in the app's Settings, and one list of servers for all of her.
 - An installer, `install.sh`: parts to choose from, a look before it changes anything, and a way to take it off again.
+- An archive for each release with the window, the kernel and the editor finished, so that nothing has to be compiled (`scripts/build-release.sh`).
 - Backups in one encrypted file, and the way back (`assistant/scripts/backup.py`).
 - The licence of every package an installation gets (`docs/LICENCES.md`).
 
