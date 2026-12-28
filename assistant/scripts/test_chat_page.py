@@ -655,6 +655,10 @@ def skill():
     b.js("document.querySelector('.item.skill').scrollIntoView(); return 1")
     b.shot("skills")
     b.js("[...document.querySelectorAll('.item.skill')].find((e) => e.textContent.includes('/research')).querySelector('input').click(); return 1")
+    for _ in range(100):                           # until she has it: the list in the chat is asked for anew, and may otherwise be the one from before
+        b.js("api('/api/skills').then((r) => r.json()).then((d) => { window.researchOff = !d.items.find((s) => s.name === 'research').on; }); return 1")
+        if b.wait("window.researchOff === true", 0.1):
+            break
     b.js("showView('chat'); const t = $('#textInput'); t.value = '/'; t.dispatchEvent(new Event('input')); return 1")
     names = "[...document.querySelectorAll('.slash .skill-name')].map((e) => e.textContent)"
     check(b.wait("!$('#slashMenu').hidden") and "/plant-care" in b.get(names), "a / in the chat offers them", b.get(names))

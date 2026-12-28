@@ -35,13 +35,13 @@ check("no_new_privs is 1", privileges.stdout.contains("NoNewPrivs:\t1"),
 # Limits are visible inside the child and match the requested values.
 # RLIMIT_NPROC is per real UID: the configured 50 is headroom this run may
 # add on top of the UID's current tasks, not an absolute task count.
-let expectedProcessLimit = processLimitFor(50)
 # Read from /proc: `ulimit -u` is not in every /bin/sh (Debian's has none).
-let limited = run(
-  shell("cat /proc/self/limits"),
-  allowNetwork = true, timeout = 5,
-  limits = SandboxLimits(cpuSeconds: 7, memoryMb: 64, fileSizeMb: 2,
-                         processes: 50, openFiles: 40, coreSizeMb: 0))
+proc readLimits(): auto =
+  run(shell("cat /proc/self/limits"),
+      allowNetwork = true, timeout = 5,
+      limits = SandboxLimits(cpuSeconds: 7, memoryMb: 64, fileSizeMb: 2,
+                             processes: 50, openFiles: 40, coreSizeMb: 0))
+var limited = readLimits()
 
 proc softLimit(name: string): string =
   for line in limited.stdout.splitLines():
@@ -54,13 +54,27 @@ check("open-file limit applied", softLimit("Max open files") == "40", limited.st
 check("file-size limit applied", softLimit("Max file size") == $(2 * 1024 * 1024),
       limited.stdout)
 check("core limit applied", softLimit("Max core file size") == "0", limited.stdout)
+# Other programs start and stop meanwhile, on a busy computer dozens of them: so it is
+# counted before and after, and once more when the two are far apart. A limit without the
+# headroom, or without the ambient tasks, is off by 50 or more every time.
+var includesHeadroom = false
+var counted = ""
 var reportedProcessLimit = -1
-try: reportedProcessLimit = parseInt(softLimit("Max processes"))
-except ValueError: discard
-check("process limit includes ambient headroom",
-      reportedProcessLimit > 0 and
-      abs(reportedProcessLimit - expectedProcessLimit) <= 16,
-      limited.stdout & " expected ~" & $expectedProcessLimit)
+for _ in 1 .. 20:
+  let before = processLimitFor(50)
+  limited = readLimits()
+  let after = processLimitFor(50)
+  counted = $before & " before, " & $after & " after"
+  reportedProcessLimit = -1
+  try: reportedProcessLimit = parseInt(softLimit("Max processes"))
+  except ValueError: discard
+  if abs(before - after) <= 16 and
+      reportedProcessLimit >= min(before, after) - 16 and
+      reportedProcessLimit <= max(before, after) + 16:
+    includesHeadroom = true
+    break
+check("process limit includes ambient headroom", includesHeadroom,
+      limited.stdout & " expected about " & counted)
 if ambientTaskCount() > 50:
   check("configured count is headroom over the ambient count",
         reportedProcessLimit > 50, $reportedProcessLimit)
