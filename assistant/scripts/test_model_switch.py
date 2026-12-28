@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import fake_engine
 import test_models as tm
@@ -130,6 +131,30 @@ def main(fake) -> None:
         proc.communicate(timeout=20)
         check(proc.returncode == 143 and same() and fake.restarts[-1] == "m35", "a switch that is told to stop puts the old model back", proc.returncode)
         fake.mark("slow")
+
+        # The same at the two moments that a fast computer hardly ever hits: right after the new settings are written, and right before.
+        write, private = em.write_engine_config, em.write_private
+        link = tm.link()
+
+        def stopped_after(cfg):
+            write(cfg)
+            raise SystemExit(143)
+
+        def stopped_before(path, text):
+            if Path(path).name == "engine.json" and '"big"' in text:
+                raise SystemExit(143)
+            private(path, text)
+        for what, name, stand_in, more in (("after", "write_engine_config", stopped_after, ["m35"]), ("before", "write_private", stopped_before, [])):
+            count = len(fake.restarts)
+            setattr(em, name, stand_in)
+            try:
+                em.switch(em.load_settings(), "big", lambda _line: None)
+                code = 0
+            except SystemExit as err:
+                code = err.code
+            finally:
+                em.write_engine_config, em.write_private = write, private
+            check(code == 143 and same() and tm.link() == link and fake.restarts[count:] == more, f"stopped right {what} the new settings are written, she has the old ones", (code, fake.restarts[count:], tm.link()))
 
         api.add("Far One", "https://api.example.com/v1", "far-1", "sk-secret-123", tools=True)
         far = api.models()[0]["id"]
