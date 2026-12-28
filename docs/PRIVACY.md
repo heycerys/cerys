@@ -51,6 +51,7 @@ It says what it can't see, too: a program it doesn't recognise in a command of h
 | Coding jobs: their task and log | 30 days after they end |
 | Reminders | 30 days after they were due |
 | Memory, notes, calendar | Until you delete them |
+| How free she is, and your own list of what she may do (`~/.config/cerys/freedom.json`): commands, folders and websites you wrote there | Until you change it |
 | How fast her last 50 answers were, with Ollama or llama.cpp: counts and times, no words | In memory, until you log out |
 | The Think Tank's questions, runs, councils and reports (`think-tank/data`, `think-tank/reports`) | Until you delete them |
 | The editor's crash copies of unsaved text | Until you save or close the file |
@@ -58,7 +59,7 @@ It says what it can't see, too: a program it doesn't recognise in a command of h
 The times are in `[privacy]` of `assistant/config/settings.toml`. **Forget everything**, in the phone app's settings, deletes all of it except your notes, files and memory, and what the Think Tank keeps.
 
 Folders are readable by you only (`0700`), files too (`0600`). Files whose names say that they hold secrets (`.env`, `*.key`, `*password*` and so on) are refused by her tools,
-so they never reach the model, the history or a backup. (A backup does hold her own keys and settings, encrypted; it says which files of yours it left out.)
+so they never reach the model, the history or a backup. A folder you block in **Settings > How free she is** is refused in the same way, and hidden from commands in the sandbox. (A backup does hold her own keys and settings, encrypted; it says which files of yours it left out.)
 
 ## Encryption
 

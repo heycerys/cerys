@@ -39,6 +39,23 @@ def _active_run_id() -> str | None:
     return (holder or {}).get("run_id") or None
 
 
+PAGE_POLICY = ("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; "
+               "frame-ancestors 'none'")
+
+
+def _stranger(request: Request) -> str:
+    """Why this request doesn't come from the dashboard's own page, or empty. There is no login here, only this computer can connect; but every website that
+    is open in a browser on it can try. One that lets its own name point to 127.0.0.1 is known by the Host it asks for, any other by its Origin."""
+    host = (request.headers.get("host") or "").lower()
+    if host.rpartition(":")[0 if ":" in host else 2] not in ("127.0.0.1", "localhost"):
+        return "This page only answers at http://127.0.0.1."
+    origin = request.headers.get("origin")
+    linked = request.headers.get("sec-fetch-site") == "cross-site" and request.url.path.startswith("/api/")
+    if linked or (origin is not None and origin.lower() != f"http://{host}"):
+        return "That came from another website."
+    return ""
+
+
 def create_app() -> FastAPI:
     ensure_dirs()
     store.init_db()
@@ -59,11 +76,14 @@ def create_app() -> FastAPI:
     except OSError:
         pass
 
-    app = FastAPI(title="AI Think Tank", version=__version__, docs_url="/api/docs", redoc_url=None)
+    app = FastAPI(title="AI Think Tank", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)      # its help page loads code from other companies
 
     @app.middleware("http")
     async def _headers(request: Request, call_next):
+        if refusal := _stranger(request):
+            return JSONResponse({"detail": refusal}, status_code=403)
         response = await call_next(request)
+        response.headers.setdefault("Content-Security-Policy", PAGE_POLICY)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         if request.url.path.startswith("/api/"):
@@ -326,6 +346,3 @@ def create_app() -> FastAPI:
         return {"ok": True, "feedback": created, "all_feedback": updated.get("feedback", []) if updated else []}
 
     return app
-
-
-app = create_app()

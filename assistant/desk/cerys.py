@@ -50,6 +50,7 @@ import cerys_ui as ui
 import compact
 import config
 import confined
+import freedom_menu
 import listen as listen_mod
 import llm
 import memory
@@ -321,12 +322,14 @@ EARS.on_command = _on_wake_command
 # ---------------------------------------------------------------------------
 def _new_safety() -> Safety:
     """One way to make it, at the start and for another folder: with what it needs to know about this session."""
-    s = Safety([Path(WORK_DIR).resolve()], trust=bool(_cfg.get("trust", False)))
+    s = Safety([Path(WORK_DIR).resolve()], trust=freedom_menu.now(_cfg) == "free")
+    s.follow = lambda: s.set_freedom(freedom_menu.now(_cfg), freedom_menu.rules().folders("allow"))      # changed in the app or on the phone: from the next message on
     s.send_guard = lambda: not NONINTERACTIVE            # a headless task has nobody to ask; it keeps the rules it had
     s.nobody = lambda: NONINTERACTIVE
     s.job = lambda: confined.mode() == "job"
     s.boxed = _boxed
     s.on_folder = _works_in
+    s.follow()
     return s
 
 
@@ -1273,6 +1276,11 @@ _MODE_NOTICES = {
              "[dim]Catastrophic system commands and sensitive files still stop; editing my own source "
              "still needs /selfedit. Shift+Tab cycles modes.[/dim]"),
 }
+
+
+def following_mode() -> str:
+    """What Shift+Tab goes to. Auto mode works without asking, so for somebody who chose "careful" it takes /auto, not one key too many."""
+    return modes.next_mode(MODE, skip=("auto",) if _safety.careful else ())
 
 
 def _set_mode(new_mode: str, *, quiet: bool = False) -> bool:
@@ -2321,7 +2329,7 @@ HELP_TEXT = (
     "  /roots             show working / read-write / read-only roots\n"
     "  /grant <path> \\[ro]  grant this session access (ro = read-only)\n"
     "  /ungrant <path>    revoke a granted root\n"
-    "  /permissions \\[test <tool> \\[json]]  show owner permission rules (allow/ask/deny) or dry-run a call\n"
+    "  /permissions       how free she is: careful|moderate|free · your list: allow|ask|block <what> · remove <n> · test <tool>\n"
     "  /sandbox          where her commands may write · on|off (until you leave)\n"
     "  /scan \\[dir]       project scan\n"
     "  /tools \\[list|desc <name>|<query>]  tools in the registry\n"
@@ -2366,8 +2374,8 @@ def _apply_setting(key: str, val) -> None:
         set_think(val)
     elif key == "theme":
         ui.apply(val)
-    elif key == "trust":
-        _safety.trust = val is True
+    elif key == "freedom":
+        _safety.follow()
     elif key == "sandbox":
         confined.switch(val is True)
         confined.warm()
@@ -2465,16 +2473,22 @@ def handle_command(cmd: str, project_context: str) -> bool:
 
     elif command == "/permissions":
         raw = arg.strip()
+        if (said := freedom_menu.command(raw, _cfg, confirm=_confirm, apply=_safety.follow)) is not None:
+            _say_lines(said)
+            return True
         if not raw:
+            _say_lines(freedom_menu.listing(_cfg))
             try:
                 import permissions
-                console.print(permissions.rules_text())
+                import safety as _s
+                if _s._permissions_source():
+                    console.print(permissions.rules_text())
             except Exception as e:
                 console.print(f"[yellow]Permission rules unavailable: {e}[/yellow]")
             return True
         parts = raw.split(maxsplit=2)
         if parts[0].lower() != "test" or len(parts) < 2:
-            console.print("[yellow]Usage: /permissions [test <tool> [json-args]][/yellow]")
+            console.print("[yellow]Usage: /permissions \\[careful|moderate|free] · \\[allow|ask|block <what>] · \\[remove <number>] · \\[test <tool> \\[json-args]][/yellow]", markup=True)
             return True
         tool_name = parts[1].strip()
         args_raw = parts[2].strip() if len(parts) > 2 else "{}"
@@ -2493,7 +2507,7 @@ def handle_command(cmd: str, project_context: str) -> bool:
                 console.print(f"{tool_name}: no permission rule matched (default safety applies).")
                 return True
             action = rule.get("action")
-            detail = permissions.describe_rule(rule.get("rule") or {})
+            detail = "from your own list" if "own" in rule else permissions.describe_rule(rule.get("rule") or {})
             plan_block = _safety.blocked(MODE, tool_name)
             if plan_block:
                 effect = "blocked (plan mode)"
@@ -3453,7 +3467,7 @@ def _ear_key_bindings():
 
     @kb.add("s-tab")
     def _cycle_mode(event):
-        _set_mode(modes.next_mode(MODE), quiet=True)
+        _set_mode(following_mode(), quiet=True)
         event.app.invalidate()
 
     return kb

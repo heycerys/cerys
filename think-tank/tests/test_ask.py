@@ -223,7 +223,8 @@ class PrivacyTest(Case):
         with self.assertRaises(privacy.NotApproved):
             client.fetch("https://example.org/a")
         client.search("tomato blight")
-        self.assertIn("no network", client.fetch("https://example.org/a")["error"])
+        with mock.patch("thinktank.guard.public_address", return_value="93.184.215.14"):
+            self.assertIn("no network", client.fetch("https://example.org/a")["error"])
         with self.assertRaises(privacy.NotApproved):
             client.fetch("https://example.org/a?d=secret")
 

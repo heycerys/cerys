@@ -177,6 +177,9 @@ async def run(name: str, raw_args: str | dict, conversation_id: int | None,
         if not isinstance(args, dict):
             raise ToolError("arguments must be a JSON object")
         args = _check_args(tool, args)
+        listed = _permissions.listed(name, args)          # the owner's own list: Settings > How free she is
+        if listed == "block":
+            raise ToolError(_permissions.freedom.refused(_permissions.freedom.says(name, args)))
         held = tool.confirm_after_private_read and bool(turn and (turn.get("private_read") or turn.get("private")))
         kept_in = not held and tool.sends_out and bool(turn and turn.get("planner_read"))
         sending = ""
@@ -187,21 +190,24 @@ async def run(name: str, raw_args: str | dict, conversation_id: int | None,
         confirm_if = tool.confirm_if(args) if tool.confirm_if is not None else False
         if telegram and name != "run_command":
             confirm_if = name not in PUBLIC_TOOLS and name not in LOOKING_TOOLS      # looking at a window list asks nothing, in ask mode either
-        # Trust mode bypasses static needs_confirmation tools unless they are marked
+        # The free preset, or their own list, bypasses static needs_confirmation tools unless they are marked
         # always_confirm; confirm_if still applies because it encodes the hard safety floor.
         trust_ok = bool(tool.needs_confirmation and not tool.always_confirm and not confirm_if
-                        and _permissions.is_trust())
+                        and not _permissions.wants_tap(name, args, everyday=False))
+        confirm_if = confirm_if or listed == "ask"
         if (tool.needs_confirmation and not trust_ok) or confirm_if or held or kept_in or sending:
             waiting = dict(args)
             if telegram:
                 waiting["_via"] = "telegram"          # the card says so, and a tool that never asks elsewhere can be confirmed
+            elif listed == "ask":
+                waiting["_via"] = "list"
             if kept_in:
                 waiting["_shown"] = {"question": _outgoing(tool, args)}
             elif sending and tool.ask is None:
                 waiting["_shown"] = {"question": _outgoing(tool, args, sending, "your files, notes or screen")}
             elif tool.ask is not None:
                 waiting["_shown"] = await asyncio.to_thread(tool.ask, args)
-            elif telegram and name not in ("run_command", "start_new_project"):      # those two have cards that show everything
+            elif (telegram or listed == "ask") and name not in ("run_command", "start_new_project"):      # those two have cards that show everything
                 waiting["_shown"] = {"question": "\n".join([tool.status or name, *(f"{k}: {v}" for k, v in args.items())])}
             try:
                 pending_id = db.add_pending(name, waiting, conversation_id)
@@ -244,7 +250,7 @@ async def run(name: str, raw_args: str | dict, conversation_id: int | None,
 
 def can_confirm(tool: Tool | None, args: dict) -> bool:
     """A tap may run this. `_via` is set by run() only; her own arguments never get that far (_check_args)."""
-    return tool is not None and (tool.confirmable() or args.get("_via") == "telegram")
+    return tool is not None and (tool.confirmable() or args.get("_via") in ("telegram", "list"))
 
 
 async def run_confirmed(name: str, args: dict, conversation_id: int | None) -> tuple[bool, str, str]:
@@ -254,6 +260,9 @@ async def run_confirmed(name: str, args: dict, conversation_id: int | None) -> t
         raise ToolError("not a confirmable action")
     shown = args.get("_shown")
     args = _check_args(tool, args)
+    from .. import permissions as _permissions
+    if _permissions.listed(name, args) == "block":       # put on the list while the card was waiting
+        raise ToolError(_permissions.freedom.refused(_permissions.freedom.says(name, args)))
     logged = _logged(tool, args)
     if tool.ask is not None:                 # _shown stays out of the log
         args["_shown"] = shown

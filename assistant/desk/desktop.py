@@ -1262,6 +1262,12 @@ def _launch(argv: list[str], label: str, classes: set[str], reuse: bool, page: s
 _BROWSER_ALIASES = frozenset({"browser", "thebrowser", "mybrowser", "webbrowser", "defaultbrowser"})
 
 
+def plain_app(target: str) -> bool:
+    """Only the name of an installed app, or a page: what needs no yes in the moderate preset (../scripts/freedom.py)."""
+    from safety import Safety
+    return Safety.shared_rule("freedom").plain_app(target, _is_url, _BROWSER_ALIASES, _entry_for, _squash)
+
+
 def open_app(target: str, new_window: bool = False, workspace: str = "") -> str:
     target = str(target or "").strip()
     if not target:

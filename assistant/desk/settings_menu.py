@@ -15,6 +15,7 @@ import os
 from dataclasses import dataclass
 
 import config
+import freedom_menu
 
 SECTIONS = {"general": "General", "safety": "Safety", "privacy": "Privacy", "look": "Look", "advanced": "Advanced"}
 
@@ -35,8 +36,7 @@ ROWS = (
     Row("auto_compact", "general", "Shorten a long conversation by itself, before it stops fitting", env="CERYS_AUTO_COMPACT"),
     Row("compact_at", "general", "How full the window gets before that happens", "share", (0.2, 0.9), "CERYS_COMPACT_AT"),
     Row("max_tool_rounds", "general", "How many steps she takes for one message at most", "number", (4, 500), "CERYS_MAX_TOOL_ROUNDS"),
-    Row("trust", "safety", "Work without asking for everyday things; the dangerous ones always ask", env="CERYS_TRUST",
-        ask=("on", "She then does everyday things, like changing files in the project, without asking you first.")),
+    Row("freedom", "safety", "How free she is, in all of Cerys; /permissions says more, and has your own list", "choice", ("careful", "moderate", "free"), "CERYS_TRUST"),
     Row("sandbox", "safety", "Her commands can only write in the project and see no secrets", env="CERYS_SANDBOX",
         ask=("off", "Without the sandbox her commands can write everywhere you can, and read your keys.")),
     Row("read_before_write", "safety", "She has to read a file before she changes it", env="CERYS_READ_BEFORE_WRITE"),
@@ -75,7 +75,7 @@ BY_KEY = {row.key: row for row in ROWS}
 ELSEWHERE = {
     "model": "/model, for all of Cerys", "cerys_url": "her brain's settings.toml", "cerys_key_file": "her brain's settings.toml",
     "ollama_url": "only for the Oracle, which has a model of its own", "num_ctx": "only for the Oracle, which has a model of its own; /model context for hers", "keep_alive": "only for the Oracle, which has a model of its own",
-    "permissions": "/permissions shows them; config.json", "lsp": "config.json", "desktop": "config.json",
+    "trust": "/settings freedom, which holds for all of Cerys", "permissions": "/permissions shows them; config.json", "lsp": "config.json", "desktop": "config.json",
     "web_search.searxng_url": "config.json", "web_search.timeout_s": "config.json", "web_search.cache_ttl_s": "config.json",
     "web_search.fresh_ttl_s": "config.json", "web_search.max_cache_entries": "config.json",
     "web_fetch.timeout_s": "config.json", "web_fetch.max_bytes": "config.json", "web_fetch.max_chars": "config.json", "web_fetch.max_redirects": "config.json",
@@ -88,11 +88,15 @@ ALSO = "Also: /model her model · /voice and /listen her voice · /permissions w
 # ---------- values ----------
 
 def default(key: str):
+    if key == "freedom":                # not in config.json: one choice for all of Cerys (freedom_menu.py)
+        return freedom_menu.usual()
     top, _, sub = key.partition(".")
     return config.DEFAULTS[top][sub] if sub else config.DEFAULTS[top]
 
 
 def value(cfg: dict, key: str):
+    if key == "freedom":
+        return freedom_menu.now(cfg)
     top, _, sub = key.partition(".")
     if not sub:
         return cfg.get(top, default(key))
@@ -205,6 +209,8 @@ def command(arg: str, cfg: dict, *, confirm, apply=lambda key, val: None) -> lis
         return [(f"{row.key} takes {err}.", "yellow")]
     if shown(row, val) == shown(row, value(cfg, row.key)):
         return [(f"{row.key} is {shown(row, val)} already.", "dim")]
+    if row.key == "freedom":
+        return freedom_menu.command(val, cfg, confirm=confirm, apply=lambda: apply("freedom", val)) or []
     if row.ask and shown(row, val) == row.ask[0] and not confirm(f"{row.ask[1]} Set {row.key} to {row.ask[0]}?"):
         return [("Nothing was changed.", "dim")]
     config.change(row.key, val)

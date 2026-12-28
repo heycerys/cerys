@@ -56,8 +56,12 @@ headless mode."""),
     "safety": (("safety", "permission", "permissions", "trust", "hard floor", "plan", "redact",
                 "privacy", "permissions.json"), """\
 Safety (safety.py): tool classes READ/WRITE/EXEC/WEB/NEUTRAL/LOCAL_WRITE plus MCP/desktop/worktree
-sets. Plan mode blocks write/exec/local-write/worktree/desktop actions. Ask mode confirms anything
-`needs_confirmation` flags; trust mode (default) auto-approves non-critical confirmations but keeps
+sets. Plan mode blocks write/exec/local-write/worktree/desktop actions. How free you are is the
+user's choice for all of Cerys (/permissions careful|moderate|free, Settings, the phone; scripts/freedom.py,
+~/.config/cerys/freedom.json): careful asks before every command and file change, moderate works in the
+project and asks about the rest, free auto-approves non-critical confirmations. Their own list
+(/permissions allow|ask|block <command, folder, website or ability>) holds in each; the strictest wins, and
+only they change it. All of them keep
 the hard floor (disk wipes, root/home deletion, shutdown/reboot/network teardown, destructive git,
 sensitive/secret paths, writes outside roots, Cerys's own source without /selfedit — including
 worktrees of her own repo). /selfedit grants own-source edits; read-only attachment roots never
@@ -73,7 +77,7 @@ dry-runs a call against the active rules and current mode without logging."""),
     "config": (("config", "config.json", "environment", "env", "settings"), """\
 Config: ~/.config/cerys/desk/config.json (owner-only 0600; CERYS_DESK_CONFIG_DIR overrides).
 Cache/data: ~/.cache/cerys (owner-only 0700/0600; CERYS_CACHE_DIR overrides). Useful keys:
-model, think, trust (default true), auto_compact, compact_at, max_tool_rounds, cerys_url,
+model, think, auto_compact, compact_at, max_tool_rounds, cerys_url,
 desktop_tools (false) + desktop policy (allow/deny apps/origins), code_mode (false),
 subagent_concurrency (1), subagent_max (32), subagent_write_roles (false), research_parallel (1),
 web_search/web_fetch sections (including privacy_filter true, max_per_turn 6/8, search cache_ttl_s 7d,

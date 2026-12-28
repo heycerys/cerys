@@ -59,7 +59,8 @@ class SafetyCheckTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name).resolve() / "proj"
         self.root.mkdir()
-        self.s = Safety([self.root], trust=False)   # ask mode: old confirmation behaviour
+        self.s = Safety([self.root], trust=False)   # the moderate preset
+        self.s.boxed = lambda: True
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -257,6 +258,7 @@ class SelfEditGrantTest(unittest.TestCase):
 
     def test_grant_allows_commands_touching_own_source(self):
         self.s.grant_selfedit("run tests", "abc123")
+        self.s._careful_needs = lambda tool, args: None      # what the presets ask on top is in test_freedom.py
         verdict, _ = self.s.check("chat", "run_shell",
                                   {"command": f"cd {REPO} && venv/bin/python -m unittest discover tests"})
         self.assertEqual(verdict, "allow")

@@ -39,13 +39,14 @@ def normalize(value: str) -> str | None:
     return value if value in MODE_ORDER else None
 
 
-def next_mode(current: str) -> str:
-    """The Shift+Tab cycle: chat → research → plan → build → auto → chat."""
+def next_mode(current: str, skip: tuple = ()) -> str:
+    """The Shift+Tab cycle: chat → research → plan → build → auto → chat. `skip`: modes that one key shouldn't start."""
     try:
         i = MODE_ORDER.index(current)
     except ValueError:
         return MODE_ORDER[0]
-    return MODE_ORDER[(i + 1) % len(MODE_ORDER)]
+    later = [*MODE_ORDER[i + 1:], *MODE_ORDER[:i]]
+    return next((m for m in later if m not in skip), current)
 
 
 # Approving a plan with plain words. Deliberately narrow: "ok" and "yes" are

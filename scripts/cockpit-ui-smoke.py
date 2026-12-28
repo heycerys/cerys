@@ -249,6 +249,11 @@ def main() -> int:
         (editor / "long.txt").write_text(
             "\n".join(f"line {index}" for index in range(1, 240)) + "\n",
             encoding="utf-8")
+        (editor / "src" / "settings.toml").write_text('# a note\n[tool.demo]\nname = "one"\nsize = 5\nfast = true\n', encoding="utf-8")
+        (editor / "src" / "release.yaml").write_text("# steps\nname: release\nretries: 3\nfast: true\nsteps:\n  - run: |\n      echo hi\n", encoding="utf-8")
+        (editor / "src" / "guide.md").write_text('<p align="center"><b>A guide</b></p>\n\n# Title\n\nSome **bold** words, `code` and [a page](https://example.com/x).\n\n- one\n- [x] done\n\n'
+                                                 '```sh\nif true; then echo hi; fi\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n' + "long words that go on " * 30 + "\n", encoding="utf-8")
+        (editor / "src" / "table.csv").write_text('name,size\n"one, two",3\n', encoding="utf-8")
         (work / "attach.txt").write_text("attached smoke text\n", encoding="utf-8")
         # Before the lines below: an add-on's tests package may point XDG_STATE_HOME at a folder of its own.
         extra = addons.each("smoke")
@@ -811,7 +816,32 @@ def main() -> int:
             seen = opened_words(name, keyword)
             check(all(seen.get(word, plain) != plain for word in (keyword, *others)) and len(set(seen.values())) >= (4 if name != "tool" else 2), f"{name} has its colours: {seen}")
             shot("editor-" + name.replace(".", "-"))
+        # So do settings and texts: TOML by highlight.js, which is loaded for it; YAML's values; the code in Markdown.
+        opened_words("settings.toml", "tool.demo")
+        driver.wait("[...document.querySelectorAll('.cm-line span')].some(s => s.textContent === '[tool.demo]')", 10)
+        for name, keyword, others in (("settings.toml", "[tool.demo]", ("# a note", "name", '"one"', "5", "true")), ("release.yaml", "release", ("# steps", "name", "3", "true", "      echo hi")),
+                                      ("guide.md", "code", ("if", "then", "a page", "https://example.com/x", "-"))):
+            seen = opened_words(name, keyword.strip("[]"))
+            check(all(seen.get(word, plain) != plain for word in (keyword, *others)) and len({seen[w] for w in (keyword, *others)}) >= 3, f"{name} has its colours: {seen}")
+            check(name == "guide.md" or seen["true"] not in (seen["name"], seen.get('"one"'), seen.get("release")), f"{name}: true isn't coloured like a word")
+            shot("editor-" + name.replace(".", "-"))
+        check(driver.js("const s=document.querySelector('.cm-scroller'); return s.scrollWidth <= s.clientWidth + 1"), "a long line of text goes on in the next one")
+        # And a text can be seen as it is meant to look.
+        driver.js("[...document.querySelectorAll('.editor-bar button')].find(b=>b.textContent.trim()==='Formatted').click(); true")
+        driver.wait("document.querySelector('.formatted h1')?.textContent === 'Title'", 5)
+        page = driver.js("return document.querySelector('.formatted .body').innerHTML")
+        check("<strong>A guide</strong>" in page and "<table>" in page and "align=" not in page and "md-box ticked" in page, "Markdown is shown formatted, without the HTML around it")
+        check(driver.wait("!!document.querySelector('.formatted .hljs-keyword')", 8) is not False, "with colours in its code")
+        check(driver.js("return !document.querySelector('.formatted a, .formatted img')"), "nothing in it opens or fetches anything")
+        shot("editor-formatted")
+        driver.js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'M', ctrlKey: true, shiftKey: true })); true")
+        driver.wait("!document.querySelector('.formatted') && document.querySelector('.cm-content').offsetParent !== null", 5)
+        opened_words("table.csv", "one, two")
+        driver.js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true, shiftKey: true })); true")
+        driver.wait("[...document.querySelectorAll('.formatted td')].some(c => c.textContent === 'one, two')", 5)
+        check(True, "a CSV is shown as a table")
         opened_words("main.py", "print")
+        check(driver.js("return ![...document.querySelectorAll('.editor-bar button')].some(b=>b.textContent.trim()==='Formatted')"), "a program has no such button")
 
         # Someone else (Cerys, git, another window) changes the file while it is open here.
         source = editor / "src" / "main.py"
@@ -1160,6 +1190,21 @@ def main() -> int:
         driver.js("document.querySelector('.skill-row input').click(); true")
         driver.wait("!!document.querySelector('.skill-row.off')", 5)
         check(True, "a skill is written, kept and switched off")
+        # How free she is, made up: nothing is kept.
+        settings_section("How free she is")
+        driver.wait("document.querySelector('[data-preset=moderate]')?.getAttribute('aria-checked') === 'true'", 5)
+        driver.js("window.__asked=[]; window.confirm = (t) => { window.__asked.push(t); return false; }; document.querySelector('[data-preset=free]').click(); true")
+        check("your responsibility" in driver.js("return window.__asked.join(' ')") and driver.js("return document.querySelector('[data-preset=moderate]').getAttribute('aria-checked')") == "true",
+              "freer says whose responsibility it is, and a no changes nothing")
+        driver.js("document.querySelector('[data-preset=careful]').click(); true")
+        driver.wait("document.querySelector('[data-preset=careful]').getAttribute('aria-checked') === 'true'", 5)
+        check(driver.js("return window.__asked.length") == 1, "stricter asks nothing")
+        driver.js("const e=document.querySelector('#freedom-value'); e.value='git push'; e.dispatchEvent(new Event('input',{bubbles:true})); setTimeout(()=>document.querySelector('form.own button[type=submit]').click(),50); true")
+        driver.wait("document.querySelector('[data-rule=\"git push\"]')?.innerText.includes('Block')", 5)
+        shot("freedom")
+        driver.js("window.confirm = () => true; document.querySelector('[data-rule=\"git push\"] button').click(); true")
+        driver.wait("!document.querySelector('[data-rule=\"git push\"]')", 5)
+        check(True, "a row goes on the list and off it")
         # MCP servers, made up: nothing is started.
         settings_section("MCP servers")
         driver.wait("document.querySelectorAll('.mcp-row').length === 1", 5)

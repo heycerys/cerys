@@ -804,7 +804,7 @@ class CerysSession:
         self.push_snapshot()
 
     def next_mode(self) -> str:
-        cerys._set_mode(modes.next_mode(cerys.MODE), quiet=True)
+        cerys._set_mode(cerys.following_mode(), quiet=True)
         self.push_snapshot()
         self.emit({"type": "mode", "mode": cerys.MODE})
         return cerys.MODE

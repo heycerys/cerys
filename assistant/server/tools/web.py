@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
-from .. import net_log
+from .. import net_log, permissions
 from ..config import settings
 from . import Tool, ToolError, register
 
@@ -150,6 +150,8 @@ async def _guarded_get(url: str, max_bytes: int = 0, purpose: str = "cerys.web_f
                                  trust_env=False) as c:
         for _ in range(5):
             parts, port = _parse_target(url)
+            if rule := permissions.freedom.blocks_site(parts.hostname):      # their own list, at every step of a redirect
+                raise ToolError(permissions.freedom.refused(rule))
             ips = await asyncio.to_thread(_resolve_public, parts.hostname, port)
             target = _ip_url(parts, port, ips[0])
             headers = {"Host": _host_header(parts, port)}

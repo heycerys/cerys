@@ -4,6 +4,7 @@ export const SETTINGS_SECTIONS = [
   ["general", "◆", "General"],
   ["models", "▣", "Models"],
   ["cerys", "◉", "Cerys"],
+  ["freedom", "◐", "How free she is"],
   ["skills", "✦", "Skills"],
   ["mcp", "⧉", "MCP servers"],
   ["notifications", "◷", "Notifications"],
@@ -35,6 +36,10 @@ export const SHORTCUTS = [
   ["Repl", [
     ["/", "Commands and skills"], ["@", "A file for her to read"], ["!", "Run a command yourself; she sees the result"], ["Ctrl+V", "Also pastes a picture"],
     ["Shift+Tab", "Next mode"], ["Y or Enter", "Allow the request on screen"], ["N or Esc", "Refuse it"],
+  ]],
+  ["Editor", [
+    ["Ctrl+S", "Save"], ["Ctrl+P", "Go to a file"], ["Ctrl+Shift+F", "Search the project"], ["Ctrl+Shift+M", "Markdown as a page, CSV as a table"], ["Ctrl+/", "Make a line a comment"], ["Ctrl+B", "Sidebar"],
+    ["Ctrl+`", "Terminal"],
   ]],
   ["Brain", [
     ["Space", "Start talking, or interrupt her"], ["M", "Mute the microphone"], ["Esc", "End voice mode"],

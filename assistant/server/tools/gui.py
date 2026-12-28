@@ -29,9 +29,13 @@ def _handler(tool: str, fn, target):
     return handler
 
 
-def _ask_mode(args: dict) -> bool:
-    """In ask mode GUI actions wait for a tap; trust mode runs them directly."""
-    return not permissions.is_trust()
+def _needs_tap(name: str):
+    """Free runs them directly, careful asks about each; moderate lets the harmless ones through (scripts/freedom.py). What `open_app` would start is
+    held to the same floor as a command, in every preset."""
+    def check(args: dict) -> bool:
+        app = str(args.get("app") or "") if name == "open_app" else ""
+        return bool(app) and hands.app_kind(app) == "confirm" or permissions.wants_tap(name, args, everyday=not app or hands.plain_app(app))
+    return check
 
 
 def _gui_tool(name: str, description: str, parameters: dict, fn, target, status: str, summarize=None,
@@ -41,7 +45,7 @@ def _gui_tool(name: str, description: str, parameters: dict, fn, target, status:
         description=description,
         parameters=parameters,
         handler=_handler(name, fn, target),
-        confirm_if=_ask_mode,
+        confirm_if=_needs_tap(name),
         status=status,
         summarize=summarize or (lambda a, r: r[:80]),
         image_results=image_results,

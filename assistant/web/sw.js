@@ -3,9 +3,9 @@
 // Only the app's own static files are cached (page, script, styles, icons): never /api/*, so no conversation,
 // photo or note is ever stored by the service worker. Network first: a new version always wins when home answers;
 // the cached copy only opens the app (and its "can't reach home" mode) when it doesn't.
-const SHELL = 'cerys-shell-cerys30';
-const SHELL_FILES = ['/', '/words.js?v=cerys30', '/chat-words.js?v=cerys30', '/chat-files.js?v=cerys30', '/vendor/highlight/highlight.min.js?v=11.13.0', '/vendor/highlight/files.js?v=11.13.0', '/app.js?v=cerys30', '/styles.css?v=cerys30', '/brain.js?v=cerys30', '/app-data.js?v=cerys30', '/planner.js?v=cerys30', '/overview.js?v=cerys30', '/models.js?v=cerys30', '/telegram.js?v=cerys30', '/skills.js?v=cerys30', '/activity.js?v=cerys30', '/agents.js?v=cerys30',
-  '/planner-dates.js?v=cerys30', '/tasks.js?v=cerys30', '/planner-tasks.js?v=cerys30', '/voice-worklet.js', '/manifest.json',
+const SHELL = 'cerys-shell-cerys31';
+const SHELL_FILES = ['/', '/words.js?v=cerys31', '/chat-words.js?v=cerys31', '/chat-files.js?v=cerys31', '/vendor/highlight/highlight.min.js?v=11.13.0', '/vendor/highlight/files.js?v=11.13.0', '/app.js?v=cerys31', '/styles.css?v=cerys31', '/brain.js?v=cerys31', '/app-data.js?v=cerys31', '/planner.js?v=cerys31', '/overview.js?v=cerys31', '/models.js?v=cerys31', '/telegram.js?v=cerys31', '/skills.js?v=cerys31', '/freedom.js?v=cerys31', '/activity.js?v=cerys31', '/agents.js?v=cerys31',
+  '/planner-dates.js?v=cerys31', '/tasks.js?v=cerys31', '/planner-tasks.js?v=cerys31', '/voice-worklet.js', '/manifest.json',
   '/icons/icon-180.png', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

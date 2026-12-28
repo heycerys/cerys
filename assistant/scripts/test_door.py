@@ -198,6 +198,17 @@ def keys():
     os.chmod(TMP / "keys" / "short.key", 0o600)
     check(door.key_owner("cerys-mk-tooshort") is None, "a malformed key doesn't count")
     check(door.key_owner(TOKEN or "x") is None, "the phone's token isn't a model key")
+    older = "oldname-mk-" + "Az_9-" * 9                                    # made before a change of name
+    old_file = TMP / "keys" / "older.key"
+    old_file.write_text(older + "\n")
+    old_file.chmod(0o600)
+    check(door.key_owner(older) == "older", "a key from before a change of name still opens the door")
+    check(door.key_owner("cerys-mk-" + older.partition("-mk-")[2]) is None, "but only as it is in its file")
+    for odd in (older + " x", older + "\n", "OLD-mk-" + "a" * 43, "-mk-" + "a" * 43, "oldname-mk-" + "a" * 31, "oldname-mk-" + "é" * 43):
+        check(door.key_owner(odd) is None, f"not a key: {odd[:14]!r}")
+    from desk import redact_rule  # noqa: PLC0415
+    check(older not in redact_rule.redact(f"it is {older} ok"), "and is taken out of what is kept, like the new ones")
+    old_file.unlink()
 
     guard = subprocess.run([sys.executable, "-c",
                             "import re,sys; sys.path.insert(0,'scripts'); import check_private as c; "

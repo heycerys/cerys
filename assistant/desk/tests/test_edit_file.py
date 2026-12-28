@@ -42,5 +42,57 @@ class EditFileTest(unittest.TestCase):
         self.assertIn("Closest text", tools.edit_file("m.py", "a = 2", "b"))
 
 
+class KeepsTheRestTest(unittest.TestCase):
+    """An edit changes what it was asked to and not one byte more (audit of 2026-12-28)."""
+    WINDOWS, LATIN = b"one\r\ntwo\r\nthree\r\n", "caf\xe9 one\ntwo\nna\xefve".encode("latin-1")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        tools.PROJECT_DIR = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def file(self, raw):
+        p = Path(self.tmp.name) / "a.txt"
+        p.write_bytes(raw)
+        tools.read_file("a.txt")
+        return p
+
+    def test_edit_file(self):
+        for raw in (self.WINDOWS, self.LATIN, b"\xef\xbb\xbfone\ntwo\n", b"one\r\ntwo\nthree\r\nfour\n", b"no end two"):
+            p = self.file(raw)
+            out = tools.edit_file("a.txt", "two", "2")
+            self.assertIn("Edited", out)
+            out.encode("utf-8")                                   # and what she is told can be sent on
+            self.assertEqual(p.read_bytes(), raw.replace(b"two", b"2"))
+
+    def test_new_lines_get_the_files_own_ends(self):
+        p = self.file(self.WINDOWS)
+        tools.edit_file("a.txt", "two", "2\n2b")
+        self.assertEqual(p.read_bytes(), b"one\r\n2\r\n2b\r\nthree\r\n")
+
+    def test_apply_patch(self):
+        for raw in (self.WINDOWS, b"caf\xe9\none\ntwo\nthree\n"):
+            p = self.file(raw)
+            patch = "*** Begin Patch\n*** Update File: a.txt\n{}@@\n one\n-two\n+2\n three\n*** End Patch"
+            self.assertIn("Applied", tools.apply_patch(patch.format("")))
+            self.assertEqual(p.read_bytes(), raw.replace(b"two", b"2"))
+            p = self.file(raw)
+            self.assertIn("Applied", tools.apply_patch(patch.format("*** Move to: b.txt\n")))
+            moved = p.with_name("b.txt")
+            self.assertEqual(moved.read_bytes(), raw.replace(b"two", b"2"))
+            moved.unlink()
+
+    def test_write_file(self):
+        p = self.file(self.WINDOWS)
+        tools.write_file("a.txt", "one\nnew\n")
+        self.assertEqual(p.read_bytes(), b"one\r\nnew\r\n")
+        p = self.file(self.LATIN)
+        self.assertIn("isn't UTF-8", tools.write_file("a.txt", "caf\ufffd one\n"))
+        self.assertEqual(p.read_bytes(), self.LATIN)
+        self.assertIn("Written", tools.write_file("a.txt", "caf\xe9 one\n"))
+        self.assertEqual(p.read_bytes(), "caf\xe9 one\n".encode())
+
 if __name__ == "__main__":
     unittest.main()

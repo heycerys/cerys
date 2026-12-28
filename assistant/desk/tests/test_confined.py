@@ -31,7 +31,10 @@ class Base(unittest.TestCase):
         self.addCleanup(cerys.set_workdir, was)
         self.s = cerys._safety
         self.addCleanup(setattr, self.s, "trust", self.s.trust)
-        self.s.trust = True                      # what the sandbox itself asks about, whatever the owner's setting is
+        follow = mock.patch.object(self.s, "follow", lambda: None)
+        follow.start()
+        self.addCleanup(follow.stop)
+        self.s.trust, self.s.careful = True, False       # what the sandbox itself asks about, whatever the owner's setting is
         self.s.yes_kinds.clear()
         patch = mock.patch.object(confined, "_switch", True)
         patch.start()

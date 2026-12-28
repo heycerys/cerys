@@ -3,10 +3,6 @@ from .. import mcp, permissions
 from . import Tool, ToolError, register
 
 
-def _ask_mode(args: dict) -> bool:
-    return not permissions.is_trust()
-
-
 def _register(spec: dict) -> None:
     client = spec["client"]
     server = spec["server"]
@@ -26,7 +22,7 @@ def _register(spec: dict) -> None:
     if perm == "confirm":
         kwargs = {"needs_confirmation": True, "always_confirm": True}
     elif perm == "trust":
-        kwargs = {"confirm_if": _ask_mode}
+        kwargs = {"confirm_if": lambda args: permissions.wants_tap(name, args)}
     register(Tool(
         name=name,
         description=f"[MCP:{server}] {spec['description']}",

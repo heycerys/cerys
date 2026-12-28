@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import ctypes
 import fnmatch
+import importlib.util
 import os
+import pwd
 import re
 import shutil
 import struct
@@ -35,6 +37,8 @@ from pathlib import Path
 HOME = Path.home()
 REPO = Path(__file__).resolve().parent.parent
 UID = os.getuid()
+# Their real home folder too: her replies to messages run with a throwaway HOME, and their keys aren't in that one.
+HOMES = tuple(dict.fromkeys((HOME, Path(pwd.getpwuid(UID).pw_dir))))
 RUNTIME = f"/run/user/{UID}"
 HER_CODE = ("desk", "scripts", "server", "config", "web", "skills", "systemd")   # what she runs from: read-only without /selfedit
 
@@ -210,6 +214,20 @@ def _lists() -> tuple[list[str], list[Path]]:
     return _conf["names"], _conf["deny"]
 
 
+_freedom = None
+
+
+def closed_folders() -> list[Path]:
+    """Folders nothing in here sees: those from settings.toml, and the ones on their own list (freedom.py), as it is now."""
+    global _freedom
+    if _freedom is None:
+        spec = importlib.util.spec_from_file_location("sandbox_freedom", Path(__file__).with_name("freedom.py"))
+        assert spec and spec.loader
+        _freedom = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_freedom)
+    return [*_lists()[1], *_freedom.folders("block")]
+
+
 def _name_hits(name: str) -> str:
     low = name.lower()
     return next((p for p in _lists()[0] if fnmatch.fnmatchcase(low, p)), "")
@@ -284,7 +302,7 @@ class _Secrets:
 
     def _look(self) -> None:
         try:
-            found = _find(HOME)
+            found = [f for home in HOMES if home.is_dir() for f in _find(home)]
             self.files, self.at = found, time.monotonic()
         finally:
             self.busy = False
@@ -471,9 +489,10 @@ class Box:
 
         config = Path(os.environ.get("CERYS_CONFIG_DIR") or HOME / ".config" / "cerys").expanduser()
         data = Path(os.environ.get("ASSISTANT_DATA_DIR") or HOME / ".local/share/cerys/data").expanduser()
-        folders = {str(p.resolve()) for p in (*(HOME / k for k in KEY_FOLDERS), *_lists()[1], config, data, REPO / "data") if p.is_dir()}
-        files = {str(p.resolve()) for p in (*(HOME / k for k in KEY_FILES), REPO / "config" / "secrets.toml", REPO / "config" / "private_strings.txt") if p.is_file()}
-        groups = [*([] if quick else [(HOME, _secrets.get(fresh))]), *((r, _find(r)) for r in self.roots)]
+        folders = {str(p.resolve()) for p in (*(h / k for h in HOMES for k in KEY_FOLDERS), *(h / k for h in HOMES for k in (".config/cerys", ".local/share/cerys/data")),
+                                             *closed_folders(), config, data, REPO / "data") if p.is_dir()}
+        files = {str(p.resolve()) for p in (*(h / k for h in HOMES for k in KEY_FILES), *(p for h in HOMES for p in h.glob(".*_history*")), REPO / "config" / "secrets.toml", REPO / "config" / "private_strings.txt") if p.is_file()}
+        groups = [*([] if quick else [(h, [f for f in _secrets.get(fresh) if f.startswith(f"{h}/")]) for h in HOMES]), *((r, _find(r)) for r in self.roots)]
         for base, found in groups:
             more, single = _collapse(found, base, self.roots)
             folders |= more

@@ -467,6 +467,7 @@ class DesktopScreenshotAuditTest(DesktopBase):
         desk = self.base / "proj"
         desk.mkdir()
         s = safety.Safety([desk], trust=False)
+        s.careful = True
         self.assertEqual(s.check("chat", "open_app", {"app": "kitty"})[0], "confirm")
         self.assertEqual(s.check("chat", "type_text", {"text": "hi"})[0], "confirm")
         self.assertEqual(s.check("plan", "open_app", {"app": "kitty"})[0], "blocked")

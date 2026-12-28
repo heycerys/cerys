@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from apps.cockpit.editor_data import MAX_BYTES, EditorData
+from apps.cockpit.editor_data import MAX_BYTES, EditorData, _language
 
 
 class EditorDataTest(unittest.TestCase):
@@ -87,6 +87,24 @@ class EditorDataTest(unittest.TestCase):
             with self.subTest(name=name, first=first):
                 self.assertEqual(self.editor.write(f"src/{name}", first + "\n")["language"], language)
                 self.assertEqual(self.editor.read(f"src/{name}")["language"], language)
+
+    def test_what_a_file_is(self):
+        for name, language in (("a.toml", "toml"), ("a.md", "markdown"), ("a.yaml", "yaml"), ("a.yml", "yaml"), ("A.TOML", "toml"), ("a.nim", "nim"), ("a.kt", "kotlin"), ("x.service", "ini"),
+                               ("uv.lock", "toml"), ("Cargo.lock", "toml"), ("package-lock.json", "json"), ("Dockerfile", "dockerfile"), ("Dockerfile.dev", "dockerfile"), ("Makefile", "makefile"),
+                               (".gitignore", "ini"), (".vimrc", "vim"), (".bashrc", "shell"), ("CMakeLists.txt", "cmake"), ("notes.txt", "text"), ("LICENSE", "text"), ("a.tar", "text"),
+                               ("toml", "text"), ("md", "text"), ("a.b.py", "python"), ("a.svg", "xml"), ("a.patch", "diff"), ("nginx.conf", "nginx"), ("my.conf", "ini"), ("x.", "text"), (".", "text")):
+            with self.subTest(name=name):
+                self.assertEqual(_language(name), language)
+        self.assertEqual(_language("tool", "#!/usr/bin/env ruby\n"), "ruby")
+
+    def test_copies_of_the_history_are_refused_like_the_history(self):
+        for name in (".bash_history", ".bash_history-28076.tmp", ".zsh_history.new", ".python_history"):
+            with self.subTest(name=name):
+                (self.root / name).write_text("a password typed by mistake\n")
+                with self.assertRaises(Exception):
+                    self.editor.read(name)
+                self.assertNotIn(name, [row["name"] for row in self.editor.tree()["entries"]])
+        self.assertEqual(self.editor.write("src/my_history.md", "x\n")["language"], "markdown")      # an ordinary file about history is one
 
     def test_read_refusals(self):
         for path in ("../outside.txt", "/etc/passwd", "~/.bashrc",

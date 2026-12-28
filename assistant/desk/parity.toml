@@ -179,11 +179,19 @@ cli = "no: scripts/model_keys.py"
 app_commands = ["settings_keys", "settings_key_*"]
 
 [[feature]]
-name = "What she may do: rules, sandbox, tools"
-app = "no: the Repl tab has the commands"
-phone = "no: her commands there always ask or are on a fixed list"
+name = "How free she is: three presets, and a list of one's own"
+app = "yes"
+phone = "yes"
 cli = "yes"
-commands = ["/permissions", "/sandbox", "/tools", "/selfedit"]
+commands = ["/permissions"]
+app_commands = ["freedom_*"]
+
+[[feature]]
+name = "The sandbox, her tools, and work on her own code"
+app = "no: the Repl tab has the commands"
+phone = "no: they are about work in a project folder"
+cli = "yes"
+commands = ["/sandbox", "/tools", "/selfedit"]
 
 [[feature]]
 name = "Search in the project's files by meaning"

@@ -38,7 +38,9 @@ D = settings.get("door", {})
 M = llm.M
 
 PUBLIC_MODEL = "cerys"
-KEY_PREFIX = "cerys-mk-"
+# A name, "-mk-" and what is secret in it. Any name: a key made before the program was called something else still opens the door (2026-12-28: after her
+# change of name every older key got a 401). scripts/check_private.py and desk/redact_rule.py know a key by the same shape.
+KEY = re.compile(r"[a-z]{2,24}-mk-[A-Za-z0-9_-]{32,}")
 KEY_NAME = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
 MAX_KEYS = 32
 MAX_BODY = int(D.get("max_body_bytes", 4_000_000))
@@ -93,12 +95,12 @@ def read_key(path: Path) -> str:
         value = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
         return ""
-    return value if value.startswith(KEY_PREFIX) and len(value) >= len(KEY_PREFIX) + 32 else ""
+    return value if KEY.fullmatch(value) else ""
 
 
 def key_owner(given: str) -> str | None:
     """The name of the tool whose key this is, or None."""
-    if not given.startswith(KEY_PREFIX):
+    if not KEY.fullmatch(given):
         return None
     owner = None
     for name, path in _key_files():

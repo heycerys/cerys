@@ -36,6 +36,7 @@ for line in sys.stdin:
     elif method == "notifications/initialized":
         pass
     elif method == "tools/list":
+        print(json.dumps({"jsonrpc": "2.0", "id": mid, "method": "ping"}), flush=True)      # a question of its own first, with a number we use too
         print(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {"tools": [
             {"name": "echo", "description": "Echo text back",
              "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}},

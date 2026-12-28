@@ -14,11 +14,14 @@ export const codeColours = HighlightStyle.define([
   { tag: [t.definition(t.variableName), t.function(t.variableName), t.function(t.definition(t.variableName)), t.propertyName, t.attributeName, t.className], color: "var(--ice)" },
   { tag: t.heading, color: "var(--ice)", fontWeight: "600" },
   { tag: [t.typeName, t.namespace, t.standard(t.variableName), t.special(t.variableName), t.macroName], color: "var(--rose)" },
-  { tag: t.meta, color: QUIET },
+  { tag: [t.monospace, t.literal], color: "var(--mint)" },                          // `code` in Markdown
+  { tag: t.labelName, color: "var(--rose)" },
+  { tag: [t.meta, t.contentSeparator], color: QUIET },
+  { tag: t.quote, color: QUIET, fontStyle: "italic" },
   { tag: t.comment, color: QUIET, fontStyle: "italic" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strong, fontWeight: "600" },
-  { tag: t.link, textDecoration: "underline" },
+  { tag: t.link, color: "var(--ice)", textDecoration: "underline" },
   { tag: t.strikethrough, textDecoration: "line-through" },
   { tag: [t.deleted, t.invalid], color: "var(--crit)" },
 ]);

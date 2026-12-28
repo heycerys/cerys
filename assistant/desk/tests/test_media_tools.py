@@ -318,10 +318,10 @@ class DocumentTest(MediaBase):
         with mock.patch.object(media.shutil, "which", return_value=None):
             self.assertIn("not installed", tools.read_document("doc2.pdf"))
         with mock.patch.object(media.shutil, "which", return_value="/usr/bin/pdftotext"):
-            with mock.patch.object(media, "_run_tool",
+            with mock.patch.object(media, "_run_on",
                                    return_value=subprocess.CompletedProcess(["pdftotext"], 0, "TEXT", "")) as run:
                 out = tools.read_document("doc2.pdf", start_page=5, end_page=99)
-            argv = run.call_args.args[0]
+            argv = run.call_args.args[1]
             self.assertIn("-f", argv)
             self.assertEqual(argv[argv.index("-f") + 1], "5")
             self.assertEqual(argv[argv.index("-l") + 1], "24")   # capped to 20 pages
@@ -330,12 +330,27 @@ class DocumentTest(MediaBase):
             big = self.file("long.pdf")
             big.write_bytes(make_text_pdf("x"))
             with mock.patch.object(media.shutil, "which", return_value="/usr/bin/pdftotext"), \
-                 mock.patch.object(media, "_run_tool",
+                 mock.patch.object(media, "_run_on",
                                    return_value=subprocess.CompletedProcess(["pdftotext"], 0,
                                                                             "word " * 100, "")):
                 out = tools.read_document("long.pdf")
             self.assertIn("truncated", out)
             self.assertLess(len(out), 500)
+
+    def test_a_document_is_read_in_the_sandbox(self):
+        """The program that reads it gets a copy, no network, and no other place to write."""
+        import confined
+        if confined.sandbox().why_not():
+            self.skipTest(confined.sandbox().why_not())
+        doc = self.file("outside.pdf")
+        doc.write_bytes(b"what is in it")
+        with mock.patch.object(confined, "_switch", True), tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory(dir=Path.home() / ".cache") as elsewhere:
+            r = media._run_on(doc, ["/bin/bash", "-c", f"cat $0; touch {elsewhere}/x 2>/dev/null", "DOCUMENT"], Path(work))
+            self.assertIn("what is in it", r.stdout)
+            self.assertFalse(Path(elsewhere, "x").exists())
+        with mock.patch.object(confined, "_switch", True), tempfile.TemporaryDirectory() as work:
+            r = media._run_on(doc, ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/22 || echo no network"], Path(work))
+        self.assertIn("no network", r.stdout)
 
     def test_docx_text(self):
         p = self.file("letter.docx")

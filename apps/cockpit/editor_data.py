@@ -53,36 +53,50 @@ DENY_NAMES = (
     "credentials", "credentials.*", "*credentials.json", "service-account*.json",
     ".git-credentials", ".netrc", ".pgpass", ".npmrc", ".pypirc", ".vault-token",
     ".htpasswd", ".claude.json", "wallet.dat", "known_hosts", "authorized_keys",
-    ".*_history", ".*-hsts", ".lesshst", ".viminfo", ".xauthority",
+    ".*_history", ".*_history-*", ".*_history.*", ".*-hsts",      # bash leaves copies: .bash_history-12345.tmp
+    ".lesshst", ".viminfo", ".xauthority",
 )
 DENY_ROOTS = {
     ".ssh", ".gnupg", ".config", ".local", ".cache", ".password-store",
     ".mozilla", ".thunderbird", ".aws", ".kube", "Keychains",
 }
 
-LANGUAGES = {
-    ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript",
-    ".ts": "typescript", ".tsx": "tsx", ".jsx": "jsx",
-    ".py": "python", ".json": "json", ".md": "markdown", ".markdown": "markdown",
-    ".html": "html", ".htm": "html", ".css": "css", ".scss": "css",
-    ".rs": "rust", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp",
-    ".hpp": "cpp", ".sql": "sql", ".yaml": "yaml", ".yml": "yaml",
-    ".toml": "toml", ".sh": "shell", ".bash": "shell", ".zsh": "shell", ".fish": "fish", "bashrc": "shell", "bash_profile": "shell", "zshrc": "shell", ".profile": "shell", "pkgbuild": "shell", ".nim": "nim",
-    ".svelte": "html", ".xml": "xml", ".txt": "text", ".ini": "ini",
+# What a file is, for its colours (ui/src/lib/languages.js): by its whole name, else by its ending, else by a script's first line. The names on the
+# left are the ones that file or highlight.js knows; ui/tests/languages.mjs checks each of them.
+_ENDINGS = {
+    "javascript": "js mjs cjs json5", "typescript": "ts mts cts", "tsx": "tsx", "jsx": "jsx", "python": "py pyi pyw bzl", "shell": "sh bash zsh ksh ebuild", "fish": "fish",
+    "json": "json jsonc jsonl ndjson geojson webmanifest ipynb code-workspace", "yaml": "yaml yml", "toml": "toml", "markdown": "md markdown mdx",
+    "ini": "ini cfg conf cnf desktop service socket timer mount target path slice nmconnection editorconfig gitconfig rules",
+    "properties": "properties", "html": "html htm xhtml svelte vue", "xml": "xml svg xsd xsl xslt plist rss atom xaml csproj iml ui",
+    "css": "css", "scss": "scss", "less": "less", "rust": "rs", "c": "c h", "cpp": "cpp cc cxx hpp hh hxx ino cu cuh", "csharp": "cs", "objectivec": "m mm",
+    "go": "go", "java": "java", "kotlin": "kt kts", "groovy": "groovy gradle", "scala": "scala sc", "swift": "swift", "dart": "dart", "nim": "nim nims nimble",
+    "lua": "lua", "ruby": "rb rake gemspec", "perl": "pl pm", "php": "php", "r": "r", "julia": "jl", "elixir": "ex exs", "erlang": "erl hrl", "haskell": "hs", "ocaml": "ml mli",
+    "fsharp": "fs fsx", "clojure": "clj cljs edn", "lisp": "lisp el", "scheme": "scm", "elm": "elm", "crystal": "cr", "solidity": "sol", "x86asm": "asm s", "glsl": "glsl vert frag comp",
+    "sql": "sql", "graphql": "graphql gql", "protobuf": "proto", "latex": "tex sty cls", "vim": "vim", "powershell": "ps1 psm1", "dos": "bat cmd", "awk": "awk", "tcl": "tcl",
+    "nix": "nix", "cmake": "cmake", "makefile": "mk mak", "diff": "diff patch", "asciidoc": "adoc asciidoc", "csv": "csv", "tsv": "tsv tab", "http": "http", "handlebars": "hbs", "ada": "adb ads", "vhdl": "vhd vhdl",
 }
-
-
-SCRIPT = re.compile(r"#!\s*\S*/(?:env\s+(?:-S\s+)?)?(?:\S*/)?(python|bash|sh|zsh|dash|ksh|fish|node)[\d.]*(?:\s|$)")
+LANGUAGES = {f".{ending}": language for language, endings in _ENDINGS.items() for ending in endings.split()}
+_NAMES = {
+    "shell": ".bashrc .bash_profile .bash_logout .bash_aliases .profile .zshrc .zprofile .zshenv .xinitrc .xprofile bashrc bash_profile zshrc pkgbuild apkbuild",
+    "toml": "cargo.lock uv.lock poetry.lock pdm.lock", "json": "flake.lock composer.lock .babelrc .eslintrc .prettierrc", "yaml": ".clang-format .clang-tidy pubspec.lock",
+    "ini": ".editorconfig .gitconfig .gitmodules .gitignore .gitattributes .dockerignore .npmignore .flake8 .pylintrc requirements.txt constraints.txt",
+    "makefile": "makefile gnumakefile", "dockerfile": "dockerfile containerfile", "cmake": "cmakelists.txt", "vim": ".vimrc vimrc", "ruby": "gemfile rakefile vagrantfile",
+    "groovy": "jenkinsfile", "nginx": "nginx.conf", "apache": ".htaccess httpd.conf apache2.conf", "python": "sconstruct sconscript",
+}
+NAMES = {name: language for language, names in _NAMES.items() for name in names.split()}
+SCRIPT = re.compile(r"#!\s*\S*/(?:env\s+(?:-S\s+)?)?(?:\S*/)?(python|bash|sh|zsh|dash|ksh|fish|node|deno|bun|perl|ruby|lua|php|awk|gawk|Rscript|make)[\d.]*(?:\s|$)")
+SCRIPTS = {"python": "python", "fish": "fish", "node": "javascript", "deno": "typescript", "bun": "typescript", "perl": "perl", "ruby": "ruby", "lua": "lua", "php": "php", "awk": "awk",
+           "gawk": "awk", "Rscript": "r", "make": "makefile"}
 
 
 def _language(name: str, text: str = "") -> str:
-    """By the name; a script without an ending says it in its first line."""
     lower = name.lower()
-    for suffix, language in LANGUAGES.items():
-        if lower.endswith(suffix):
-            return language
-    if "." not in name.lstrip(".") and (found := SCRIPT.match(text[:200])):
-        return {"python": "python", "node": "javascript", "fish": "fish"}.get(found[1], "shell")
+    if found := NAMES.get(lower) or LANGUAGES.get("." + lower.rpartition(".")[2] if "." in lower else ""):
+        return found
+    if lower.startswith(("dockerfile.", "containerfile.")):
+        return "dockerfile"
+    if "." not in name.lstrip(".") and (script := SCRIPT.match(text[:200])):
+        return SCRIPTS.get(script[1], "shell")
     return "text"
 
 

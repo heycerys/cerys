@@ -144,8 +144,16 @@ She can also search a project by meaning instead of by words. That takes about 5
 uv pip install --python ~/.local/share/cerys/desk-venv -r ~/cerys/assistant/desk/requirements-docs.txt
 ```
 
-`/help` lists everything. By default she asks before she changes something; `"trust": true` in `~/.config/cerys/desk/config.json` turns that off for what can be undone, and
-`[permissions] mode = "trust"` in `settings.toml` does the same for her brain.
+`/help` lists everything. How free she is, you choose once for all of Cerys: in Settings > How free she is, on the phone, or here.
+
+| | |
+|---|---|
+| `/permissions careful` | She asks before every command and every change of a file |
+| `/permissions moderate` | **The one you start with.** She works by herself in the project folder, in a sandbox, and asks before the rest |
+| `/permissions free` | She acts as you would. Only what can't be undone waits for you |
+| `/permissions block ~/Taxes` | Your own list: `allow`, `ask` or `block` a command, a folder, a website or something she can do |
+
+How free she is, is your decision, and what she does with it is your responsibility. A model can misunderstand you, make mistakes, or be tricked by a page it reads.
 
 ## 5. The app
 

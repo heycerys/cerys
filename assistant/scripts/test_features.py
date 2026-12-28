@@ -353,6 +353,17 @@ def _test_scheduler_runs(due, last) -> None:
     check(n == 1 and left["last_result"] == "" and left["log"] == [] and left["command"] == "echo private words", "forgetting keeps the task, not its output")
     check(mode(scheduled.store_path()) == 0o600, "the tasks file is still 0600")
     scheduled.delete(t["id"])
+    # A list that can't be read is kept beside the new one, not overwritten (audit of 2026-12-28).
+    store, aside = scheduled.store_path(), scheduled._damaged(scheduled.store_path())
+    good = store.read_text(encoding="utf-8")
+    store.write_text('{"tasks": [{"id": 1, "name": "my one ta', encoding="utf-8")
+    scheduled.create("new", "command", {"repeat": "daily", "time": "08:00"}, command="echo new")
+    check("my one ta" in aside.read_text(encoding="utf-8") and mode(aside) == 0o600, "a damaged list of tasks is kept, owner-only")
+    retention.cleanup()
+    check(aside.exists(), "the cleanup leaves it for a while")
+    retention.scheduled.forget_runs()
+    check(not aside.exists(), "forgetting takes it too")
+    store.write_text(good, encoding="utf-8")
     scheduled.set_enabled(True)
 
 

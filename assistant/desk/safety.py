@@ -9,6 +9,9 @@ One agent, so the policy is simple and lives in code, not prompts:
   * plan mode is read-only: write/exec tools are blocked outright,
   * changes and deletes in the owner's Planner always ask, in every mode, and so
     does touching its files directly,
+  * how free she is, is one choice for all of Cerys (../scripts/freedom.py): careful asks before
+    every command and every change of a file, moderate lets her work in the project, free is the
+    trust mode below. The owner's own list allows, asks or blocks in each of them,
   * trust mode auto-approves like auto mode:
     full desktop control without stopping to ask, except the hard floor of
     catastrophic system commands, destructive git, sensitive/secret files and
@@ -23,6 +26,7 @@ One agent, so the policy is simple and lives in code, not prompts:
 import importlib.util
 import json
 import os
+import pwd
 import re
 import stat
 import time
@@ -152,6 +156,8 @@ AUTO_HARD_FLOOR = [
 ]
 AUTO_HARD_FLOOR_RE = re.compile("|".join(AUTO_HARD_FLOOR), re.IGNORECASE)
 
+_AS_ADMIN = re.compile(r"(?:^|[\s;|&'\"(/])(?:sudo|su|doas|pkexec|run0)(?:\s|$)")
+
 # One yes never covers the next of these.
 ALWAYS_ASK = {"sudo", "doas", "rm", "rmdir", "mv", "dd", "shred", "truncate", "find", "xargs", "chmod", "chown", "kill", "pkill", "killall", "ssh", "scp", "rsync", "curl", "wget",
               "bash", "sh", "zsh", "fish", "env", "python", "python3", "node", "eval", "systemctl", "nmcli", "ip"}
@@ -201,9 +207,10 @@ PY_DANGER_RE = re.compile(
 # Sensitive locations
 # ---------------------------------------------------------------------------
 _HOME = Path.home()
-SENSITIVE_DIRS = [_HOME / ".ssh", _HOME / ".gnupg", _HOME / ".password-store", _HOME / ".mozilla",
-                  _HOME / ".config" / "google-chrome", _HOME / ".config" / "chromium",
-                  _HOME / ".config" / "BraveSoftware", _HOME / ".aws", _HOME / ".kube", _HOME / ".docker",
+# Also in their real home folder: her replies to messages run with a throwaway HOME, and their keys aren't in that one.
+SENSITIVE_DIRS = [*(home / name for home in dict.fromkeys((_HOME, Path(pwd.getpwuid(os.getuid()).pw_dir)))
+                    for name in (".ssh", ".gnupg", ".password-store", ".mozilla", ".config/google-chrome", ".config/chromium",
+                                 ".config/BraveSoftware", ".aws", ".kube", ".docker")),
                   Path("/etc/shadow"), Path("/etc/gshadow")]
 SENSITIVE_NAME_RE = re.compile(
     r"(^\.env(\..*)?$|\.pem$|\.key$|\.p12$|\.pfx$|^id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$|^\.netrc$|^credentials(\.json)?$)"
@@ -220,7 +227,7 @@ REPO = Path(__file__).resolve().parent
 # linked worktree still needs the /selfedit grant (not a back door around own-source protection).
 EXTRA_PROTECTED: set = set()
 # The rules this file asks that the brain uses too (_rule): in ../scripts, and just as much a part of her guard. /selfedit rollback brings them back as well.
-GUARD_RULES = ("sandbox", "outside_rule", "send_rule", "delete_rule")
+GUARD_RULES = ("sandbox", "outside_rule", "send_rule", "delete_rule", "freedom")
 
 
 def is_protected(path: Path) -> bool:
@@ -302,6 +309,9 @@ class Safety:
         self.roots = [Path(r).resolve() for r in roots]
         # Trust mode: auto-approve everything except is_critical.
         self.trust = bool(trust)
+        self.careful = False              # every command and every change of a file asks; neither of the two is the moderate preset
+        self.own_folders: set[Path] = set()   # folders on their own list that she may work in (follow())
+        self.follow = lambda: None        # cerys.py: reads the preset and the list again, at the start of every answer
         # Extra paths the human explicitly attached for this session. Reads
         # are allowed there; writes, edits and execution are not. The cockpit
         # staging store is the only current caller.
@@ -408,7 +418,7 @@ class Safety:
     def _workable(self, folder: Path | None) -> bool:
         """Could this folder be one she works in? Never their whole home, her own code, the Planner's or a place of keys."""
         import auto_mode
-        closed = [Path(os.path.expanduser(str(p))) for p in _rule("sandbox")._lists()[1]]
+        closed = _rule("sandbox").closed_folders()
         return folder is not None and _rule("sandbox").is_project(folder) and not auto_mode.runs_from(folder) and not any(_inside(folder, d) or _inside(d, folder) for d in closed) and not is_protected(folder) and not own_settings(folder) and not self.is_sensitive(folder) \
             and not _inside(REPO, folder) and not _inside(folder, REPO.parent) and not _inside(folder, planner_dir()) and not _inside(planner_dir(), folder)
 
@@ -565,7 +575,19 @@ class Safety:
         """A file in ../scripts that the brain uses too."""
         return _rule(name)
 
+    def set_freedom(self, preset: str, folders: list[Path] = ()) -> None:
+        """The preset, and the folders their list lets her work in, as if they had typed /grant for each."""
+        self.trust, self.careful = preset == "free", preset == "careful"
+        want = {f for f in folders if f.is_dir() and self._workable(f)}
+        for gone in self.own_folders - want:
+            if gone in self.roots[1:]:
+                self.roots.remove(gone)
+        new = {f for f in want - self.own_folders if f not in self.roots}
+        self.roots += sorted(new)
+        self.own_folders = self.own_folders & want | new
+
     def begin_turn(self, words: str) -> None:
+        self.follow()
         self.private_read, self.personal_read, self.known, self._outside_yes = False, False, set(), []
         self._if_yes.clear()
         self._inside.clear()
@@ -680,11 +702,11 @@ class Safety:
 
     @staticmethod
     def is_sensitive(p: Path) -> bool:
-        return any(_inside(p, d) for d in SENSITIVE_DIRS) or bool(SENSITIVE_NAME_RE.search(p.name))
+        return any(_inside(p, d) for d in SENSITIVE_DIRS) or bool(SENSITIVE_NAME_RE.search(p.name)) or _rule("freedom").blocks_folder(p) is not None
 
     # --- P5.1 owner rule-based permissions (lazy; only when rules are configured) ---
     def _permission_paths(self, tool: str, args: dict) -> list[Path]:
-        args = args or {}
+        tool, args = self._as_save(tool, args or {})
         if tool == "send_file":
             raw = str(args.get("path") or "").strip()
             return [self.resolve(raw)] if raw else []
@@ -704,6 +726,19 @@ class Safety:
         return []
 
     def _permission_action(self, tool: str, args: dict) -> dict | None:
+        """The strictest of their rules file (permissions.py) and their own list (freedom.py)."""
+        filed = self._filed_rule(tool, args)
+        if not _rule("freedom").load().rules:
+            return filed
+        own = _rule("freedom").says(tool, {**(args or {}), **({"paths": [str(p) for p in found]} if (found := self._permission_paths(tool, args or {})) else {})},
+                                    self.roots[0] if self.roots else "")
+        if own is None:
+            return filed
+        listed = {"action": {"block": "deny"}.get(own.do, own.do), "name": own.words(), "tool": tool, "rule": {}, "own": own}
+        order = ("allow", "ask", "deny")
+        return filed if filed and order.index(filed["action"]) > order.index(listed["action"]) else listed
+
+    def _filed_rule(self, tool: str, args: dict) -> dict | None:
         source = _permissions_source()
         if not source:
             return None
@@ -717,6 +752,8 @@ class Safety:
 
     @staticmethod
     def _permission_reason(rule: dict, verdict: str) -> str:
+        if own := rule.get("own"):
+            return _rule("freedom").refused(own) if own.do == "block" else f"your own list says: {own.words()}"
         name = str(rule.get("name") or "rule")
         inner = rule.get("rule") or {}
         detail = f"tool={rule.get('tool') or inner.get('tool') or '*'} action={rule.get('action')}"
@@ -741,6 +778,42 @@ class Safety:
 
     def needs_confirmation(self, tool: str, args: dict) -> str | None:
         """Return a human-readable description if this call needs the user's OK."""
+        return self._needs(tool, args) or self._careful_needs(tool, args or {})
+
+    def _careful_needs(self, tool: str, args: dict) -> str | None:
+        """What the presets ask about on top. Careful: every command and every change of a file. Moderate: a command where no sandbox holds her.
+        In a coding job they said yes to the whole job, and it can't ask."""
+        if self.trust or self.job() or not self.careful and (self.boxed() or tool not in CONFINED):
+            return None
+        if tool == "run_editor_command":
+            return f"in the editor: :{str(args.get('command') or '')[:600]}"
+        if tool in WRITE_TOOLS or tool == "save_file":
+            paths = [p for p in self._write_paths(tool, args) if str(args.get("path") or "").strip() or tool != "save_file"]
+            return f"{tool.replace('_', ' ')}: {', '.join(str(p) for p in paths)[:600] or 'the open file'}"
+        if tool in EXEC_TOOLS - MCP_TOOLS - {"shell_stop"}:
+            text = " ".join(str(args.get(k) or "") for k in ("command", "code", "input", "path", "args", "name")).strip()
+            return (f"run this{'' if self.careful else ' (there is no sandbox on this computer)'}: " + text)[:1500]
+        return None
+
+    @staticmethod
+    def _everyday(tool: str, args: dict) -> bool:
+        """Harmless enough on the screen for the moderate preset. `open_app` takes a whole command line too: then it isn't."""
+        if tool == "open_app":
+            import desktop
+            return desktop.plain_app(str(args.get("app") or ""))
+        return tool in _rule("freedom").EVERYDAY
+
+    @staticmethod
+    def _as_save(tool: str, args: dict) -> tuple[str, dict]:
+        """`:w ~/x` and `:saveas ~/x` in the terminal editor write a file like save_file does, so the same rules hold for them."""
+        if tool == "run_editor_command":
+            word, _, place = str((args or {}).get("command") or "").strip().lstrip(":").strip().partition(" ")
+            if word.rstrip("!") in ("w", "write", "saveas", "sav") and place.strip():
+                return "save_file", {"path": place.strip()}
+        return tool, args
+
+    def _needs(self, tool: str, args: dict) -> str | None:
+        tool, args = self._as_save(tool, args)
         if tool == "schedule_task":
             import scheduled_tools
             return scheduled_tools.describe(args)
@@ -750,10 +823,12 @@ class Safety:
         if tool in PLANNER_ASK:
             import planner_tools
             return planner_tools.describe(tool, args)
-        if direct := self._planner_files(tool, args):
+        if direct := self._planner_files(*self._as_save(tool, args)):
             return direct
         if tool in ("subagent_spawn", "spawn_subagent") and _subagent_write_role(args):
             return f"spawn a write-capable subagent ({args.get('role')})"
+        if tool in DESKTOP_TOOLS and not (self.trust or self.careful) and self._everyday(tool, args or {}):
+            return None
         if tool in DESKTOP_TOOLS:
             detail = (args.get("app") or args.get("url") or args.get("window")
                       or args.get("keys") or "")
@@ -831,6 +906,8 @@ class Safety:
                                           for tok in _pathlike_tokens(text)):
                 return ("command appears to touch Cerys's own source "
                         "(grant it with /selfedit <what & why> if intended)")
+            if _rule("freedom").guards_itself(text):
+                return f"change what she may do: {text[:300]}"
             shell_like = tool in ("run_shell", "shell_start", "shell_write", "look_at_terminal")
             danger = SHELL_DANGER_RE.search(text) if shell_like else PY_DANGER_RE.search(text)
             if danger is None:
@@ -854,6 +931,8 @@ class Safety:
             if not path:
                 return None
             p = self.resolve(path)
+            if own_settings(p) or is_protected(p) and not self.selfedit:
+                return f"save over her own settings or source: {p}"
             if not self.in_roots(p):
                 return f"save outside the working roots: {p}"
             if self.is_sensitive(p):
@@ -905,7 +984,7 @@ class Safety:
         if verdict in ("allow", "confirm"):
             if sending := self._auto_sends(tool, args) if auto else self.sends(tool, args):
                 rule = self._permission_action(tool, args)
-                if not (rule and rule.get("action") == "allow"):       # their own rule for it is a yes
+                if not (rule and rule.get("action") == "allow" and "own" not in rule):       # a rule for it in their file is a yes; the list in Settings says it isn't one
                     said = f"She read your files or screen earlier in this answer, and this could send something out of this computer ({sending})"
                     verdict, reason = "confirm", f"{reason}\n{said}" if verdict == "confirm" and reason else said
                     self._log("confirm", tool=tool, reason="could send something out after a private read")
@@ -1015,6 +1094,7 @@ class Safety:
         /selfedit grant, and catastrophic system commands. Everything else
         that would normally ask is safe for auto mode to approve.
         """
+        tool, args = self._as_save(tool, args)
         if tool in PLANNER_ASK or tool in SKILL_ASK or self._planner_files(tool, args):
             return True
         path_tools = READ_TOOLS | WRITE_TOOLS | {"save_file", "send_file"}
@@ -1023,6 +1103,9 @@ class Safety:
             return status == "confirm"
         if tool == "worktree_remove":
             return bool(args.get("force"))
+        if tool == "open_app":                     # it takes a whole command line, so the floor for commands holds for it too
+            text = str(args.get("app") or "")
+            return bool(AUTO_HARD_FLOOR_RE.search(text) or _AS_ADMIN.search(text)) or deletes_core(text, Path.home())
         if tool in path_tools:
             if tool in WRITE_TOOLS:
                 paths = self._write_paths(tool, args)
@@ -1049,7 +1132,7 @@ class Safety:
                 return True
             if tool == "run_python" and SYSTEM_PATH_RE.search(text) and PY_SYSTEM_RISK_RE.search(text):
                 return True
-            return bool(AUTO_HARD_FLOOR_RE.search(text)) or deletes_core(text, self._exec_cwd(args))
+            return bool(AUTO_HARD_FLOOR_RE.search(text)) or deletes_core(text, self._exec_cwd(args)) or _rule("freedom").guards_itself(text)
         return False
 
     def _exec_cwd(self, args: dict) -> Path:

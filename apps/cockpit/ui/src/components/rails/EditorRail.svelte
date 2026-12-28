@@ -18,6 +18,7 @@
     <dt>quick open</dt><dd>Ctrl+P</dd>
     <dt>terminal</dt><dd>Ctrl+`</dd>
     <dt>sidebar</dt><dd>Ctrl+B</dd>
+    <dt>formatted</dt><dd>Ctrl+Shift+M</dd>
   </dl>
 </div>
 

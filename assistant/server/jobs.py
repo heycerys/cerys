@@ -26,7 +26,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import db, net_log, push
+from . import db, net_log, permissions, push
 from .config import CONFIG_DIR, DATA_DIR, PRIVACY, ROOT, WORKSPACE, settings
 
 log = logging.getLogger("assistant.jobs")
@@ -446,7 +446,7 @@ def create_job(project: str, agent: str, prompt: str, conversation_id: int | Non
             job_cfg = _cerys_config(jid)
             # A job is a non-interactive coder in a worktree: no shared memory (it gets a private, empty one).
             env = {"CERYS_DESK_CONFIG_DIR": job_cfg, "CERYS_USER_MEMORY": str(Path(job_cfg) / "memory.md"),
-                   "CERYS_APP_PEER_NAME": f"cerys-job-{jid}"}
+                   "CERYS_APP_PEER_NAME": f"cerys-job-{jid}", "CERYS_FREEDOM_FILE": str(permissions.freedom.path())}      # their own list holds in a job too
         if not direct and not reuse:
             if worktree.exists():
                 shutil.rmtree(worktree, ignore_errors=True)

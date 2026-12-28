@@ -141,7 +141,7 @@
     <div class="card">
       <h3>Keyboard</h3>
       <p class="muted tiny" style="margin:0">
-        Ctrl+S save · Ctrl+P quick open · Ctrl+` terminal · Ctrl+B sidebar.
+        Ctrl+S save · Ctrl+P quick open · Ctrl+` terminal · Ctrl+B sidebar · Ctrl+Shift+M shows Markdown and CSV as they are meant to look.
         Right-click the tree for New file, New folder, Rename and Delete.
       </p>
     </div>

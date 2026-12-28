@@ -31,6 +31,7 @@ class GrantSafetyTest(unittest.TestCase):
 
     def test_grant_readwrite_and_readonly(self):
         s = Safety([self.root], trust=False)
+        s.boxed = lambda: True                                 # moderate: without a sandbox every command asks (test_freedom.py)
         self.assertEqual(s.check("chat", "read_file", {"path": str(self.f)})[0], "confirm")
         self.assertEqual(s.check("chat", "write_file",
                                  {"path": str(self.f), "content": "x"})[0], "confirm")
