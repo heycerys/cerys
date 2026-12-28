@@ -128,6 +128,11 @@ class PreferencesTest(SettingsCase):
 
     def test_version_has_one_source(self):
         self.assertEqual(self.run_command("settings_get")["about"]["version"], VERSION)
+        window = ROOT / "apps/cockpit/src-tauri"
+        for name in ("Cargo.toml", "Cargo.lock"):          # the window can't read shared/version.py
+            self.assertIn(f'name = "cerys-cockpit"\nversion = "{VERSION}"\n', (window / name).read_text())
+        for name in ("package.json", "ui/package.json", "src-tauri/tauri.conf.json"):
+            self.assertNotIn('"version"', (window.parent / name).read_text())
         ui = ROOT / "apps/cockpit/ui/src"
         self.assertEqual([p.name for p in ui.rglob("*.svelte") if f"v{VERSION}" in p.read_text()], [])
 

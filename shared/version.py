@@ -1,3 +1,4 @@
-"""Cerys Desktop's version, in one place: the cockpit's status bar and its About page read it from here."""
+"""Cerys Desktop's version, in one place: the status bar, the About page, the archive and the release's tag read it from here.
+The window is Rust and can't: Cargo.toml and Cargo.lock in apps/cockpit/src-tauri say it again, and test_settings.py fails when they differ."""
 
-VERSION = "0.6.6"
+VERSION = "0.7.0"

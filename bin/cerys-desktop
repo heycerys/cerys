@@ -55,6 +55,7 @@ from shared import addons, daemon as kernel  # noqa: E402
 from shared import egress as egress_ledger  # noqa: E402
 from shared import state_crypto  # noqa: E402
 from shared.peers import PeerMailbox  # noqa: E402
+from shared.version import VERSION  # noqa: E402
 from shared.surfaces import (  # noqa: E402
     Surface,
     get_surface,
@@ -721,23 +722,19 @@ def cmd_workspace(argv: list[str]) -> int:
 # ---------------------------------------------------------------------------
 COCKPIT_TARGET = ROOT / "apps" / "cockpit" / "src-tauri" / "target"
 COCKPIT_BUILD_ARGS = ["--prefix", "apps/cockpit", "run", "tauri", "--",
-                      "build", "--debug", "--no-bundle"]
+                      "build", "--no-bundle"]
 
 
 def cockpit_binary() -> Path | None:
-    """The built desktop shell: env override, release, then debug."""
-    candidates: list[Path] = []
+    """The built desktop shell: env override, else the finished one or the test build, whichever was made last."""
+    def there(path: Path) -> bool:
+        return path.is_file() and os.access(path, os.X_OK)
+
     override = os.environ.get("CERYS_APP_COCKPIT_BIN", "").strip()
-    if override:
-        candidates.append(Path(override).expanduser())
-    candidates.extend([
-        COCKPIT_TARGET / "release" / "cerys-cockpit",
-        COCKPIT_TARGET / "debug" / "cerys-cockpit",
-    ])
-    for path in candidates:
-        if path.is_file() and os.access(path, os.X_OK):
-            return path
-    return None
+    if override and there(Path(override).expanduser()):
+        return Path(override).expanduser()
+    built = [path for path in (COCKPIT_TARGET / "release" / "cerys-cockpit", COCKPIT_TARGET / "debug" / "cerys-cockpit") if there(path)]
+    return max(built, key=lambda path: path.stat().st_mtime, default=None)
 
 
 def _cockpit_pid_path() -> Path:
@@ -798,7 +795,9 @@ def cmd_cockpit(argv: list[str]) -> int:
     ap.add_argument("--demo", action="store_true",
                     help="use the deterministic demo session")
     ap.add_argument("--build", action="store_true",
-                    help="build the debug desktop shell first")
+                    help="build the desktop shell first, as a test build")
+    ap.add_argument("--release", action="store_true",
+                    help="with --build: the finished one, small and without the inspector (takes longer), and don't start it")
     ap.add_argument("--foreground", action="store_true",
                     help="run in this terminal instead of detaching")
     ap.add_argument("--log", action="store_true",
@@ -839,12 +838,12 @@ def cmd_cockpit(argv: list[str]) -> int:
                 got = subprocess.run([npm, "--prefix", "apps/cockpit", "ci"], cwd=str(ROOT))
                 if got.returncode != 0:
                     return got.returncode
-            print("cockpit: building the debug desktop shell (this takes a while)…")
-            result = subprocess.run([npm, *COCKPIT_BUILD_ARGS], cwd=str(ROOT))
+            print("cockpit: building the desktop shell (this takes a while)…")
+            result = subprocess.run([npm, *COCKPIT_BUILD_ARGS, *([] if args.release else ["--debug"])], cwd=str(ROOT))
         except OSError as exc:
             print(f"cockpit: build failed: {exc}", file=sys.stderr)
             return 2
-        if result.returncode != 0:
+        if result.returncode != 0 or args.release:
             return result.returncode
 
     binary = cockpit_binary()
@@ -875,6 +874,8 @@ def cmd_cockpit(argv: list[str]) -> int:
     launch_cwd = Path.cwd().resolve()
     env = os.environ.copy()
     env.setdefault("CERYS_APP_WORKDIR", str(launch_cwd))
+    env["CERYS_APP_ROOT"] = str(ROOT)            # the window may have been built on another computer: it can't know where it lies
+    env["CERYS_APP_COCKPIT_LOG"] = "1"           # what the gateway says on stderr belongs in this terminal, or in the log below
     if args.fullscreen:
         env["CERYS_APP_COCKPIT_FULLSCREEN"] = "1"
     if args.demo:
@@ -1144,7 +1145,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     if args.version:
-        print("cerys-desktop launcher 0.3")
+        print(f"Cerys Desktop {VERSION}")
         return 0
 
     if args.rest and args.rest[0] == "doctor":

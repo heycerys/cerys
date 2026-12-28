@@ -121,7 +121,7 @@ proc bodyWithoutSignature*(node: JsonNode): string =
 
 # -- libsodium FFI (never hand-roll crypto) --------------------------------
 
-{.push, cdecl, dynlib: "libsodium.so".}
+{.push, cdecl, dynlib: "libsodium.so(|.26|.23)".}     # the plain name comes with the -dev package only on Debian and Ubuntu
 proc sodium_init(): cint {.importc.}
 proc crypto_sign_seed_keypair(pk, sk, seed: pointer): cint {.importc.}
 proc crypto_sign_detached(sig, siglen, m: pointer, mlen: culonglong,

@@ -163,7 +163,7 @@ def artifact_id(content: bytes) -> str:
 
 
 def _sodium():
-    for name in filter(None, (ctypes.util.find_library("sodium"), "libsodium.so.26", "libsodium.so")):
+    for name in filter(None, (ctypes.util.find_library("sodium"), "libsodium.so.26", "libsodium.so.23", "libsodium.so")):
         try:
             lib = ctypes.CDLL(name)
         except OSError:

@@ -67,7 +67,7 @@ def _sodium():
     found = ctypes.util.find_library("sodium")
     if found:
         candidates.append(found)
-    candidates += ["libsodium.so.26", "libsodium.so", "libsodium.dylib"]
+    candidates += ["libsodium.so.26", "libsodium.so.23", "libsodium.so", "libsodium.dylib"]
     lib = None
     errors = []
     for name in candidates:

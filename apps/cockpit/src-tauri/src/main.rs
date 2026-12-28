@@ -49,52 +49,39 @@ fn cockpit_command(state: State<'_, Gateway>, command: serde_json::Value) -> Res
     stdin.flush().map_err(|err| err.to_string())
 }
 
-fn dev_paths() -> (PathBuf, PathBuf, PathBuf) {
-    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let cockpit = manifest
-        .parent()
-        .expect("src-tauri should have a parent")
-        .to_path_buf();
-    let repo = cockpit
-        .parent()
-        .and_then(|path| path.parent())
-        .expect("cockpit should live under the repo")
-        .to_path_buf();
-    let stdio = std::env::var_os("CERYS_APP_STDIO")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| cockpit.join("stdio.py"));
-    let python = std::env::var_os("CERYS_APP_PYTHON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let venv = repo
-                .join("apps")
-                .join("cerys")
-                .join("venv")
-                .join("bin")
-                .join("python");
-            if venv.is_file() {
-                venv
-            } else {
-                PathBuf::from("python3")
-            }
-        });
-    (repo, stdio, python)
+/// The folder Cerys Desktop lies in: what `cerys-desktop` says, else the one above this program. The place where it was compiled
+/// counts in a test build only: a finished program runs on other computers, where that folder could be anybody's.
+fn find_root(told: Option<PathBuf>, program: Option<PathBuf>, compiled: Option<PathBuf>) -> Option<PathBuf> {
+    let above = |path: Option<PathBuf>| path.into_iter().flat_map(|path| path.ancestors().skip(1).map(PathBuf::from).collect::<Vec<_>>());
+    told.into_iter()
+        .chain(above(program))
+        .chain(above(compiled))
+        .find(|folder| folder.is_absolute() && folder.join("apps/cockpit/stdio.py").is_file())
 }
 
-fn spawn_gateway(app: &tauri::AppHandle) -> io::Result<(Child, ChildStdin, ChildStdout)> {
-    let (repo, stdio, python) = dev_paths();
-    let stdio = if stdio.is_file() {
-        stdio
-    } else if let Ok(resource) = app.path().resource_dir() {
-        let candidate = resource.join("stdio.py");
-        if candidate.is_file() {
-            candidate
+fn paths() -> io::Result<(PathBuf, PathBuf, PathBuf)> {
+    let repo = find_root(
+        std::env::var_os("CERYS_APP_ROOT").map(PathBuf::from),
+        std::env::current_exe().and_then(|path| path.canonicalize()).ok(),
+        cfg!(debug_assertions).then(|| PathBuf::from(env!("CARGO_MANIFEST_DIR"))),
+    )
+    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Cerys Desktop's folder isn't here: start it with cerys-desktop"))?;
+    let stdio = std::env::var_os("CERYS_APP_STDIO")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| repo.join("apps/cockpit/stdio.py"));
+    let python = std::env::var_os("CERYS_APP_PYTHON").map(PathBuf::from).unwrap_or_else(|| {
+        let venv = repo.join("apps/cerys/venv/bin/python");
+        if venv.is_file() {
+            venv
         } else {
-            stdio
+            PathBuf::from("python3")
         }
-    } else {
-        stdio
-    };
+    });
+    Ok((repo, stdio, python))
+}
+
+fn spawn_gateway() -> io::Result<(Child, ChildStdin, ChildStdout)> {
+    let (repo, stdio, python) = paths()?;
     if !stdio.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -114,7 +101,7 @@ fn spawn_gateway(app: &tauri::AppHandle) -> io::Result<(Child, ChildStdin, Child
         .env("CERYS_APP_WORKDIR", &launch_cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(if cfg!(debug_assertions) {
+        .stderr(if cfg!(debug_assertions) || std::env::var_os("CERYS_APP_COCKPIT_LOG").is_some() {
             Stdio::inherit()
         } else {
             Stdio::null()
@@ -137,6 +124,11 @@ fn spawn_gateway(app: &tauri::AppHandle) -> io::Result<(Child, ChildStdin, Child
 }
 
 fn main() {
+    // Before anything needs a display: the installer asks this to see whether the finished window starts on this system.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
+        println!("cerys-cockpit {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![cockpit_command])
         .setup(|app| {
@@ -145,7 +137,7 @@ fn main() {
                     let _ = window.set_fullscreen(true);
                 }
             }
-            let (child, stdin, stdout) = spawn_gateway(app.handle())?;
+            let (child, stdin, stdout) = spawn_gateway()?;
             app.manage(Gateway {
                 stdin: Mutex::new(Some(stdin)),
                 child: Mutex::new(child),
@@ -191,4 +183,35 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_root;
+    use std::path::{Path, PathBuf};
+
+    fn copy(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("cerys-window-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(root.join("apps/cockpit/src-tauri/target/release")).unwrap();
+        std::fs::write(root.join("apps/cockpit/stdio.py"), "").unwrap();
+        root
+    }
+    fn program(root: &Path) -> Option<PathBuf> {
+        Some(root.join("apps/cockpit/src-tauri/target/release/cerys-cockpit"))
+    }
+
+    #[test]
+    fn the_window_finds_its_folder() {
+        let (one, two) = (copy("one"), copy("two"));
+        let nowhere = Some(PathBuf::from("/nowhere/at/all"));
+        assert_eq!(find_root(Some(one.clone()), program(&two), None), Some(one.clone())); // what it is told comes first
+        assert_eq!(find_root(None, program(&two), Some(one.join("apps/cockpit/src-tauri"))), Some(two.clone())); // then where it lies
+        assert_eq!(find_root(nowhere.clone(), program(&two), None), Some(two.clone())); // a wrong word doesn't stop it
+        assert_eq!(find_root(None, nowhere.clone(), Some(one.join("apps/cockpit/src-tauri"))), Some(one.clone())); // then where it was made
+        assert_eq!(find_root(None, nowhere, None), None);
+        assert_eq!(find_root(Some(PathBuf::from(".")), None, None), None); // never the folder it happens to be started in
+        for root in [one, two] {
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
 }
