@@ -80,6 +80,14 @@ class EditorDataTest(unittest.TestCase):
         row = self.editor.read("README.md")
         self.assertEqual(row["language"], "markdown")
 
+    def test_a_script_is_known_by_its_ending_or_its_first_line(self):
+        for name, first, language in (("a.sh", "", "shell"), ("a.bash", "", "shell"), ("a.fish", "", "fish"), ("a.txt", "#!/bin/bash", "text"), ("PKGBUILD", "pkgname=x", "shell"),
+                                      ("one", "#!/usr/bin/env bash", "shell"), ("two", "#!/bin/sh -e", "shell"), ("three", "#!/usr/bin/env -S fish -N", "fish"),
+                                      ("four", "#!/usr/bin/python3.13", "python"), ("five", "#!/usr/bin/env node", "javascript"), ("six", "bash is nice", "text"), ("seven", "#!/opt/bashful", "text")):
+            with self.subTest(name=name, first=first):
+                self.assertEqual(self.editor.write(f"src/{name}", first + "\n")["language"], language)
+                self.assertEqual(self.editor.read(f"src/{name}")["language"], language)
+
     def test_read_refusals(self):
         for path in ("../outside.txt", "/etc/passwd", "~/.bashrc",
                      ".env", "id_rsa", "note.key", "binary.bin", "big.txt",

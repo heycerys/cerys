@@ -63,6 +63,8 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(config.num_ctx(cfg), 131072)
             write(["--max-context", "262144"], 2_000_000_000)
             self.assertEqual(config.num_ctx(cfg), 262144, "a switch made elsewhere is followed without a reload")
+            write(["--model", "/m", "--ctx", "98304"], 2_500_000_000)
+            self.assertEqual(config.num_ctx(cfg), 98304, "newer kinds of models name their window --ctx")
             os.environ["CERYS_NUM_CTX"] = "32768"
             try:
                 self.assertEqual(config.num_ctx(cfg), 32768, "CERYS_NUM_CTX still overrides")

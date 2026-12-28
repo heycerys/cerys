@@ -228,7 +228,9 @@ def _ask_far(url: str) -> None:
             told = requests.get(f"{url}/health", timeout=3).json()
             if isinstance(told.get("model"), str) and told["model"]:
                 n = told.get("max_context")
-                new.update(model=told["model"], context=n if isinstance(n, int) and n >= 4096 else None)
+                # newer kinds of models say 4,096 until they are loaded: that isn't their window
+                known = isinstance(n, int) and (n > 4096 or n == 4096 and told.get("loaded") is True)
+                new.update(model=told["model"], context=n if known else None)
             ok = True
         except Exception:  # noqa: BLE001 - off, asleep or out of reach
             pass
@@ -261,8 +263,8 @@ _engine_ctx: dict = {"path": None, "mtime": None, "n": None}
 
 
 def engine_context(cfg: dict) -> int | None:
-    """The window her engine really has: --max-context in engine.json, re-read when the file changes (a /model switch
-    made from the phone or Cerys Desktop counts too). An engine on another computer is asked. None when it can't be read."""
+    """The window her engine really has: --max-context in engine.json (--ctx for newer kinds of models), re-read when the file changes (a
+    /model switch made from the phone or Cerys Desktop counts too). An engine on another computer is asked. None when it can't be read."""
     if not engine_is_here(cfg) and (n := far_engine(cfg)["context"]):
         return n
     p = engine_config_path(cfg)
@@ -273,7 +275,7 @@ def engine_context(cfg: dict) -> int | None:
     if (_engine_ctx["path"], _engine_ctx["mtime"]) != (p, mtime):
         try:
             args = [str(a) for a in json.loads(p.read_text(encoding="utf-8")).get("args") or []]
-            n = int(args[args.index("--max-context") + 1])
+            n = int(args[args.index("--max-context" if "--max-context" in args else "--ctx") + 1])
         except (OSError, ValueError, TypeError, IndexError, AttributeError):
             n = None
         _engine_ctx.update(path=p, mtime=mtime, n=n if n and n >= 4096 else None)

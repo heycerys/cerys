@@ -883,6 +883,9 @@ class DiscoveryTest(unittest.TestCase):
             if title:
                 data["display_name"] = title
             (install / filename).write_text(json.dumps(data), encoding="utf-8")
+        newer = self.root / "strata-0.1.96" / "install"               # her copy of a newer Strata, beside the first
+        newer.mkdir(parents=True)
+        (newer / "strata-newer.json").write_text(json.dumps({"model_name": "newer", "shape_title": "Newer kind", "args": []}), encoding="utf-8")
         settings_dir = self.cerys / "config"
         settings_dir.mkdir(parents=True)
         self.settings = settings_dir / "settings.toml"
@@ -923,6 +926,20 @@ class DiscoveryTest(unittest.TestCase):
         self.server.set("/v1/telemetry", json_body=telemetry)
         self.server.set("/metrics", json_body=metrics)
         self.server.set("/v1/status", json_body=status_payload(model=name))
+
+    def test_a_window_that_is_only_a_placeholder_is_not_shown(self):
+        for loaded, window in ((False, None), (True, 4096)):
+            self.server.set("/v1/telemetry", json_body=telemetry_payload(model={"id": "slot-one", "loaded": loaded, "context": 4096, "vision": True}))
+            metrics = metrics_payload()
+            metrics["engine"] = {**metrics["engine"], "model": "slot-one", "max_context": 4096}
+            self.server.set("/metrics", json_body=metrics)
+            self.server.set("/v1/status", json_body=status_payload(model="slot-one", loaded=loaded, cache_max_tokens=4096))
+            shown = self.ctrl.snapshot()
+            self.assertEqual((shown["model"]["context"], shown["engine"]["max_context"]), (window, window), f"loaded: {loaded}")
+
+    def test_every_copy_of_her_engine_names_its_models(self):
+        labels = mc._slot_labels({"pin_dir": str(self.pin_dir)})
+        self.assertEqual((labels["slot-one"], labels["newer"]), ("Q5 slot one", "Newer kind"))
 
     def test_discovers_engine_door_key_slots_and_follows_switches(self):
         conn = self.ctrl.connection()

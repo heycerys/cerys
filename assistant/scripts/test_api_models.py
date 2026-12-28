@@ -26,6 +26,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent)]
 
 import api_models as am  # noqa: E402
 import engine_models as em  # noqa: E402
+import fake_elf  # noqa: E402
 
 KEY = "sk-test-THE-SECRET-KEY-123456"                # made up; check_private: ok
 SECRET = "my dentist is called Zebulon"            # said to the model on this computer, before
@@ -157,9 +158,9 @@ def switching(far: str) -> None:
         for p, text in ((TMP / "strata/install" / f"strata-{name}.json", json.dumps({
                 "exe": "component:eng", "args": ["--max-context", "8192"], "cwd": str(TMP / "strata/terminal/1"), "model_name": name})),
                 (TMP / "strata/components/engine/1/engine-component.json", '{"id": "eng", "version": "1", "entrypoint": "strata"}'),
-                (TMP / "strata/components/engine/1/strata", "x"), (TMP / "strata/terminal/1/VERSION", "1"), (TMP / "pin/terminal/VERSION", "1")):
+                (TMP / "strata/components/engine/1/strata", fake_elf.elf()), (TMP / "strata/terminal/1/VERSION", "1"), (TMP / "pin/terminal/VERSION", "1")):
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(text)
+            p.write_bytes(text if isinstance(text, bytes) else text.encode())
     e = em.load_settings
     em.switch(e(), "here", say=lambda _l: None)
     em.set_slot(e(), 3, far)

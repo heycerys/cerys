@@ -384,7 +384,7 @@ def _other_programs(e: dict) -> list[tuple[str, int]]:
     rows = []
     for line in out.splitlines():
         name, _, mib = line.rpartition(",")
-        if mib.strip().isdigit() and str(e["pin_dir"]) not in name:
+        if mib.strip().isdigit() and f"{e['pin_dir'].parent}/" not in name:          # any of her copies
             rows.append((Path(name.strip().split(" ")[0]).name or "a program", int(mib) * 2 ** 20))
     return sorted(rows, key=lambda r: -r[1])
 
@@ -498,12 +498,8 @@ def longest_context(e: dict, name: str) -> int | None:
     """The window the model was set up with; the owner's setting can only be smaller."""
     if (api := api_models.get(name) if name.startswith("api-") else None):
         return api["context"]
-    for configs in (em.pinned_configs(e), em.terminal_configs(e)):
-        if name in configs:
-            args = [str(a) for a in configs[name][1]["args"]]
-            with contextlib.suppress(ValueError, IndexError):
-                return int(args[args.index("--max-context") + 1])
-    return None
+    found = em.her_configs(e).get(name)
+    return em.window_of(found[1]) if found else None
 
 
 def set_pref(e: dict, name: str, **change) -> dict:

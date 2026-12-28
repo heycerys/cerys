@@ -539,9 +539,13 @@ def _read_cerys_key(path: Path) -> str:
 def _slot_labels(engine: dict) -> dict[str, str]:
     labels: dict[str, str] = {}
     roots: list[Path] = []
-    for raw in (engine.get("pin_dir"), engine.get("strata_root")):
+    for key in ("pin_dir", "strata_root"):
+        raw = engine.get(key)
         if isinstance(raw, str) and raw.strip():
-            roots.append(Path(raw.strip()).expanduser() / "install")
+            folder = Path(raw.strip()).expanduser()
+            roots.append(folder / "install")
+            if key == "pin_dir":                       # she has one copy for each Strata version, side by side
+                roots += sorted(p / "install" for p in folder.parent.glob("strata-*") if p != folder and not p.is_symlink())[:16]
     for folder in roots:
         if len(labels) >= 32:
             break
@@ -2012,6 +2016,10 @@ def _complete_live(core: dict) -> dict:
     work = core.get("work") or {}
     model = core.get("model") or {}
     rates = core.get("rates") or {}
+    if model.get("loaded") is False:               # newer kinds of models say 4,096 until they are loaded: that isn't their window
+        for part, key in ((model, "context"), (core.get("engine") or {}, "max_context")):
+            if part.get(key) == 4096:
+                part[key] = None
     state = live.get("state")
     if state is None:
         requests = work.get("requests") or []

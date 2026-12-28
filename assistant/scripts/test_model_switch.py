@@ -96,6 +96,19 @@ def main(fake) -> None:
         data = done()
         check(data["job"]["error"] == "" and active() == ["big"] and em.current_model() == "big" and fake.restarts == ["big"], "she runs it, for everyone", data)
         check(client.get("/api/health", headers=heads).json()["switching"] is False, "and messages go through again")
+        # the list is read while a switch still runs, and the switch ends before the answer goes out: the phone has to ask again
+        real_script = model_switch._script
+
+        async def ends_meanwhile(*args, **kwargs):
+            out = await real_script(*args, **kwargs)
+            model_switch._job["running"] = False
+            return out
+        model_switch._job["running"], model_switch._script = True, ends_meanwhile
+        try:
+            first, then = get(), get()
+        finally:
+            model_switch._script = real_script
+        check(first["job"]["running"] and not then["job"]["running"], "a switch that ends while the list is read isn't told as finished with the old model", first["job"])
         em.switch(em.load_settings(), "m35", restart=False)
         check(active() == ["m35"], "a switch made on the desktop shows on the phone")
 
@@ -182,6 +195,20 @@ def main(fake) -> None:
         llm._active_chats = 0
         check(codes == [409, 409, 200], "far: not while she answers, but looking is fine", codes)
 
+        # ---- one tap on a model that Strata has set up, and that is in no slot ----
+        tm.new_family("glim")
+        row = next((m for m in get()["others"] if m["name"] == "glim"), {})
+        check(row.get("runs_on") == f"Strata {tm.NEW}" and "tested" in row["note"] and not row["tested"], "a model of a newer Strata is offered", get()["others"])
+        security._hits.clear()
+        client.post("/api/models/use", headers=heads, json={"name": "glim"})
+        data = done()
+        check(data["job"]["error"] == "" and em.current_model() == "glim" and tm.link() == f"strata-{tm.NEW}" and data["now"] == "New Glim 30B",
+              "one tap, and she runs it in its own copy", (data["job"], data["now"], tm.link()))
+        go(1, "m35")
+        done()
+        check(active() == ["m35"] and tm.link() == "pin", "and back to the older one")
+        (tm.ROOT / "install" / "strata-glim.json").unlink()
+
         # ---- one tap on a model that Ollama has ----
         import test_runners as tr
         ollama = tr.Ollama()
@@ -190,7 +217,7 @@ def main(fake) -> None:
         ollama.broken.add("broken:8b")
         os.environ["CERYS_RUNNER_OLLAMA_URL"] = ollama.url
         data = get()
-        found = {m["title"]: m for m in data["others"]}
+        found = {m["title"]: m for m in data["others"] if m["runs_on"] == "Ollama"}
         check(set(found) == {"shared:8b", "broken:8b"} and found["shared:8b"]["runs_on"] == "Ollama" and data["start"]["chosen"], "what Ollama has is offered", data["others"])
         check("path" not in json.dumps(data) and str(tm.TMP) not in json.dumps(data), "without a path")
 
@@ -210,7 +237,8 @@ def main(fake) -> None:
         data = done()
         entry = api.active()
         check(not data["job"]["error"] and entry and entry["runner"] == "ollama" and data["now"] == "shared:8b", "then she uses it, on the phone and everywhere", data)
-        check([m["title"] for m in data["others"]] == ["broken:8b"], "and it isn't offered twice", data["others"])
+        check([m["title"] for m in data["others"]] == ["New Glim 30B", "broken:8b"] and data["others"][0]["tested"],
+              "and it isn't offered twice; what she has from Strata stays on the list, although Strata's own setup of it is gone", data["others"])
         out = run("use_model", "--undo")[2]
         check(out["ok"] and active() == ["m35"], "far: and back to her engine", out)
         out = run("use_model", "shared:8b", "--on", "ollama")[2]

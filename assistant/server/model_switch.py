@@ -3,7 +3,7 @@
 There is one switch, scripts/use_model.py; the REPL and Cerys Desktop run it too. This starts it in the background, one at a time, and
 says how it goes. What is in a slot, new models and keys are changed in Cerys Desktop's Settings, not here.
 
-  GET  /api/models            the slots, the other models that Ollama or llama.cpp can run here, what to do when she has none yet
+  GET  /api/models            the slots, the other models that Strata, Ollama or llama.cpp can run here, what to do when she has none yet
                               ("start"), and the switch in progress or the last one's error
   POST /api/models/use        {name}: one of the others. It is tested first; if it doesn't work, she keeps the model she has.
   POST /api/models/run        {script, args}: the /model commands of a Repl on another computer (the laptop has no engine). Only what
@@ -90,20 +90,21 @@ async def _slots(data: dict | None = None) -> list[dict]:
 
 def _others(data: dict) -> list[dict]:
     """What a tap can use: no path, and nothing about models that need work at the computer first."""
-    return [{"name": str(m.get("name") or ""), "title": str(m.get("title") or ""), "size_bytes": int(m.get("size_bytes") or 0), "note": str(m.get("note") or ""),
+    return [{"name": str(m.get("name") or ""), "title": str(m.get("title") or ""), "size_bytes": int(m.get("size_bytes") or 0), "note": str(m.get("note") or ""), "tested": m.get("tested") is True,
              "runs_on": " or ".join(str(r.get("title")) for r in m.get("runs_on") or [] if r.get("ok"))}
             for m in data.get("others") or [] if m.get("status") == "can_use" and m.get("name")][:40]
 
 
 @router.get("", dependencies=[Depends(rate_limit("models_read", 120))])
 async def models():
+    job = dict(_job)                               # as it was before the list was read: a switch that ends in between is told next time
     try:
         data = await _script()
         slots, start = await _slots(data), data.get("start") or {}
         now = "" if any(s["active"] for s in slots) else str(data.get("current") or "")
         entry = llm.api_models.get(now) if now.startswith("api-") else None
         offer = start.get("offer") or {}
-        return {"slots": slots, "others": _others(data), "now": entry["title"] if entry else now, "job": dict(_job),
+        return {"slots": slots, "others": _others(data), "now": entry["title"] if entry else str(now and data.get("current_title") or now), "job": job,
                 "start": {"chosen": start.get("chosen") is not False, "offer": str(offer.get("name") or ""), "hint": str(start.get("hint") or "")}}
     except (SwitchError, OSError) as err:
         log.warning("the slots can't be listed (%s)", type(err).__name__)

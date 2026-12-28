@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import engine_models as em  # noqa: E402
+import fake_elf  # noqa: E402
 import local_models as lm  # noqa: E402
 import model_files as mf  # noqa: E402
 import setup_model as sm  # noqa: E402
@@ -132,7 +133,7 @@ slots = ["old"]
     put(CONTROL / "setup.py", SETUP)
     put(CONTROL / "mode", "ok")
     put(ENGINE / "engine-component.json", json.dumps({"id": "strata-engine", "version": "0.1.84", "entrypoint": "strata"}))
-    put(ENGINE / "strata", "#!engine", 0o755)
+    put(ENGINE / "strata", fake_elf.elf(), 0o755)
     put(DATA / "packs" / "old" / "index.txt", "pack")
     old = put(DATA / "models" / "old" / "old-00001-of-00002.gguf", gguf("qwen4exp"))
     put(DATA / "models" / "old" / "old-00002-of-00002.gguf", gguf(None))
@@ -217,7 +218,7 @@ def setting_up() -> None:
     refused("an unknown id is refused", "on the list", sm.plan, e, "file-nope")
     check(tree(*strata) == before, "planning changes nothing in Strata's folder")
     put(PIN / "terminal" / "VERSION", "0.1.83\n")
-    check("new_pin.py" in sm.plan(e, ids["My Tune"])["blocked"], "a newer Strata than her copy is said, not worked around")
+    check(not sm.plan(e, ids["My Tune"])["blocked"], "a newer Strata than her copy is no obstacle: its models get a copy of their own")
     put(PIN / "terminal" / "VERSION", "0.1.84\n")
     real, shutil.disk_usage = shutil.disk_usage, lambda _p: shutil._ntuple_diskusage(100, 99, 1)
     check("free" in sm.plan(e, ids["My Tune"])["blocked"], "too little disk space is said first")

@@ -6,7 +6,8 @@
 
 engine.env holds STRATA_API_KEY (made once, kept on re-runs, 0600). engine.json is Strata's run config for the model
 she runs now (engine.json's model_name; [model] name the first time), built from that model's run config in the owner's
-Strata Terminal and pointing at the pinned copy in [engine] pin_dir, listening on 127.0.0.1 only. Run it after changing
+Strata Terminal and pointing at her pinned copy of that Strata version, listening on 127.0.0.1 only. The copy is made if it is
+missing, and engines/current is set to it: the service starts what that link points at. Run it after changing
 [engine] settings (e.g. vram_reserve_mib), then restart cerys-engine. To switch models use scripts/use_model.py
 (or /model); the logic for both is scripts/engine_models.py. Both files live outside git: the paths name the owner's
 home and the key is a secret. Nothing secret is printed.
@@ -50,7 +51,7 @@ def verify(pin: Path) -> bool:
             print(f"CHANGED: {name}")
         if i % 1000 == 0:
             print(f"  {i}/{len(lines)} checked", flush=True)
-    print(f"pinned copy: {len(lines)} files, {bad} changed or missing")
+    print(f"pinned copy {pin.name}: {len(lines)} files, {bad} changed or missing")
     return bad == 0
 
 
@@ -75,11 +76,10 @@ def main() -> None:
     except em.ModelError as err:
         sys.exit(f"{name}: {err}")
     em.write_engine_config(cfg)
-    for sub in ("home", "state"):
-        (e["pin_dir"] / sub).mkdir(mode=0o700, parents=True, exist_ok=True)
+    pin = Path(cfg["cwd"]).parent                     # her copy of the Strata version this model was set up with
     print(f"wrote {d / 'engine.json'} for {name} and engine.env (0600); door 127.0.0.1:{e['port']}, "
           f"engine on {e.get('internal_port') or e['port']} in its own network")
-    if a.verify and not verify(e["pin_dir"]):
+    if a.verify and not verify(pin):
         sys.exit(1)
 
 
