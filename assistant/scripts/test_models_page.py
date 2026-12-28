@@ -97,6 +97,8 @@ DATA = {"ok": True, "current": "m35", "models": [
      "note": "It can't use tools, so she can only talk with it."}, {"name": "", "title": "Empty", "status": "empty"}],
     "others": [{"name": "ollama-1", "title": "qwen3:14b <b>x</b>", "status": "can_use", "note": "Fits on the graphics card.", "size_bytes": 9 * GIB, "path": "/secret/place",
                 "runs_on": [{"title": "Ollama", "ok": True}, {"title": "llama.cpp", "ok": True}]},
+               {"name": "glim", "title": "New Glim 30B", "status": "can_use", "note": "", "tested": True, "size_bytes": 17 * GIB,
+                "runs_on": [{"title": "Strata 0.1.96", "ok": True}]},
                {"name": "file-9", "title": "Too Big", "status": "too_big", "note": "Too big for this computer.", "runs_on": []}],
     "start": {"chosen": True, "offer": None, "hint": ""}}
 asked: list[tuple] = []
@@ -141,7 +143,7 @@ def main() -> None:
             b.js(f"[...document.querySelector('.her-models').querySelectorAll('button')].find(x => x.textContent.startsWith({json.dumps(label)})).click(); return true")
         b.js("HerModels.load(); return true")
         check(until("Qwen M35") and "4 GB, on your computer with Ollama" in text() and "only talk with it" in text(), "her slots, and what runs them", text())
-        check("qwen3:14b" not in text() and "Other models on your computer (1)" in text(), "the others are behind one button", text())
+        check("qwen3:14b" not in text() and "Other models on your computer (2)" in text(), "the others are behind one button", text())
         press("Other models")
         check("qwen3:14b <b>x</b>" in text() and "runs on Ollama or llama.cpp. Fits on the graphics card." in text() and "Too Big" not in text(), "with what can run them, and whether they fit", text())
         b.js("showView('settings'); document.querySelector('#modelDialog'); [...document.querySelectorAll('.her-models')].at(-1).scrollIntoView(); return 1")
@@ -155,6 +157,11 @@ def main() -> None:
         check(until("does it use tools"), "then its progress shows", text())
         check(until("Active") and until("qwen3:14bModel 3") and "Other models" not in text(), "and she uses it", text())
         check(asked[-1] == () and ("--", "ollama-1") in asked, "with exactly that model", asked[-3:])
+        check("New Glim 30B17 GB, runs on Strata 0.1.96." in text(), "a model that Strata set up is offered beside the slots", text())
+        press("Use")
+        check("tests it" not in b.js("return document.querySelector('#modelText').textContent") and b.js("return document.querySelector('#modelYes').textContent") == "Switch",
+              "one she has used before is not said to be tested again", b.js("return document.querySelector('#modelText').textContent"))
+        b.js("document.querySelector('#modelNo').click(); return true")
 
         DATA.update(current=None, models=[], others=[{"name": "ollama-2", "title": "gemma:12b", "status": "can_use", "note": "Fits on the graphics card.", "size_bytes": 8 * GIB,
                                                       "runs_on": [{"title": "Ollama", "ok": True}]}], start={"chosen": False, "offer": {"name": "ollama-2"}, "hint": ""})

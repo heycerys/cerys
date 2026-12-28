@@ -8,7 +8,8 @@
 This is the one place that writes to the Strata Terminal's folder, by running Strata's setup.py the way its own CLI does:
   - without a network (dead proxies and offline switches), unless --download: then it may fetch what is missing;
   - with every choice passed, so `--yes` picks nothing by itself, and never starting the model;
-  - paused while she answers, one at a time, and only when Strata's version matches her pinned copy;
+  - paused while she answers, one at a time. The model then belongs to the Strata version that is installed now; her own copy of
+    that version is made on its first use (engine_models.py);
   - if it fails or is cancelled (SIGTERM), what it had made is removed: only new packs, prepared folders and run configs.
 The owner's model files are never moved, changed or deleted. Nothing here touches her engine or her slots.
 """
@@ -115,11 +116,6 @@ def plan(e: dict, ident: str) -> dict:
         raise em.ModelError("the Strata Terminal isn't installed here")
     out = {"model": {k: model[k] for k in ("name", "title", "size_bytes", "where", "arch")}, "blocked": "", "notes": [],
            "context": CONTEXT, "kv": KV, "label": model["title"]}
-    theirs, hers = em._terminal_version(control), em._terminal_version(e["pin_dir"] / "terminal")
-    if theirs != hers:
-        out["blocked"] = (f"Strata was updated to {theirs}, and Cerys's own copy is {hers}. Her copy has to be updated first: "
-                          "scripts/new_pin.py in ~/cerys, in a terminal.")
-        return out
     made = not _source(model).exists()
     source = _source(model, make=True)
     try:

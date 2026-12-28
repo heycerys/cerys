@@ -5,7 +5,7 @@ card, by keeping the busy parts on the card and the rest in memory and on the di
 
 With it, Cerys gets:
 
-- **a copy of her own**, pinned to one version and checked against its list of sums, so an update of Strata never changes her by surprise;
+- **a copy of her own**, with a list of sums to check it against, so an update of Strata never changes her by surprise. There is one for each Strata version her models need, side by side;
 - **a network of her own**: the engine runs in a network namespace with nothing in it. The one way in is `127.0.0.1:8191`;
 - **three slots** to switch between with `/model 1`, `2` and `3`, everywhere at once;
 - **loading on demand**: after half an hour without a question it frees the graphics card.
@@ -19,20 +19,18 @@ With it, Cerys gets:
    [model]
    base_url = "http://127.0.0.1:8191/v1"
    key_file = "~/.config/cerys/engine.env"
+   name = "the-model"          # its name, as `.venv/bin/python scripts/use_model.py --all` lists it
 
    [engine]
-   pin_dir = "~/.local/share/cerys/engines/strata-0.1.84"     # the version you have
    strata_root = "~/.local/share/strata"
    ```
 3. Make her own copy, and the key and settings for it:
 
    ```bash
    cd ~/cerys/assistant
-   .venv/bin/python scripts/new_pin.py             # says what it would do
-   .venv/bin/python scripts/new_pin.py --apply
    .venv/bin/python scripts/setup_engine.py --verify
    ```
-4. Turn it on. The version is also in the paths of the service file.
+4. Turn it on.
 
    ```bash
    cp systemd/cerys-engine.{service,socket} ~/.config/systemd/user/
@@ -44,4 +42,9 @@ With it, Cerys gets:
 `/model` lists what she can run, `/model <number>` switches her, `/model undo` goes back. A new model is tried out before the old one is let go: if it doesn't load, she stays as she was.
 `/model test` shows whether it calls her tools, whether it claims things it didn't do, and how fast it is.
 
-A model that a newer Strata prepared needs a newer copy first: `scripts/new_pin.py` makes one, checks the program for network code, and says so if something looks different.
+Every other model you set up in Strata is on the list too, whichever version of Strata it was: in Settings > Models, on the phone, and in `/model`. One click on "Use" makes her a copy of that version if she has none, checks its
+engine for network code, tests the model and switches. If the engine could use the network, or the model doesn't answer or can't use tools, she keeps the model she has, and the list says why.
+
+A model that is bigger than the graphics card keeps the rest in memory. `ram_keep_gb` under `[engine]` says how much stays free for your other programs (6 GB).
+
+A copy takes no room on btrfs, or on XFS with reflinks. On other file systems it is a full one, and you are told how many GB before you click.

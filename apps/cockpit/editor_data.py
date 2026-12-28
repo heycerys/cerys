@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -66,16 +67,22 @@ LANGUAGES = {
     ".html": "html", ".htm": "html", ".css": "css", ".scss": "css",
     ".rs": "rust", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp",
     ".hpp": "cpp", ".sql": "sql", ".yaml": "yaml", ".yml": "yaml",
-    ".toml": "toml", ".sh": "shell", ".fish": "shell", ".nim": "nim",
+    ".toml": "toml", ".sh": "shell", ".bash": "shell", ".zsh": "shell", ".fish": "fish", "bashrc": "shell", "bash_profile": "shell", "zshrc": "shell", ".profile": "shell", "pkgbuild": "shell", ".nim": "nim",
     ".svelte": "html", ".xml": "xml", ".txt": "text", ".ini": "ini",
 }
 
 
-def _language(name: str) -> str:
+SCRIPT = re.compile(r"#!\s*\S*/(?:env\s+(?:-S\s+)?)?(?:\S*/)?(python|bash|sh|zsh|dash|ksh|fish|node)[\d.]*(?:\s|$)")
+
+
+def _language(name: str, text: str = "") -> str:
+    """By the name; a script without an ending says it in its first line."""
     lower = name.lower()
     for suffix, language in LANGUAGES.items():
         if lower.endswith(suffix):
             return language
+    if "." not in name.lstrip(".") and (found := SCRIPT.match(text[:200])):
+        return {"python": "python", "node": "javascript", "fish": "fish"}.get(found[1], "shell")
     return "text"
 
 
@@ -211,7 +218,7 @@ class EditorData:
             "bytes": len(raw),
             "mtime": float(st.st_mtime),
             "rev": _rev(raw),
-            "language": _language(target.name),
+            "language": _language(target.name, text),
         }
 
     # -- write ----------------------------------------------------------
@@ -276,7 +283,7 @@ class EditorData:
             "bytes": len(data),
             "mtime": float(st.st_mtime),
             "rev": _rev(data),
-            "language": _language(target.name),
+            "language": _language(target.name, data[:200].decode("utf-8", "replace")),
         }
 
     def mkdir(self, rel: Any) -> dict:

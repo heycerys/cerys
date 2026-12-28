@@ -1,8 +1,8 @@
 """Cerys's models, for the Settings page, Home and the Model tab's dropdown.
 
   slots_get                              the slots, every model on this computer and what can run it, what she runs, and a switch in progress
-  slots_use {name, on?}                  one click: a model that Ollama or llama.cpp can run is tested, then she uses it everywhere.
-                                         ``on``: which of them, when both can
+  slots_use {name, on?}                  one click: a model that Strata has set up, or that Ollama or llama.cpp can run. The first
+                                         time it is tested, then she uses it everywhere. ``on``: which of them, when both can
   slots_forget {name}                    take such a model off her list again; the model itself stays
   slots_set {slot, name, activate?}      another model for a slot; ``activate`` allows the switch this is for the active one
   slots_clear {slot}                     nothing in a slot
@@ -110,6 +110,8 @@ class DemoLink:
             {"name": "demo-coder", "title": "Demo Coder", "status": "ready", "size_bytes": 55 * gib, "note": ""},
             {"name": "demo-spare", "title": "Demo Spare", "status": "ready", "size_bytes": 30 * gib, "note": ""},
             {"name": "demo-broken", "title": "Demo Broken", "status": "ready", "size_bytes": 9 * gib, "note": ""},
+            {"name": "demo-newer", "title": "Demo Newer", "status": "ready", "size_bytes": 17 * gib, "note": "", "strata": "0.1.96", "tested": False,
+             "first": "The first time, it is tested with a few fixed questions."},
             {"name": "demo-gone", "title": "Demo Gone", "status": "missing", "size_bytes": 0, "note": "Its files are gone."},
             {"name": "file-new", "title": "Demo New", "status": "not_set_up", "size_bytes": 21 * gib, "where": "your folders",
              "note": "Strata should run this. It has to be set up once."},
@@ -186,6 +188,10 @@ class DemoLink:
             runner = on or found["best"]
             found.update(name="api-ollama-demo", status="ready", kind="api", runner=runner, where={"ollama": "Ollama", "llamacpp": "llama.cpp"}[runner], tools="yes", note="")
             target, self.start = found["name"], {"chosen": True, "offer": None, "hint": ""}
+        if first := next((m for m in self.models if m["name"] == target and m.get("first")), None):
+            on_line("first use: loading it for a short test")
+            time.sleep(self.PAUSE)
+            first.update(tested=True, first="")
         if any(m["name"] == target and m.get("remote") for m in self.models) and not agreed:
             raise NeedsConsent("not agreed")
         on_line("restarting her engine")
@@ -219,6 +225,7 @@ class DemoLink:
                     "files": [{"name": "draft.gguf", "size_bytes": 2 * 2 ** 30, "source": "example.org"}]}
         model = next(m for m in self.models if m["name"] == name)
         model.update(name="demo-new", title=label, status="ready", note="")
+        model.update(strata="0.1.96", tested=False, first="The first time, it is tested with a few fixed questions.")
         return {"done": True, "model": "demo-new", "title": label, "warnings": []}
 
 
@@ -261,6 +268,8 @@ class ModelSlots:
                "note": str(entry.get("note") or ""), "kind": str(entry.get("kind") or "strata" if entry.get("name") else ""),
                "active": entry.get("current") is True, "where": str(entry.get("where") or ""),
                "remote": entry.get("remote") is True, "runner": str(entry.get("runner") or ""), "tools": str(entry.get("tools") or ""),
+               # a model Strata has set up: with which version, whether she has used it, and what the first use does besides switching
+               "strata": str(entry.get("strata") or ""), "tested": entry.get("tested") is True, "first": str(entry.get("first") or ""),
                "setup": str(entry.get("setup") or "") if entry.get("status") != "not_set_up" else str(entry.get("setup") or entry.get("name") or "")}
         if number is None:                         # which programs here can run it, the best of them and why, and whether it fits
             fit = entry.get("fit") if isinstance(entry.get("fit"), dict) else {}
@@ -339,15 +348,17 @@ class ModelSlots:
         return self.get()
 
     def use(self, name: Any, on: Any = "") -> dict:
-        """One click on a model that Ollama or llama.cpp can run. It never runs anywhere else, so there is nothing to agree to."""
+        """One click on a model that Strata, Ollama or llama.cpp can run. It never runs anywhere else, so there is nothing to agree to."""
         model = next((m for m in self._read()["models"] if m["name"] == name), None) if isinstance(name, str) and name else None
         if model is None:
             raise ValueError("that model isn't on the list")
-        if model["remote"] or model["status"] not in ("can_use", "ready") or model["status"] == "ready" and not model["runner"]:
+        if model["remote"] or model["status"] not in ("can_use", "ready") or model["status"] == "ready" and not (model["runner"] or model["kind"] == "strata"):
             raise ValueError(model["note"] or "that isn't possible for this model")
+        if model["active"]:
+            return self.get()
         if on not in ("", None) and on not in [r["runner"] for r in model["runs_on"] if r["ok"] and r["runner"] != "strata"]:
             raise ValueError("that program can't run it here")
-        self._start(None, name, lambda say: self.link.switch(name, undo=False, on_line=say, **({"on": on} if on else {})))
+        self._start(model["slot"], name, lambda say: self.link.switch(name, undo=False, on_line=say, **({"on": on} if on else {})))
         return self.get()
 
     def forget(self, name: Any) -> dict:

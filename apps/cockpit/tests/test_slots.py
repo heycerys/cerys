@@ -153,6 +153,21 @@ class SlotsTest(unittest.TestCase):
         self.assertNotIn("secret detail", event["error"])
         self.wait_for(lambda: not self.host._busy.locked())
 
+    def test_one_click_on_a_model_that_strata_set_up(self):
+        row = {m["name"]: m for m in self.run_command("slots_get")["models"]}["demo-newer"]
+        self.assertEqual((row["status"], row["strata"], row["tested"], row["slot"]), ("ready", "0.1.96", False, None))
+        self.assertIn("tested", row["first"])
+        self.run_command("slots_use", name="demo-newer")
+        self.assertEqual(self.finish()["state"], "done")
+        info = self.run_command("slots_get")
+        self.assertEqual((info["current"], info["current_title"], info["active"]), ("demo-newer", "Demo Newer", None))
+        self.wait_for(lambda: not self.host._busy.locked())
+        self.assertFalse(self.run_command("slots_use", name="demo-newer")["job"]["running"], "the one she uses: nothing to do")
+        with self.assertRaises(ValueError):
+            self.run_command("slots_use", name="demo-small", on="ollama")
+        with self.assertRaises(ValueError):
+            self.run_command("slots_use", name="demo-gone")
+
     def test_no_switch_while_she_answers(self):
         self.run_command("input", text="long")
         self.wait_for(lambda: self.session.sent == ["long"])
@@ -214,7 +229,7 @@ class SetupTest(SlotsTest):
             self.run_command("slots_forget", name=used["name"])
 
     def test_what_one_click_refuses(self):
-        for fields, needle in (({"name": "file-huge"}, "Too big"), ({"name": "file-new"}, "set up once"), ({"name": "demo-small"}, "isn't possible"),
+        for fields, needle in (({"name": "file-huge"}, "Too big"), ({"name": "file-new"}, "set up once"), ({"name": "demo-small", "on": "ollama"}, "can't run it"),
                                ({"name": "nope"}, "list"), ({"name": None}, "list"), ({"name": "file-other", "on": "strata"}, "can't run it"),
                                ({"name": "file-other", "on": "rm"}, "can't run it"), ({"name": "demo-gone"}, "gone")):
             with self.subTest(fields), self.assertRaisesRegex(ValueError, needle):

@@ -9,7 +9,7 @@ const HerModels = (() => {
 
   const size = (m) => `${Math.max(1, Math.round(m.size_bytes / 2 ** 30))} GB`;
 
-  // A model that Ollama or llama.cpp can run, and that she never used: one tap tests it, then she uses it.
+  // A model on the computer that is in none of her slots (Strata, Ollama or llama.cpp runs it): one tap tests it the first time, then she uses it.
   function other(m) {
     const box = el('div', '', 'hm-row'), text = el('div', '', 'hm-text'), b = el('button', 'Use', 'secondary');
     text.append(el('b', m.title), el('span', `${m.size_bytes ? `${size(m)}, runs` : 'Runs'} on ${m.runs_on}. ${m.note}`));
@@ -86,11 +86,12 @@ const HerModels = (() => {
 
   function ask(s) {
     chosen = s.other ? { name: s.name, other: true } : { slot: s.slot, name: s.name, agreed: false };
+    const test = s.other && !s.tested;
     $('#modelHead').textContent = s.other ? `Use ${s.title}?` : `Switch to ${s.title}?`;
-    $('#modelText').textContent = s.remote ? '' : s.other ? 'Your computer loads it and tests it with a few fixed questions: does it answer, does it use tools, does it see '
+    $('#modelText').textContent = s.remote ? '' : test ? 'Your computer loads it and tests it with a few fixed questions: does it answer, does it use tools, does it see '
       + 'pictures. Then she uses it everywhere. If it doesn\'t work, she keeps the model she has.' : 'She changes everywhere: in this app, in Cerys Desktop and for programs that use her. Her engine restarts, '
       + 'so she can\'t answer for a moment, and her first answer takes longer while the model loads.';
-    $('#modelYes').textContent = s.other ? 'Test and use' : 'Switch';
+    $('#modelYes').textContent = test ? 'Test and use' : 'Switch';
     $('#modelError').textContent = '';
     if (s.remote) go(); else $('#modelDialog').showModal();       // a model elsewhere: the computer says what would leave
   }

@@ -1,7 +1,7 @@
 // The Planner's Tasks on the phone: what her brain runs by itself (server/scheduled.py). The same page is in Cerys Desktop, with the same words
 // (planner-tasks.js is Cerys Desktop's own file). Memory only: dropped when another page or tab opens, covered in the background. Everything
 // is put in as text. They aren't part of Cerys Desktop's encrypted data, so this tab needs no unlock. $, api and unreachable come from app.js.
-import { KINDS, LIMITS, NOTIFY, REPEATS, WEEKDAYS, fromForm, last, moment, newForm, notifyOf, riskText, state, summary, toForm } from './planner-tasks.js?v=cerys29';
+import { KINDS, LIMITS, NOTIFY, REPEATS, WEEKDAYS, fromForm, last, moment, newForm, notifyOf, riskText, state, summary, toForm } from './planner-tasks.js?v=cerys30';
 
 const QUICK = 2000, SLOW = 8000;    // ms between looks: while something runs or waits, and otherwise
 let info = null;

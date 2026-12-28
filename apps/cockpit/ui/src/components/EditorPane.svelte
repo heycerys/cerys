@@ -11,7 +11,7 @@
   import { searchKeymap, highlightSelectionMatches, openSearchPanel, gotoLine } from "@codemirror/search";
   import {
     bracketMatching, indentOnInput, foldGutter, foldKeymap,
-    syntaxHighlighting, defaultHighlightStyle,
+    syntaxHighlighting,
   } from "@codemirror/language";
   import {
     closeBrackets, closeBracketsKeymap, autocompletion, completionKeymap,
@@ -27,6 +27,7 @@
   import { cpp } from "@codemirror/lang-cpp";
   import { sql } from "@codemirror/lang-sql";
   import { yaml } from "@codemirror/lang-yaml";
+  import { bash, codeColours, fish } from "../lib/shell.js";
   import TerminalPane from "./TerminalPane.svelte";
   import { ctx, copyText, askCerys, toast } from "../lib/contextmenu.js";
 
@@ -161,6 +162,8 @@
       case "cpp": return cpp();
       case "sql": return sql();
       case "yaml": return yaml();
+      case "shell": return bash;
+      case "fish": return fish;
       default: return [];
     }
   }
@@ -236,7 +239,7 @@
           ...historyKeymap, ...foldKeymap, ...completionKeymap,
           ...lintKeymap, indentWithTab,
         ]),
-        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        syntaxHighlighting(codeColours),
         languageExtension(target.language),
         EditorState.tabSize.of(4),
         EditorView.updateListener.of((update) => {

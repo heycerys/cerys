@@ -25,9 +25,9 @@ max_web_calls = 3
 history_chars = 60000
 
 [engine]
-# Only for the Strata engine (docs/ENGINE.md); with another server this part isn't used. pin_dir is her own copy of the engine,
-# strata_root where Strata itself is installed (read only). /model lists the slots, in this order; they can also be chosen in the
-# app's Settings, and are then kept in ~/.config/cerys/slots.json.
+# Only for the Strata engine (docs/ENGINE.md); with another server this part isn't used. strata_root is where Strata itself is installed
+# (read only). Her own copies of it lie beside pin_dir, one for each Strata version her models need; they are made when a model is first
+# used. /model lists the slots, in this order; they can also be chosen in the app's Settings, and are then kept in ~/.config/cerys/slots.json.
 pin_dir = "~/.local/share/cerys/engines/strata-0.1.84"
 strata_root = "~/.local/share/strata"
 slots = []
@@ -44,6 +44,8 @@ vision_threads = 14
 # Graphics memory her engine leaves free, in MiB. For the studio voice ([tts] engine = "studio", ~3.6 GB) set 4352, then run
 # scripts/setup_engine.py and restart cerys-engine.
 vram_reserve_mib = 512
+# Memory left for everything else on this computer, in GB, when a model is bigger than the graphics card.
+ram_keep_gb = 6
 
 [search]
 searxng_url = "http://127.0.0.1:8888"

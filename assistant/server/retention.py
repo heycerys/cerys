@@ -78,13 +78,24 @@ def engine_log_path() -> Path | None:
     return Path(p) if p else None
 
 
+def engine_logs() -> list[Path]:
+    """The log of the engine she runs, and those of her other copies beside it (engines/<copy>/state/engine.log): she may not have used
+    one of them for months, and its log is kept no longer for that."""
+    now = engine_log_path()
+    if now is None:
+        return []
+    beside = now.parent.parent.parent.glob(f"*/{now.parent.name}/{now.name}") if now.parent.name == "state" else []
+    return sorted({p.resolve() for p in [now, *beside]})
+
+
 def trim_engine_log(max_mb: float | None = None, path: Path | None = None) -> int:
     """Keep her engine's log small. Strata never trims it; the engine writes with O_APPEND, so shortening the file in
-    place is safe while it runs (its next line lands at the new end). Returns the bytes removed."""
-    path = path or engine_log_path()
+    place is safe while it runs (its next line lands at the new end). Returns the bytes removed. Without `path`: every copy's log."""
+    if path is None:
+        return sum(trim_engine_log(max_mb, p) for p in engine_logs())
     limit = int((PRIVACY.get("engine_log_max_mb", 5) if max_mb is None else max_mb) * 2**20)
     try:
-        size = path.stat().st_size if path else 0
+        size = path.stat().st_size
     except OSError:
         return 0
     if size <= limit:

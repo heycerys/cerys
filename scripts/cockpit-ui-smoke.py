@@ -192,6 +192,39 @@ def diagnose(work: Path) -> None:
             print("\n".join(lines[-12:]), file=sys.stderr)
 
 
+DEPLOY = """#!/usr/bin/env bash
+# Copies the site, and says what it did.
+set -euo pipefail
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/site.XXXXXX")
+FLAGS=(--archive --delete)
+
+cleanup() {
+  if [ -n "$WORK" ]; then
+    rm -rf "$WORK"      # it is ours
+  fi
+}
+trap cleanup EXIT
+
+for page in "$@"; do
+  cp "$page" "$WORK/$(basename "$page")" || exit 1
+done
+cat > "$WORK/note.txt" <<END
+made on $(date), if you ask
+END
+rsync "${FLAGS[@]}" "$WORK/" site/ 2>&1 | tail -n 5
+"""
+GREET = """function greet --description 'Says hello'
+    set -l name $argv[1]
+    if not test -n "$name"
+        set name (whoami)
+    end
+    for word in Hello $name
+        echo -n "$word "
+    end
+end
+"""
+
+
 def main() -> int:
     if not shutil.which("chromedriver") or not (
             shutil.which("chromium") or shutil.which("chrome")
@@ -210,6 +243,9 @@ def main() -> int:
         (editor / "src").mkdir(parents=True)
         (editor / "README.md").write_text("# smoke\n", encoding="utf-8")
         (editor / "src" / "main.py").write_text("print('smoke')\n", encoding="utf-8")
+        (editor / "src" / "deploy.sh").write_text(DEPLOY, encoding="utf-8")
+        (editor / "src" / "greet.fish").write_text(GREET, encoding="utf-8")
+        (editor / "src" / "tool").write_text("#!/usr/bin/env bash\necho hi\n", encoding="utf-8")
         (editor / "long.txt").write_text(
             "\n".join(f"line {index}" for index in range(1, 240)) + "\n",
             encoding="utf-8")
@@ -556,6 +592,18 @@ def main() -> int:
         driver.wait("[...document.querySelectorAll('.tt-live .chip')]"
                     ".some(c => c.textContent.trim() === 'completed')", 20)
         check(True, "the demo run finishes")
+        # A source's title is as long as somebody wrote it. It has to stay inside its card.
+        section = "[...document.querySelectorAll('.tt-view .sect-tab')].find(b=>b.firstChild.textContent.trim()==='%s').click(); true"
+        long_title = "G4 · " + "The EU's AI Act Delay Is Not the Reprieve Developers Think It Is, and What to Do Before Enforcement Begins " * 2 + "https://example.org/" + "a" * 90
+        inside = ("const c=document.querySelector('%s'), box=c.closest('.card, .tt-live').getBoundingClientRect(); c.textContent=arguments_title;"
+                  "const r=c.getBoundingClientRect(); return r.right <= box.right && c.scrollWidth <= c.clientWidth + 1 && r.height > 30;")
+        check(driver.js(inside.replace("arguments_title", json.dumps(long_title)) % ".tt-summary .chip"), "a long idea's title stays in the run's card")
+        driver.js(section % "Predictions")
+        driver.wait("!!document.querySelector('.tt-pred .chips .chip')", 10)
+        check(driver.js(inside.replace("arguments_title", json.dumps(long_title)) % ".tt-pred .chips .chip"), "a prediction's long source stays in its card")
+        shot("thinktank-predictions")
+        driver.js(section % "Research")
+        driver.wait("!!document.querySelector('.tt-live .btn')", 10)
         driver.click(".tt-live .btn")
         driver.wait("!!document.querySelector('.tt-idea')", 10)
         check(driver.js("return document.querySelector('.section-head h2').innerText") == "smoke farming",
@@ -749,6 +797,21 @@ def main() -> int:
         check(driver.js("return !!document.querySelector('.editor-minimap')"),
               "Editor shows the document overview")
         check(True, "Editor quick-open jumps to a file")
+        # Scripts have colours: by their ending, or by their first line.
+        def opened_words(name: str, keyword: str) -> dict:
+            driver.click('.editor-bar .iconbtn[aria-label="Quick open"]')
+            driver.wait("!!document.querySelector('.editor-palette')")
+            driver.type(".editor-palette > input", name)
+            driver.wait(f"[...document.querySelectorAll('.quick-row')].some(x=>x.textContent.includes('src/{name}'))")
+            driver.js(f"[...document.querySelectorAll('.quick-row')].find(x=>x.textContent.includes('src/{name}')).click(); true")
+            driver.wait(f"document.querySelector('.editor-crumbs')?.textContent.includes('{name}') && document.querySelector('.cm-content').textContent.includes('{keyword}')", 10)
+            return dict(driver.js("return [...document.querySelectorAll('.cm-line span')].map(s=>[s.textContent, getComputedStyle(s).color])"))
+        plain = driver.js("return getComputedStyle(document.querySelector('.cm-content')).color")
+        for name, keyword, others in (("deploy.sh", "done", ("WORK", "$page", "# it is ours", "END")), ("greet.fish", "function", ("greet", "$name", "'Says hello'")), ("tool", "echo", ("#!/usr/bin/env bash",))):
+            seen = opened_words(name, keyword)
+            check(all(seen.get(word, plain) != plain for word in (keyword, *others)) and len(set(seen.values())) >= (4 if name != "tool" else 2), f"{name} has its colours: {seen}")
+            shot("editor-" + name.replace(".", "-"))
+        opened_words("main.py", "print")
 
         # Someone else (Cerys, git, another window) changes the file while it is open here.
         source = editor / "src" / "main.py"
@@ -1139,8 +1202,10 @@ def main() -> int:
               f"only models that can run are offered, and one model fits in one slot: {options}")
         others = driver.js("return [...document.querySelectorAll('.others [data-model]')].map(r=>r.querySelector('.title').textContent"
                            " + ': ' + r.querySelector('.chip').textContent)")
-        check(others == ["Demo Gone: Files missing", "Demo New: Needs setup", "Demo Other Kind: Can be used", "Demo Too Big: Too big"],
-              f"the others say in plain words what they need: {others}")
+        check(others == ["Demo Spare: Can be used", "Demo Broken: Can be used", "Demo Newer: Can be used", "Demo Gone: Files missing", "Demo New: Needs setup",
+                         "Demo Other Kind: Can be used", "Demo Too Big: Too big"], f"the others say in plain words what they need: {others}")
+        text = driver.js("return document.querySelector('.others [data-model=\"demo-newer\"]').innerText")
+        check("Strata 0.1.96" in text and "The first time, it is tested" in text and "Use" in text.split("\n")[-1].split("\t")[-1], f"a model of a newer Strata has a button: {text!r}")
         row = "[data-model=\"file-other\"]"
         text = driver.js(f"return document.querySelector('{row}').innerText")
         check("Fits on the graphics card" in text and "Ollama has it already" in text, f"whether it fits, and what runs it best: {text!r}")
@@ -1235,6 +1300,20 @@ def main() -> int:
         driver.wait("(document.querySelector('[data-used]')?.innerText || '').includes('Take off')", 6)
         press("Take off", "[data-used]")
         driver.wait("!document.querySelector('[data-used]')", 5)
+
+        # The same click on a model that Strata has set up, in no slot.
+        driver.js("window.asked = []; true")
+        press("Use", ".others [data-model=\"demo-newer\"]")
+        driver.wait("(document.querySelector('.others [role=status]')?.innerText || '').includes('first use')", 5)
+        asked = driver.js("return window.asked[0]")
+        check("The first time, it is tested with a few fixed questions. Then Cerys uses it everywhere" in asked and "keeps the model she has" in asked, f"it says what will happen: {asked!r}")
+        driver.wait("(document.querySelector('.settings-body')?.innerText || '').includes('She runs Demo Newer now')", 6)
+        check(not driver.js("return !!document.querySelector('.others [data-model=\"demo-newer\"]')"), "then she uses it, and it is off that list")
+        driver.js("document.querySelector('.others').scrollIntoView(); true")
+        shot("one-click-strata")
+        press("Make active", slot(2))
+        driver.wait("(document.querySelector('.others [data-model=\"demo-newer\"]')?.innerText || '').includes('She has used it before')", 6)
+        check(True, "and back: the next time it needs no test")
         check(True, "a model can be taken off her list")
 
         driver.click_tab("Model")

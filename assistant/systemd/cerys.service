@@ -10,7 +10,7 @@ Environment=ASSISTANT_DATA_DIR=%h/.local/share/cerys/data
 Environment=ASSISTANT_WORKSPACE=%h/.local/share/cerys/workspace
 Environment=CERYS_APP_PEER_DIR=%h/.local/share/cerys/peers
 # Her engine's log (counts and timings only), trimmed by the hourly cleanup (server/retention.py).
-Environment=CERYS_ENGINE_LOG=%h/.local/share/cerys/engines/strata-0.1.84/state/engine.log
+Environment=CERYS_ENGINE_LOG=%h/.local/share/cerys/engines/current/state/engine.log
 # The desk's cache (desk/cerys): saved conversations, task state, prompt history, pruned and forgotten here too.
 Environment=CERYS_DESK_CACHE=%h/.cache/cerys
 ExecStart=%h/cerys/assistant/.venv/bin/uvicorn server.app:app --host 127.0.0.1 --port 8190 --proxy-headers --forwarded-allow-ips 127.0.0.1

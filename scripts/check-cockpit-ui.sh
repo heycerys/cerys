@@ -9,4 +9,5 @@ node apps/cockpit/ui/tests/care.mjs
 node apps/cockpit/ui/tests/agents.mjs
 node apps/cockpit/ui/tests/tasks.mjs
 node apps/cockpit/ui/tests/words.mjs
+node apps/cockpit/ui/tests/shell.mjs
 python3 scripts/cockpit-ui-smoke.py

@@ -788,6 +788,22 @@ def engine_log() -> None:
     retention.trim_engine_log(max_mb=0, path=log)
     check(log.stat().st_size == 0, "Forget everything empties the engine log")
     check(retention.trim_engine_log(path=TMP / "no-such.log") == 0, "a missing engine log is fine")
+    home = TMP / "engines"
+    logs = [home / f"strata-{v}" / "state" / "engine.log" for v in ("0.1.84", "0.1.96")]
+    for p in logs:
+        p.parent.mkdir(parents=True)
+        p.write_bytes(lines[0] * 40000)
+    (home / "current").symlink_to("strata-0.1.96")
+    was = os.environ.get("CERYS_ENGINE_LOG")
+    os.environ["CERYS_ENGINE_LOG"] = str(home / "current" / "state" / "engine.log")
+    try:
+        check(len(retention.engine_logs()) == 2, "each of her engine's copies has a log, and the link isn't a third", retention.engine_logs())
+        retention.trim_engine_log(max_mb=1)
+        check(all(0 < p.stat().st_size <= 2**20 for p in logs), "the log of a copy she doesn't use now is trimmed too")
+        retention.trim_engine_log(max_mb=0)
+        check(all(p.stat().st_size == 0 for p in logs), "and Forget everything empties them all")
+    finally:
+        os.environ.pop("CERYS_ENGINE_LOG") if was is None else os.environ.update(CERYS_ENGINE_LOG=was)
 
 
 if __name__ == "__main__":

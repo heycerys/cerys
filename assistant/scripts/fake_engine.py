@@ -56,7 +56,15 @@ def running():
 
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            body = {"model": tm.em.engine_model()} if self.path == "/health" else {"activity": {"in_flight": fake.in_flight}}
+            self._send({"model": tm.em.engine_model()} if self.path == "/health" else {"activity": {"in_flight": fake.in_flight}})
+
+        def do_POST(self):
+            """The two questions of a first use (engine_models.try_model): every model here answers, and calls the tool."""
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            call = {"tool_calls": [{"function": {"name": "get_time", "arguments": '{"city": "Lisbon"}'}}]}
+            self._send({"choices": [{"message": call if body.get("tools") else {"content": "ready"}}]})
+
+        def _send(self, body: dict) -> None:
             data = json.dumps(body).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))

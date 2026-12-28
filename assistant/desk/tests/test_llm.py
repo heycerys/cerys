@@ -285,6 +285,16 @@ class OneBrainOneModelTest(LLMTestBase):
         config._far.update(model=None, context=None)
         self.assertEqual(llm.cerys_model_id(), "old-copy")                            # never reached: better than nothing
 
+    def test_a_window_that_is_only_a_placeholder_is_not_believed(self):
+        """Newer kinds of models say 4,096 until they are loaded."""
+        self._far()
+        self.told = {"model": "glim", "max_context": 4096, "loaded": False}
+        self.assertEqual(config.far_engine(config.load())["context"], None)
+        self.assertNotEqual(config.engine_context(config.load()), 4096)
+        config.forget_far_engine()
+        self.told = {"model": "glim", "max_context": 131072, "loaded": True}
+        self.assertEqual(config.engine_context(config.load()), 131072)
+
     def test_asking_it_is_in_the_network_log_once_an_hour(self):
         import net_ledger
         self._far()

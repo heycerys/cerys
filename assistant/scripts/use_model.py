@@ -71,11 +71,19 @@ def show_others(rows: list[dict]) -> None:
             print(f"    {m['title']}  ({_gib(m['size_bytes'])}, {names}{', ' + m['note'].rstrip('.').lower() if m['note'] else ''})")
 
 
+def other_models(rows: list[dict], shown: list[dict]) -> list[dict]:
+    """What is on this computer beside the list above it: models Strata has set up that are in none of her slots (one click uses them,
+    like the others), then what the runners could use."""
+    names = {en["name"] for en in shown}
+    hers = [{**m, "status": "can_use", "note": m["first"], "best": "strata", "runs_on": [{"runner": "strata", "title": f"Strata {m['strata']}".strip(), "ok": True}]}
+            for m in rows if m["kind"] == "strata" and m["status"] == "ready" and not m["current"] and m["name"] not in names]
+    return hers + [m for m in rows if m["kind"] == "found"]
+
+
 def _brief(rows: list[dict]) -> list[dict]:
-    """The models that aren't in the catalog, for the Repls and the phone: without paths."""
-    keep = ("name", "title", "status", "note", "size_bytes", "where", "best", "best_why", "fit")
-    return [{**{k: m.get(k) for k in keep}, "runs_on": [{k: r[k] for k in ("runner", "title", "ok")} for r in m["runs_on"]]}
-            for m in rows if m["kind"] == "found"]
+    """For the Repls and the phone: without paths."""
+    keep = ("name", "title", "status", "note", "size_bytes", "where", "best", "best_why", "fit", "tested")
+    return [{**{k: m.get(k) for k in keep}, "runs_on": [{k: r[k] for k in ("runner", "title", "ok")} for r in m["runs_on"]]} for m in rows]
 
 
 def _stopped(*_a) -> None:
@@ -154,12 +162,14 @@ def main() -> int:
                 show_all(entries)
                 return 0
             every = local_models.everything(e)
+            now, others = em.current_model(), other_models(every, entries)
             if a.json:
-                print(json.dumps({"ok": True, "current": em.current_model(), "default": e["default_model"],
-                                  "models": entries, "others": _brief(every), "start": local_models.first_start(e, every)}))
+                print(json.dumps({"ok": True, "current": now, "current_title": next((m["title"] for m in every if m["name"] == now), now),
+                                  "default": e["default_model"], "models": entries, "others": _brief(others),
+                                  "start": local_models.first_start(e, every)}))
             else:
                 show(entries)
-                show_others([m for m in every if m["kind"] == "found"])
+                show_others(others)
             return 0
         result = em.switch(e, target, say=say, restart=not a.no_restart, agreed=a.agreed, on=a.on)
     except em.ModelError as err:

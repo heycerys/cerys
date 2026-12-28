@@ -1,7 +1,7 @@
 <script>
   // Which model is Model 1, 2 and 3 (slots_control.py), and every other model on this computer with what can run it: one click
   // tests it, then she uses it. Changing an inactive slot saves a choice and nothing else.
-  import { blockedReason, fitWord, modelOption, modelSize, runsOn, STATES, usableOn, withConsent } from "../../lib/models.js";
+  import { blockedReason, fitWord, modelOption, modelSize, oneClick, runsOn, STATES, usableOn, useQuestion, withConsent } from "../../lib/models.js";
   import FirstModel from "../FirstModel.svelte";
   import ApiModels from "./ApiModels.svelte";
   import ModelSetup from "./ModelSetup.svelte";
@@ -12,15 +12,14 @@
   const job = $derived(info?.job || {});
   const setup = $derived(info?.setup || {});
   const working = $derived(!!(job.running || setup.running));
-  const others = $derived((info?.models || []).filter((m) => m.status !== "ready"));
+  const others = $derived((info?.models || []).filter((m) => m.status !== "ready" || oneClick(m)));
   const used = $derived((info?.models || []).filter((m) => m.runner));
   let program = $state({});               // the program chosen for a model that more than one can run
 
   async function use(model) {
     const ways = usableOn(model), on = program[model.name] || ways[0]?.runner;
     const how = ways.find((r) => r.runner === on)?.title || model.where;
-    if (window.confirm(`Use ${model.title}?\n\n${how} loads it, and it is tested with a few fixed questions. Then Cerys uses it everywhere, also on your phone. `
-      + "If it doesn't work, she keeps the model she has.")) await run({ type: "slots_use", name: model.name, on: ways.length > 1 ? on : "" });
+    if (window.confirm(useQuestion(model, how))) await run({ type: "slots_use", name: model.name, on: ways.length > 1 ? on : "" });
   }
   let planned = $state("");               // the model whose setup card is open
   let path = $state("");
@@ -102,7 +101,7 @@
 
   <div class="scan-card others">
     <div class="scan-card-head"><div class="grow"><h2>Other models on this computer</h2>
-      <p class="fine faint">From Ollama, Strata and the places below, with the programs that can run them. "Use" tests a model first; after that
+      <p class="fine faint">From Ollama, Strata and the places below, with the programs that can run them. The first "Use" tests a model; after that
         it can go in a slot. Whether it fits is an estimate.</p></div></div>
     {#if job.running && !job.slot}<p class="fine faint" role="status">{job.line || "Starting…"}</p>{/if}
     {#if others.length}
@@ -111,17 +110,18 @@
         <tbody>{#each others as model (model.name)}
           <tr class="still" data-model={model.name}>
             <td><div class="title">{model.title}</div>
-              <div class="fine faint">{model.status === "can_use" ? [fitWord(model), model.best_why].filter(Boolean).join(". ") : model.note}</div></td>
+              <div class="fine faint">{model.status === "can_use" ? [fitWord(model), model.best_why].filter(Boolean).join(". ")
+                : oneClick(model) ? model.first || (model.tested ? "She has used it before." : "") : model.note}</div></td>
             <td class="nowrap">{modelSize(model.size_bytes) || "—"}</td>
             <td>{#if model.status === "can_use" && usableOn(model).length > 1}
                 <select class="program" aria-label={`Program for ${model.title}`} disabled={working} value={program[model.name] || usableOn(model)[0].runner}
                         onchange={(e) => { program[model.name] = e.currentTarget.value; }}>
                   {#each usableOn(model) as way (way.runner)}<option value={way.runner}>{way.title}</option>{/each}</select>
               {:else}{runsOn(model) || "—"}{/if}</td>
-            <td class="nowrap"><span class="chip" class:good={model.status === "can_use"} class:accent={model.status === "not_set_up"}
-              class:warn={["missing", "failed", "not_running"].includes(model.status)}>{STATES[model.status] || "Can't use"}</span></td>
+            <td class="nowrap"><span class="chip" class:good={oneClick(model)} class:accent={model.status === "not_set_up"}
+              class:warn={["missing", "failed", "not_running"].includes(model.status)}>{oneClick(model) ? STATES.can_use : STATES[model.status] || "Can't use"}</span></td>
             <td class="end">
-              {#if model.status === "can_use"}<button class="btn sm" class:primary={!info.start?.chosen} disabled={working} onclick={() => use(model)}>Use</button>{/if}
+              {#if oneClick(model)}<button class="btn sm" class:primary={!info.start?.chosen} disabled={working} onclick={() => use(model)}>Use</button>{/if}
               {#if model.setup}<button class="btn sm" class:ghost={model.status === "can_use"} disabled={working || planned === model.name}
                 onclick={() => { planned = model.name; }}>Set up</button>
               {:else if model.status === "failed"}<button class="btn sm" disabled={working}

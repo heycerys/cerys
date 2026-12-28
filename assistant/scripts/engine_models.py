@@ -14,12 +14,17 @@ Settings. A switch still only reads.) Every model the
 Terminal has set up (run once: it fetched the model's engine and prepared the model) has a run config,
 <strata_root>/install/strata-<model>.json, naming its engine, its files and the flags the Terminal tuned for this PC. A
 switch:
-  1. copies the model's files, its pack and its engine into her pinned copy ([engine] pin_dir) as reflinks (instant, no
-     extra disk on btrfs), owner-only, and adds them to MANIFEST.sha256;
+  1. copies the model's files, its pack and its engine into her pinned copy as reflinks (instant, no extra disk on btrfs; on a
+     disk that can't share files it is a full copy, and says so), owner-only, and adds them to MANIFEST.sha256;
   2. keeps a copy of the Terminal's run config in <pin>/install/, so her setup never depends on the Terminal again;
   3. translates the run config into hers: the same model flags, her paths, 127.0.0.1 inside her private network, lazy
      load, idle unload, a strict model name, no prompt monitor;
   4. writes engine.json (0600; the one before it is kept as engine.prev.json for undo) and restarts her engine.
+
+She has one copy for each Strata version, side by side: engines/strata-0.1.84, engines/strata-0.1.96, ... A model runs in the copy of
+the version it was set up with, because its engine and its settings belong to that version. A copy that is missing is made by the
+switch that needs it. engines/current is a link to the copy she runs now: the service's paths go through it, and it always follows
+engine.json (_point_at). An engine that could use the network is never copied (scripts/engine_check.py).
 A path the run config names outside the Terminal's models, packs and engines is refused: her engine reads nothing else. The one
 exception is a model set up from the owner's own .gguf files where they are: those files, and only from that folder, are copied too.
 
@@ -56,6 +61,7 @@ import urllib.request
 from pathlib import Path
 
 import api_models
+import engine_check
 import model_store
 import runners
 
@@ -64,6 +70,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class ModelError(Exception):
     """A model can't be listed, pinned or switched to; the message is meant for the owner."""
+
+
+class BadEngine(ModelError):
+    """The model's engine could use the network, so she doesn't get it."""
 
 
 class NeedsConsent(ModelError):
@@ -189,8 +199,21 @@ def terminal_configs(e: dict) -> dict[str, tuple[Path, dict]]:
 
 
 def pinned_configs(e: dict) -> dict[str, tuple[Path, dict]]:
-    """The same, for the run configs already copied into her pinned copy."""
-    return _read_configs(e["pin_dir"] / "install")
+    """The same, for the run configs already copied into one of her copies (the newest copy that has the model)."""
+    out: dict[str, tuple[Path, dict]] = {}
+    for _, copy in sorted(her_copies(e).items(), key=lambda vc: _version_key(vc[0])) or [("", e["pin_dir"])]:
+        out.update(_read_configs(copy / "install"))
+    return out
+
+
+def her_configs(e: dict) -> dict[str, tuple[Path, dict]]:
+    """model_name -> the run config she uses for it. What is in her copy stays as it is, whatever Strata does later; only a model that
+    didn't work for her is taken from Strata again, where it may have been set up anew since."""
+    out, tried = terminal_configs(e), load_trials()
+    for name, found in pinned_configs(e).items():
+        if name not in out or tried.get(name, {"ok": True})["ok"] is True:
+            out[name] = found
+    return out
 
 
 def _version_key(v: str) -> tuple:
@@ -202,6 +225,67 @@ def _terminal_version(folder: Path) -> str:
         return (folder / "VERSION").read_text(encoding="utf-8").strip()
     except OSError:
         return ""
+
+
+def _version_of(folder: Path) -> str:
+    """The version of a Terminal's folder, also of one that Strata has cleaned away since: its name says it."""
+    return _terminal_version(folder) or (folder.name if re.fullmatch(r"\d+(\.\d+)+", folder.name) else "")
+
+
+def terminals(e: dict) -> dict[str, Path]:
+    """version -> folder of every Strata Terminal installed here. Strata 0.1.84 moved it from terminal/<version> to
+    components/control/<version>; the new place wins when both have a version."""
+    out: dict[str, Path] = {}
+    for base in (e["strata_root"] / "terminal", e["strata_root"] / "components" / "control"):
+        for d in sorted(base.iterdir()) if base.is_dir() else []:
+            if d.is_dir() and not d.is_symlink() and not d.name.startswith(".") and (ver := _terminal_version(d)):
+                out[ver] = d
+    return out
+
+
+# ---------- her copies, one for each Strata version ----------
+
+CURRENT = "current"
+
+
+def her_copies(e: dict) -> dict[str, Path]:
+    """Strata version -> her copy of it: [engine] pin_dir, and every strata-<version> beside it."""
+    out = {}
+    for d in [*sorted(e["pin_dir"].parent.glob("strata-*")), e["pin_dir"]]:
+        if not d.is_symlink() and (ver := _terminal_version(d / "terminal")):
+            out[ver] = d
+    return out
+
+
+def _copy_for(e: dict, tcfg: dict) -> tuple[Path, str, Path | None]:
+    """(her copy that this model runs in, its Strata version, the Terminal to copy into it when there is no such copy yet)."""
+    ver = _version_of(Path(str(tcfg.get("cwd") or "")).expanduser())
+    copies = her_copies(e)
+    if not ver:
+        return e["pin_dir"], _terminal_version(e["pin_dir"] / "terminal"), None
+    if ver in copies:
+        return copies[ver], ver, None
+    source = terminals(e).get(ver)
+    if source is None:
+        raise ModelError(f"it was set up with Strata {ver}, which isn't on this computer any more; set it up again in Strata")
+    return e["pin_dir"].parent / f"strata-{ver}", ver, source
+
+
+def _point_at(engine_json: str | None) -> None:
+    """engines/current -> the copy that this engine.json runs in. The service starts what the link points at."""
+    try:
+        copy = Path(json.loads(engine_json or "")["cwd"]).parent
+    except (ValueError, KeyError, TypeError):
+        return
+    link = copy.parent / CURRENT
+    if not copy.is_dir() or (link.is_symlink() and os.readlink(link) == copy.name):
+        return
+    if link.exists() and not link.is_symlink():
+        raise ModelError(f"{link} is in the way: it has to be a link that Cerys sets herself")
+    new = link.with_name(CURRENT + ".new")
+    new.unlink(missing_ok=True)
+    new.symlink_to(copy.name)
+    os.replace(new, link)
 
 
 # ---------- translating a Terminal run config into hers ----------
@@ -226,8 +310,10 @@ def _scaled_parts(value: str) -> list[tuple[str, str]]:
 class _Mapper:
     """Maps the Terminal's paths into her pinned copy, and remembers what has to be copied (source -> pinned)."""
 
-    def __init__(self, e: dict):
-        self.e = e
+    def __init__(self, e: dict, version: str):
+        self.e = e                                 # with pin_dir: the copy that this model runs in
+        self.version = version
+        self.placed: dict[Path, Path] = {}         # an engine's folder in Strata -> in her copy, also when Strata has removed it
         self.own: tuple[Path, str] | None = None   # (folder, name): the owner's own model files, for a model made from them
         self.copies: dict[Path, Path] = {}
         self.weights: set[Path] = set()      # the pinned model files (for sizes)
@@ -270,10 +356,10 @@ class _Mapper:
             if term not in p.parents:
                 continue
             rel = p.relative_to(term)
-            ver, pver = _terminal_version(term / rel.parts[0]), _terminal_version(pin / "terminal")
-            if not ver or ver != pver:
-                raise ModelError(f"its run config names {p}, from Strata Terminal {ver or '?'}; her pinned copy is "
-                                 f"{pver or '?'}")
+            ver = _version_of(term / rel.parts[0])
+            if not ver or ver != self.version:
+                raise ModelError(f"it needs a file of Strata {ver or '?'} ({p.name}), but was set up with {self.version or '?'}; "
+                                 "set it up again in Strata")
             dest = pin / "terminal" / Path(*rel.parts[1:])
             self.copies[p] = dest
             return str(dest)
@@ -282,6 +368,9 @@ class _Mapper:
             dest = self._pinned_engine(comp)
             self.copies[comp] = dest
             return str(dest / p.relative_to(comp))
+        for gone, dest in self.placed.items():
+            if gone in p.parents:
+                return str(dest / p.relative_to(gone))
         if self.own and p.parent == self.own[0] and p.suffix == ".gguf":
             self._model_file(p, pin / "models" / self.own[1] / p.name)
             return str(pin / "models" / self.own[1] / p.name)
@@ -303,16 +392,32 @@ class _Mapper:
             if s.suffix == ".gguf":
                 self.weights.add(d)
 
-    def exe(self, ref: str, hint: Path | None) -> str:
-        """'component:<id>' (or a path) -> the engine binary in the pin."""
+    def exe(self, ref: str, hint: Path | None, kept: str = "") -> str:
+        """'component:<id>' (or a path) -> the engine binary in the pin. `kept`: the engine's folder in her copy that this model was
+        copied with. It stays that one: a newer engine in Strata never changes her by surprise, and one that Strata removes isn't missed."""
         if not ref.startswith("component:"):
             return self.path(ref)
         cid = ref.split(":", 1)[1]
-        comp = find_component(self.e, cid, hint)
-        dest = self._pinned_engine(comp)
-        self.copies[comp] = dest
-        entry = _component_meta(comp).get("entrypoint") or "strata"
+        dest = self._engine_she_has(cid, hint, kept)
+        if dest is None:
+            comp = find_component(self.e, cid, hint)
+            dest = self._pinned_engine(comp)
+            self.copies[comp] = dest
+        else:
+            comp = dest
+            self.copies[dest] = dest
+        self.engine = dest.name
+        if hint is not None:
+            self.placed[hint] = dest
+        entry = str(_component_meta(comp).get("entrypoint") or "strata")
+        if Path(entry).name != entry:
+            raise ModelError(f"its engine '{cid}' names a program outside its own folder")
         return str(dest / entry)
+
+    def _engine_she_has(self, cid: str, hint: Path | None, kept: str) -> Path | None:
+        home = self.e["pin_dir"] / "engine"
+        names = [kept] if kept and Path(kept).name == kept else [f"{cid}-{hint.name}", hint.name] if hint is not None and not hint.exists() else []
+        return next((home / n for n in names if _component_id(home / n) == cid), None)
 
 
 def _component_meta(folder: Path) -> dict:
@@ -354,13 +459,10 @@ def find_component(e: dict, cid: str, hint: Path | None = None) -> Path:
 def build_run_config(e: dict, tcfg: dict) -> tuple[dict, dict[Path, Path], set[Path]]:
     """Her run config for the model in the Terminal's run config `tcfg`, plus what to copy into the pin (source ->
     pinned) and which pinned files are weights. Raises ModelError when it can't be pinned."""
-    pin = e["pin_dir"]
-    tver = _terminal_version(Path(str(tcfg.get("cwd") or "")).expanduser())
-    pver = _terminal_version(pin / "terminal")
-    if tver and pver and tver != pver:
-        raise ModelError(f"it was set up by Strata Terminal {tver}, and her pinned copy is {pver}; a newer Strata "
-                         "needs a new pinned copy first (docs/ENGINE.md)")
-    m = _Mapper(e)
+    pin, version, terminal = _copy_for(e, tcfg)
+    m = _Mapper(dict(e, pin_dir=pin), version)
+    if terminal is not None:                      # her first model of this version: the copy starts with the Terminal itself
+        m.copies[terminal] = pin / "terminal"
     if tcfg.get("custom") is True and tcfg.get("custom_source"):       # set up from the owner's own files, where they are
         source = Path(str(tcfg["custom_source"])).expanduser()
         folder = source.parent if source.suffix == ".gguf" else source
@@ -368,7 +470,7 @@ def build_run_config(e: dict, tcfg: dict) -> tuple[dict, dict[Path, Path], set[P
     tv = tcfg.get("vision")
     tv = tv if isinstance(tv, dict) else {}
     hint = Path(str(tv["exe"])).expanduser().parent if tv.get("exe") else None
-    exe = m.exe(str(tcfg["exe"]), hint)
+    exe = m.exe(str(tcfg["exe"]), hint, str(tcfg.get(KEPT) or ""))
     args, prev = [], ""
     for a in tcfg["args"]:
         a = str(a)
@@ -403,6 +505,7 @@ def build_run_config(e: dict, tcfg: dict) -> tuple[dict, dict[Path, Path], set[P
                          "model": m.path(str(tv["model"])), "gpu": False,
                          "max_tokens": int(tv.get("max_tokens") or 300),
                          "threads": int(e.get("vision_threads") or tv.get("threads") or 4)}
+    cfg.update(_family_settings(e, tcfg, m))
     cfg.update({
         "gpu": int(tcfg.get("gpu") or 0),
         "host": "127.0.0.1",                # this PC only; the brain and the desk are the only clients
@@ -419,6 +522,40 @@ def build_run_config(e: dict, tcfg: dict) -> tuple[dict, dict[Path, Path], set[P
     return cfg, m.copies, m.weights
 
 
+KEPT = "cerys_engine"                # in the run config kept in her copy: the engine's folder there
+RAM_KEEP_GB = 6                      # left free for everything else on this computer ([engine] ram_keep_gb)
+
+
+def _family_settings(e: dict, tcfg: dict, m: _Mapper) -> dict:
+    """What a newer family of models has beside its flags: "family", and settings that begin with its name (nemochonk_dmtp5, the file it
+    drafts with). Its server goes by these and not by the flags, so without them it would start without its draft and its eyes. Their
+    paths are mapped like every other path. "sampling" is the maker's advice, for requests that don't say."""
+    family = str(tcfg.get("family") or "")
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,39}", family):
+        return {}
+    out: dict = {"family": family}
+    for key, value in tcfg.items():
+        if key.startswith(family + "_") and isinstance(value, (str, int, float)):
+            out[key] = m.path(value) if isinstance(value, str) and value.startswith(("/", "~")) else value
+    advice = tcfg.get("sampling")
+    if isinstance(advice, dict):
+        out["sampling"] = {k: v for k, v in advice.items() if k in ("temperature", "top_p", "top_k", "min_p") and type(v) in (int, float)}
+    if int(e.get("vram_reserve_mib") or 0) > 512:        # these have no flag for it; 512 is what every engine leaves free by itself
+        out["vram_reserve_mib"] = int(e["vram_reserve_mib"])
+    if float(e.get("ram_keep_gb", RAM_KEEP_GB) or 0) > 0:        # a model bigger than the card takes all memory but 2 GB otherwise
+        out["env"] = {"STRATA_RAM_KEEP_GIB": f"{float(e.get('ram_keep_gb', RAM_KEEP_GB)):g}"}
+    return out
+
+
+def window_of(cfg: dict) -> int | None:
+    """The longest window of a run config. Newer families call the flag --ctx."""
+    args = [str(a) for a in cfg.get("args") or []]
+    for flag in ("--max-context", "--ctx"):
+        with contextlib.suppress(ValueError, IndexError):
+            return int(args[args.index(flag) + 1])
+    return None
+
+
 def run_config_paths(cfg: dict) -> list[Path]:
     """Every file her run config names (all must exist before her engine is pointed at it)."""
     paths = [Path(cfg["exe"]), Path(cfg["cwd"])]
@@ -433,10 +570,19 @@ def run_config_paths(cfg: dict) -> list[Path]:
         prev = a
     v = cfg.get("vision") or {}
     paths += [Path(v[k]) for k in ("exe", "mmproj", "model") if v.get(k)]
+    if cfg.get("family"):
+        paths += [Path(v) for k, v in cfg.items() if k.startswith(cfg["family"] + "_") and isinstance(v, str) and v.startswith("/")]
     return paths
 
 
 # ---------- the catalog ----------
+
+def first_use(copy_bytes: int) -> str:
+    """What one click on a model she has never used does besides switching: the same words in the app, on the phone and in the Repl."""
+    if copy_bytes:
+        return (f"The first time, {copy_bytes / 2**30:.0f} GB are copied for her, because this disk can't share files between copies, and it is "
+                "tested with a few fixed questions.")
+    return "The first time, it is tested with a few fixed questions."
 
 def _size(p: Path) -> int:
     try:
@@ -452,16 +598,15 @@ def catalog(e: dict, current: str | None = None, all_models: bool = False) -> li
     run config name), then models downloaded in the Terminal but never set up. With [engine] slots, only the slotted
     models, in slot order (see _slotted); `all_models` lists everything anyway (use_model.py --all)."""
     current = current if current is not None else current_model()
-    pinned, term = pinned_configs(e), terminal_configs(e)
+    pinned, configs, trials = pinned_configs(e), her_configs(e), load_trials()
     out, used_dirs = [], set()
     # A stable order: by run config file name, the same before and after a model is pinned (numbers mean the same model).
-    names = sorted(set(pinned) | set(term), key=lambda n: ((pinned.get(n) or term[n])[0].name, n))
-    for name in names:
-        _, tcfg = pinned.get(name) or term[name]
+    for name in sorted(configs, key=lambda n: (configs[n][0].name, n)):
+        _, tcfg = configs[name]
         title = tcfg.get("display_name") or tcfg.get("shape_title") or name
         entry = {"name": name, "title": str(title), "current": name == current,
                  "default": name == e["default_model"], "status": "ready", "pinned": False, "note": "",
-                 "size_bytes": 0}
+                 "size_bytes": 0, "strata": "", "tested": False, "first": ""}
         for a in tcfg.get("args") or []:
             p = Path(str(a)).expanduser()
             if e["strata_data"] / "models" in p.parents:
@@ -471,12 +616,16 @@ def catalog(e: dict, current: str | None = None, all_models: bool = False) -> li
             missing = [s for s, d in copies.items() if not d.exists() and not s.exists()]
             entry["pinned"] = all(d.exists() for d in copies.values()) and name in pinned
             entry["size_bytes"] = sum(_size(d if d.exists() else s) for s, d in copies.items() if d in weights)
+            entry["strata"] = _copy_for(e, tcfg)[1]
+            entry["tested"] = (trials.get(name) or {"ok": entry["pinned"]})["ok"] is True
             if missing:
                 entry.update(status="missing", note=f"its files are gone from the Strata Terminal ({missing[0].name}); "
                                                     "set it up there again")
+            elif not entry["tested"]:
+                entry["first"] = first_use(full_copy(copies))
         except ModelError as err:
             entry.update(status="unusable", note=str(err))
-        if entry["status"] == "ready" and (trial := load_trials().get(name)) and trial["ok"] is False:
+        if entry["status"] == "ready" and (trial := trials.get(name)) and trial["ok"] is False:
             entry.update(status="failed", note=f"It didn't work when she tried it: {trial['why']}")
         out.append(entry)
     asked: dict = {}
@@ -577,6 +726,7 @@ def set_slot(e: dict, number: int, name: str | None, activate: bool = False, say
     with switch_lock():
         slots = list(load_settings()["slots"])[:SLOTS]            # as it is now, not as it was before a long switch
         slots += [None] * (SLOTS - len(slots))
+        slots = [None if s and s["name"] == name else s for s in slots]          # its first test may have put it in an empty one
         slots[number - 1] = _slot(kind, name) if name is not None else None
         save_slots(slots)
     return {"changed": old != slots[number - 1], "slot": number, "model": name}
@@ -712,39 +862,86 @@ def _owner_only(path: Path) -> None:
         os.chmod(p, mode & 0o700 if not p.is_dir() else 0o700)
 
 
-def _reflink_mode() -> str:
-    # Production pins are reflinks (btrfs): instant, no extra disk. Tests run on tmpfs, which has none.
-    return os.environ.get("CERYS_REFLINK", "always")
+FICLONE = 0x40049409
+BIG, SPARE = 1 << 30, 10 << 30       # a full copy bigger than this is worth a word, and leaves this much free on the disk
+_shares: dict[tuple[int, int], bool] = {}
+
+
+def shares_files(src: Path, folder: Path) -> bool:
+    """Whether a copy of `src` in `folder` can share its blocks with it (btrfs, some XFS): then it takes no room. Tried out with a file
+    that has no name and is gone at once."""
+    while not folder.exists():
+        folder = folder.parent
+    try:
+        if src.is_dir():
+            src = next(p for p in src.rglob("*") if p.is_file() and not p.is_symlink() and p.stat().st_size)
+        key = (src.stat().st_dev, folder.stat().st_dev)
+        if key not in _shares:
+            _shares[key] = False
+            with open(src, "rb") as f:
+                fd = os.open(folder, os.O_TMPFILE | os.O_RDWR, 0o600)
+                try:
+                    fcntl.ioctl(fd, FICLONE, f.fileno())
+                    _shares[key] = True
+                finally:
+                    os.close(fd)
+        return _shares[key]
+    except (OSError, StopIteration, AttributeError):
+        return False
+
+
+def full_copy(copies: dict[Path, Path]) -> int:
+    """How many bytes of these copies take room of their own; 0 when the disk can share files, everything is there already, or it is little."""
+    more = sum(_size(s) for s, d in copies.items() if not d.exists() and not shares_files(s, d.parent))
+    return more if more > BIG else 0
+
+
+def _discard(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
 
 
 def pin_files(copies: dict[Path, Path], say=print, top: Path | None = None) -> list[Path]:
-    """Copy what isn't in the pin yet. Each item lands under a temporary name and is renamed when complete, so a
-    half-copied model never looks pinned. Returns the new files (for the manifest)."""
+    """Copy what isn't in the pin yet. Each item lands under a temporary name and is renamed when complete, so a half-copied model never
+    looks pinned. The engine comes first and is checked before anything else is copied. Returns the new files (for the manifest)."""
     new: list[Path] = []
-    for src, dst in copies.items():
-        if dst.exists():
-            continue
+    todo = [(s, d) for s, d in copies.items() if not d.exists()]
+    for src, _ in todo:
         if not src.exists():
             raise ModelError(f"{src.name} is missing in the Strata Terminal; set the model up there again")
+    if todo and (more := full_copy(dict(todo))):
+        place = todo[0][1].parent
+        while not place.exists():
+            place = place.parent
+        free = shutil.disk_usage(place).free
+        if free < more + SPARE:
+            raise ModelError(f"her own copy needs {more / 2**30:.0f} GB, because this disk can't share files between copies, and "
+                             f"{free / 2**30:.0f} GB are free")
+        say(f"this disk can't share files between copies, so her own copy takes {more / 2**30:.0f} GB more")
+    for src, dst in sorted(todo, key=lambda c: not (c[0] / "engine-component.json").is_file()):
         _mkdir_private(dst.parent, top or dst.parent.parent)
         tmp = dst.with_name(dst.name + ".pinning")
-        if tmp.is_dir():
-            shutil.rmtree(tmp)
-        elif tmp.exists():
-            tmp.unlink()
+        _discard(tmp)
         say(f"copying {src.name} into her pinned copy")
         real = src.resolve() if src.is_symlink() else src       # a linked model file: the file, not the link
-        r = subprocess.run(["cp", "-a", f"--reflink={_reflink_mode()}", "--", str(real), str(tmp)],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            if tmp.is_dir():
-                shutil.rmtree(tmp, ignore_errors=True)
-            elif tmp.exists():
-                tmp.unlink()
-            raise ModelError(f"couldn't copy {src.name} into her pinned copy: {r.stderr.strip()[:200]}")
-        _owner_only(tmp)
-        os.replace(tmp, dst)
-        new += [dst] if dst.is_file() else sorted(p for p in dst.rglob("*") if p.is_file())
+        try:
+            r = subprocess.run(["cp", "-a", f"--reflink={'always' if shares_files(real, dst.parent) else 'auto'}", "--", str(real), str(tmp)],
+                               capture_output=True, text=True)
+            if r.returncode != 0:
+                raise ModelError(f"couldn't copy {src.name} into her pinned copy: {r.stderr.strip()[:200]}")
+            if (tmp / "engine-component.json").is_file():
+                say("checking the engine for network code")
+                if found := engine_check.findings(tmp):
+                    raise BadEngine(f"its engine ({_component_id(tmp)}) could use the network, and hers must not be able to: "
+                                    + "; ".join(found[:3]) + (f"; and {len(found) - 3} more" if len(found) > 3 else ""))
+            _owner_only(tmp)
+            os.replace(tmp, dst)
+        except BaseException:                       # also when it is stopped half-way: a big copy must not stay behind unseen
+            _discard(tmp)
+            raise
+        new += [dst] if dst.is_file() else sorted(p for p in dst.rglob("*") if p.is_file() and not p.is_symlink())
     return new
 
 
@@ -779,20 +976,40 @@ def add_to_manifest(e: dict, files: list[Path], say=print) -> None:
             fh.writelines(lines)
 
 
+def make_copy(e: dict, pin: Path, copies: dict[Path, Path], say=print) -> None:
+    """Put these files in one of her copies, which is made if it isn't there yet, with their sums."""
+    pin.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    new = pin_files(copies, say, top=pin.parent)
+    for sub in ("home", "state"):             # Strata's own, inside her copy
+        _mkdir_private(pin / sub, pin.parent)
+    add_to_manifest(dict(e, pin_dir=pin), new, say)
+
+
+def drop_from_manifest(pin: Path, file: Path) -> None:
+    """Forget the sum of a file that is written anew."""
+    text, line = _read_text(pin / "MANIFEST.sha256"), f"  ./{file.relative_to(pin).as_posix()}\n"
+    if text and line in text:
+        write_private(pin / "MANIFEST.sha256", "".join(x for x in text.splitlines(keepends=True) if not x.endswith(line)))
+
+
 def pin_model(e: dict, name: str, say=print) -> dict:
     """Make sure model `name` is fully in her pinned copy; returns her run config for it."""
-    pinned, term = pinned_configs(e), terminal_configs(e)
-    if name not in pinned and name not in term:
+    if name not in (configs := her_configs(e)):
         raise ModelError(f"the Strata Terminal has no run config for '{name}'; run it once in the Terminal first")
-    path, tcfg = pinned.get(name) or term[name]
+    path, tcfg = configs[name]
+    pin = _copy_for(e, tcfg)[0]
+    e = dict(e, pin_dir=pin)
     cfg, copies, _ = build_run_config(e, tcfg)
-    new = pin_files(copies, say, top=e["pin_dir"])
-    if name not in pinned:                    # keep the Terminal's run config, so her setup never needs it again
-        dest = e["pin_dir"] / "install" / path.name
-        _mkdir_private(dest.parent, e["pin_dir"])
-        write_private(dest, path.read_text(encoding="utf-8"))
-        new.append(dest)
-    add_to_manifest(e, new, say)
+    make_copy(e, pin, copies, say)
+    dest = pin / "install" / path.name
+    if path != dest:                          # keep the Terminal's run config, so her setup never needs it again
+        _mkdir_private(dest.parent, pin.parent)
+        was = _read_text(dest)
+        kept = json.dumps({**tcfg, KEPT: Path(cfg["exe"]).parent.name}, indent=1, ensure_ascii=False) + "\n"
+        if was != kept:
+            write_private(dest, kept)
+            drop_from_manifest(pin, dest)
+            add_to_manifest(e, [dest], say)
     missing = [p for p in run_config_paths(cfg) if not p.exists()]
     if missing:
         raise ModelError(f"her pinned copy is missing {missing[0]} after pinning")
@@ -810,6 +1027,7 @@ def write_engine_config(cfg: dict) -> bool:
     text = json.dumps(cfg, indent=1) + "\n"
     old = path.read_text(encoding="utf-8") if path.exists() else None
     if old == text:
+        _point_at(text)
         return False
     if old is not None:
         try:
@@ -818,6 +1036,7 @@ def write_engine_config(cfg: dict) -> bool:
             old_name = None
         if old_name != cfg["model_name"]:
             write_private(d / "engine.prev.json", old)
+    _point_at(text)                         # first: if it can't be set, nothing has changed
     write_private(path, text)
     return True
 
@@ -866,6 +1085,7 @@ def _put_back(e: dict, saved: dict[str, str | None], cur: str | None, say=print)
             (conf_dir() / file).unlink(missing_ok=True)
         else:
             write_private(conf_dir() / file, text)
+    _point_at(saved["engine.json"])
     if not cur:
         return "nothing was changed"
     say(f"going back to {cur}")
@@ -932,12 +1152,17 @@ def _use_found(e: dict, target: str, cur: str | None, on: str, say=print) -> dic
     api, tested = local_models.adopt(e, row, on, say)
     if api["id"] != cur:
         api_models.set_active(api["id"], previous=cur if api_models.get(cur or "") else None)
+    _fill_slot("api", api["id"])
+    return {"changed": True, "model": api["id"], "previous": cur, "title": api["title"], "tested": tested}
+
+
+def _fill_slot(kind: str, name: str) -> None:
+    """A model that has just passed its first test goes in an empty slot, if she has slots and one is empty."""
     mine = load_settings()["slots"]
     slots = [*mine, None, None, None][:SLOTS] if any(mine) else []
-    if slots and None in slots and not any(s and s["name"] == api["id"] for s in slots):
-        slots[slots.index(None)] = _slot("api", api["id"])
+    if slots and None in slots and not any(s and s["name"] == name for s in slots):
+        slots[slots.index(None)] = _slot(kind, name)
         save_slots(slots)
-    return {"changed": True, "model": api["id"], "previous": cur, "title": api["title"], "tested": tested}
 
 
 def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool = False, on: str = "") -> dict:
@@ -973,9 +1198,15 @@ def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool =
             return _switch_to_api(e, entry, cur, agreed, say)
         was, cur = cur, engine_model()              # below, `cur` is her engine's model: what a failed switch goes back to
         # A model she has never run is tested on its first switch; one she has been running was tested by use.
-        trial = restart and name != cur and os.environ.get("CERYS_NO_RESTART") != "1" and (load_trials().get(name) or {"ok": entry["pinned"] or None})["ok"] is not True
+        trial = restart and name != cur and os.environ.get("CERYS_NO_RESTART") != "1" and not entry["tested"]
         tested = ""
-        cfg = pin_model(e, name, say)
+        if trial:
+            save_trial(name, None)                  # until the test has ended: a model that was only copied has not been tried
+        try:
+            cfg = pin_model(e, name, say)
+        except BadEngine as err:
+            save_trial(name, False, str(err))
+            raise
         if restart and name != cur:
             _wait_until_idle(e, say)
         if restart:
@@ -995,6 +1226,8 @@ def switch(e: dict, target: str, say=print, restart: bool = True, agreed: bool =
             except BaseException:                       # stopped half-way (Ctrl+C): never leave a half-made switch
                 _put_back(e, saved, cur, say)
                 raise
+        if tested:
+            _fill_slot("strata", name)
         model_store.mark_used(cur, name)            # for the library's "not used any more"
         if was != cur:                              # she used an API model until now
             api_models.set_active(None, previous=was)

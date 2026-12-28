@@ -22,8 +22,21 @@ export function usableOn(model) {
   return rows.sort((a, b) => (b.runner === model.best) - (a.runner === model.best));
 }
 
+/** A click is enough: Ollama or llama.cpp can run it, or Strata has set it up and it is in none of her slots. */
+export const oneClick = (model) => model.status === "can_use" || (model.kind === "strata" && model.status === "ready" && !model.slot && !model.active);
+
+/** What the question before that click says. `how`: the program that runs it. */
+export function useQuestion(model, how) {
+  const kept = "If it doesn't work, she keeps the model she has.";
+  if (model.kind !== "strata") {
+    return `Use ${model.title}?\n\n${how} loads it, and it is tested with a few fixed questions. Then Cerys uses it everywhere, also on your phone. ${kept}`;
+  }
+  return `Use ${model.title}?\n\n${model.first ? `${model.first} Then ` : ""}Cerys uses it everywhere, also on your phone. ${model.first ? kept : "Her next answer waits for the model to load."}`;
+}
+
 /** "Ollama, llama.cpp", with what Strata needs. */
 export function runsOn(model) {
+  if (model.kind === "strata") return `Strata ${model.strata || ""}`.trim();
   return (model.runs_on || []).map((r) => (r.runner === "strata" ? "Strata, once set up" : r.ok ? r.title : `${r.title} (not running)`)).join(", ");
 }
 

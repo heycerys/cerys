@@ -261,7 +261,7 @@
     {#if l.running && l.search_request}<SearchAsk request={l.search_request} {onSearch} />{/if}
     {#if l.error}<div class="notice error">{l.error}</div>{/if}
     {#if l.summary && !l.running}
-      <div class="chips tt-summary">
+      <div class="chips titles tt-summary">
         {#if l.kind !== "ask"}<span class="chip">{l.summary.signals ?? 0} signals</span>
         <span class="chip">{l.summary.predictions ?? 0} predictions</span>{/if}
         <span class="chip">{l.summary.ideas ?? 0} ideas</span>
@@ -296,7 +296,7 @@
     </div>
     {#if p.reasoning}<p class="muted tt-p">{p.reasoning}</p>{/if}
     {#if p.evidence?.length}
-      <div class="chips">{#each p.evidence as ev}<span class="chip" title={ev.url || ""}>{ev.signal_id || ev.id} · {ev.title}</span>{/each}</div>
+      <div class="chips titles">{#each p.evidence as ev}<span class="chip" title={ev.url || ""}>{ev.signal_id || ev.id} · {ev.title}</span>{/each}</div>
     {/if}
   </div>
 {/snippet}

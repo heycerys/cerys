@@ -678,6 +678,8 @@
 .entity-card .meta { display:flex; flex-wrap:wrap; gap:5px; }
 .entity-card .foot { margin-top:9px; color:var(--ink-ghost); font-size:10.5px; }
 .chips { display:flex; flex-wrap:wrap; gap:5px; }
+/* chips that hold a title: they wrap inside their card instead of running out of it */
+.chips.titles .chip { max-width:100%; white-space:normal; overflow-wrap:anywhere; border-radius:10px; line-height:1.45; }
 .toolbar-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
 .toolbar-row .input { flex:1; min-width:180px; padding:8px 10px; border-radius:8px; border:1px solid var(--line-strong); background:var(--raised); color:var(--ink); outline:none; }
 .toolbar-row .input:focus { border-color:var(--silk); }
