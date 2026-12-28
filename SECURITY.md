@@ -7,7 +7,7 @@ You will hear back within a week. This is a small project without a bounty; you 
 
 ## Versions
 
-There is no release yet. Only the newest state of `main` is looked after.
+Only the newest release is looked after.
 
 ## What it protects against
 

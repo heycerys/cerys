@@ -581,7 +581,12 @@
 }
 .diff-inline .diff-head .name { font-family: var(--mono, monospace); font-size: 11px; color: var(--ink); }
 .diff-inline .diff-head .meta { margin-left: auto; color: var(--ink-faint); font-size: 10px; }
-.diff-inline pre { max-height: 260px; padding: 8px 10px; }
+.diff-inline pre { max-height: 260px; padding: 8px 0; }
+.diff-inline pre .line { display: block; padding: 0 10px; color: var(--ink-muted); }
+.diff-inline pre .add { color: var(--mint); background: color-mix(in srgb, var(--mint) 12%, transparent); }
+.diff-inline pre .del { color: var(--crit); background: color-mix(in srgb, var(--crit) 12%, transparent); }
+.diff-inline pre .hunk { color: var(--ice); }
+.diff-inline pre .head { color: var(--ink-faint); }
 .diff-inline .foot {
   padding: 6px 9px; border-top: 1px solid var(--line);
   display: flex; justify-content: flex-end; gap: 6px;

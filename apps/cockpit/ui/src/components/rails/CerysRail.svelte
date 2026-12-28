@@ -1,4 +1,5 @@
 <script>
+  import { countDiffs } from "../../lib/activity.js";
   import { ctx, copyText, askCerys, deleteItem } from "../../lib/contextmenu.js";
   import { truncate } from "../../lib/format.js";
 
@@ -15,7 +16,7 @@
   const turns = $derived(timeline.filter((item) => item.type === "message" && item.role === "user"));
   const planLines = $derived(snapshot?.plan ? snapshot.plan.split("\n").filter(Boolean).length : 0);
   const scratchLines = $derived(snapshot?.scratchpad ? snapshot.scratchpad.split("\n").filter(Boolean).length : 0);
-  const diffs = $derived(timeline.filter((item) => item.type === "diff").length);
+  const diffs = $derived(countDiffs(timeline));
   const tokens = $derived(snapshot?.stats?.total_tokens ?? snapshot?.stats?.tokens ?? 0);
   const ctxUsed = $derived(Number(snapshot?.context?.used ?? 0));
   const ctxLimit = $derived(Number(snapshot?.context?.limit ?? 0));

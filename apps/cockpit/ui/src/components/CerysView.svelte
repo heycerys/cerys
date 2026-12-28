@@ -1,5 +1,6 @@
 <script>
   import { tick } from "svelte";
+  import { diffLines } from "../lib/activity.js";
   import { ctx, copyText, deleteItem } from "../lib/contextmenu.js";
   import { sizeWords, withoutCues } from "../lib/markdown.js";
   import Words from "./Words.svelte";
@@ -646,7 +647,7 @@
                       <span class="name">{tool.path || "diff"}</span>
                       {#if tool.turn}<span class="meta">turn {tool.turn}</span>{/if}
                     </div>
-                    <pre>{tool.diff}</pre>
+                    <pre>{#each diffLines(tool.diff) as line}<span class="line {line.kind}">{line.text || " "}</span>{/each}</pre>
                     <div class="foot">
                       <button class="btn sm danger" onclick={() => onRevert(tool.path)}>Revert</button>
                     </div>
