@@ -170,7 +170,7 @@ class Driver:
 
     def tap(self, css: str, words: str) -> None:
         """Clicks the button that says this, once it can be clicked: a click on a grey one is lost."""
-        find = f"[...document.querySelectorAll({json.dumps(css)})].find(x=>x.textContent.includes({json.dumps(words)}))"
+        find = f"((all, words) => all.find(x=>x.textContent.trim()===words) || all.find(x=>x.textContent.includes(words)))([...document.querySelectorAll({json.dumps(css)})], {json.dumps(words)})"
         self.wait(f"{find}?.disabled === false", 15)
         self.js(f"{find}.click(); return true")
 
@@ -805,10 +805,8 @@ def main() -> int:
         driver.click('.editor-bar .iconbtn[aria-label="Quick open"]')
         driver.wait("!!document.querySelector('.editor-palette')")
         driver.type('.editor-palette > input', 'main.py')
-        driver.wait("!!document.querySelector('.quick-row')")
-        driver.js("const b=[...document.querySelectorAll('.quick-row')]"
-                  ".find(x=>x.textContent.includes('src/main.py'));"
-                  "if(b){b.click(); return true;} return false;")
+        driver.wait("[...document.querySelectorAll('.quick-row')].some(x=>x.textContent.includes('src/main.py'))")
+        driver.js("[...document.querySelectorAll('.quick-row')].find(x=>x.textContent.includes('src/main.py')).click(); return true")
         driver.wait("document.querySelector('.editor-crumbs')"
                     "?.textContent.includes('main.py')", 10)
         check(driver.js("return document.querySelector('.editor-crumbs')"
@@ -818,17 +816,23 @@ def main() -> int:
               "Editor shows the document overview")
         check(True, "Editor quick-open jumps to a file")
         # Scripts have colours: by their ending, or by their first line.
-        def opened_words(name: str, keyword: str) -> dict:
+        def opened_words(name: str, keyword: str, coloured=()) -> dict:
+            """Opens a file: its words and their colours, once `coloured` have one. The colours of a language are fetched when a text needs them, a moment after it is there."""
             driver.click('.editor-bar .iconbtn[aria-label="Quick open"]')
             driver.wait("!!document.querySelector('.editor-palette')")
             driver.type(".editor-palette > input", name)
             driver.wait(f"[...document.querySelectorAll('.quick-row')].some(x=>x.textContent.includes('src/{name}'))")
             driver.js(f"[...document.querySelectorAll('.quick-row')].find(x=>x.textContent.includes('src/{name}')).click(); true")
             driver.wait(f"document.querySelector('.editor-crumbs')?.textContent.includes('{name}') && document.querySelector('.cm-content').textContent.includes('{keyword}')", 10)
-            return dict(driver.js("return [...document.querySelectorAll('.cm-line span')].map(s=>[s.textContent, getComputedStyle(s).color])"))
+            deadline = time.time() + 10
+            while True:
+                seen = dict(driver.js("return [...document.querySelectorAll('.cm-line span')].map(s=>[s.textContent, getComputedStyle(s).color])"))
+                if all(seen.get(word, plain) != plain for word in coloured) or time.time() > deadline:
+                    return seen
+                time.sleep(0.1)
         plain = driver.js("return getComputedStyle(document.querySelector('.cm-content')).color")
         for name, keyword, others in (("deploy.sh", "done", ("WORK", "$page", "# it is ours", "END")), ("greet.fish", "function", ("greet", "$name", "'Says hello'")), ("tool", "echo", ("#!/usr/bin/env bash",))):
-            seen = opened_words(name, keyword)
+            seen = opened_words(name, keyword, (keyword, *others))
             check(all(seen.get(word, plain) != plain for word in (keyword, *others)) and len(set(seen.values())) >= (4 if name != "tool" else 2), f"{name} has its colours: {seen}")
             shot("editor-" + name.replace(".", "-"))
         # So do settings and texts: TOML by highlight.js, which is loaded for it; YAML's values; the code in Markdown.
@@ -836,7 +840,7 @@ def main() -> int:
         driver.wait("[...document.querySelectorAll('.cm-line span')].some(s => s.textContent === '[tool.demo]')", 10)
         for name, keyword, others in (("settings.toml", "[tool.demo]", ("# a note", "name", '"one"', "5", "true")), ("release.yaml", "release", ("# steps", "name", "3", "true", "      echo hi")),
                                       ("guide.md", "code", ("if", "then", "a page", "https://example.com/x", "-"))):
-            seen = opened_words(name, keyword.strip("[]"))
+            seen = opened_words(name, keyword.strip("[]"), (keyword, *others))
             check(all(seen.get(word, plain) != plain for word in (keyword, *others)) and len({seen[w] for w in (keyword, *others)}) >= 3, f"{name} has its colours: {seen}")
             check(name == "guide.md" or seen["true"] not in (seen["name"], seen.get('"one"'), seen.get("release")), f"{name}: true isn't coloured like a word")
             shot("editor-" + name.replace(".", "-"))
@@ -892,14 +896,10 @@ def main() -> int:
         driver.wait("!!document.querySelector('.root-modal')")
         driver.wait("document.querySelectorAll('.root-row').length > 0", 10)   # the rows load after the modal opens
         check(True, "Editor root chooser lists confined roots")
-        driver.js("const b=[...document.querySelectorAll('.root-modal button')]"
-                  ".find(x=>x.textContent.trim()==='Cancel');"
-                  "if(b){b.click(); return true;} return false;")
+        driver.tap(".root-modal button", "Cancel")
         driver.wait("!document.querySelector('.root-modal')")
 
-        driver.js("const b=[...document.querySelectorAll('.editor-bar button')]"
-                  ".find(x=>x.textContent.trim()==='Terminal');"
-                  "if(b){b.click(); return true;} return false;")
+        driver.tap(".editor-bar button", "Terminal")
         driver.wait("!!document.querySelector('.xterm')", 10)
         driver.wait("document.querySelector('.term-state')"
                     "?.textContent.trim().startsWith('running')", 15)
@@ -916,9 +916,7 @@ def main() -> int:
         check("could not read response" not in driver.js(
             "return document.querySelector('.xterm-rows')?.innerText || ''"),
               "Editor shell answers terminal device queries")
-        driver.js("const b=[...document.querySelectorAll('.term-head button')]"
-                  ".find(x=>x.textContent.trim()==='Hide');"
-                  "if(b){b.click(); return true;} return false;")
+        driver.tap(".term-head button", "Hide")
         driver.wait("document.querySelector('.editor-terminal')"
                     "?.classList.contains('hidden')")
         driver.click_tab("Home")
@@ -926,14 +924,10 @@ def main() -> int:
         check(driver.js("return !!document.querySelector('.editor-shell')"),
               "Editor survives a tab switch")
 
-        driver.js("const b=[...document.querySelectorAll('.editor-side-foot button')]"
-                  ".find(x=>x.textContent.trim()==='New file');"
-                  "if(b){b.click(); return true;} return false;")
+        driver.tap(".editor-side-foot button", "New file")
         driver.wait("!!document.querySelector('.editor-new input')")
         driver.type('.editor-new input', 'notes.txt')
-        driver.js("const b=[...document.querySelectorAll('.editor-new .btn')]"
-                  ".find(x=>x.textContent.trim()==='Create');"
-                  "if(b){b.click(); return true;} return false;")
+        driver.tap(".editor-new .btn", "Create")
         driver.wait("document.querySelector('.editor-crumbs')"
                     "?.textContent.includes('notes.txt')", 10)
         check(True, "Editor creates a new file")
@@ -949,9 +943,7 @@ def main() -> int:
         check("attach.txt" in driver.js(
             "return document.querySelector('.attach-chip')?.innerText || ''"),
               "Repl composer accepts a local attachment")
-        driver.js("const b=[...document.querySelectorAll('.composer button')]"
-                  ".find(x=>x.textContent.trim()==='Send');"
-                  "if(b){b.click(); return true;} return false;")
+        driver.tap(".composer button", "Send")
         driver.wait("(document.querySelector('.transcript')?.innerText || '')"
                     ".includes('Attached file: attach.txt')", 15)
         # Her steps arrive one by one: the first is drawn while the second may still be on its way.
@@ -993,8 +985,7 @@ def main() -> int:
         driver.js("const t=document.querySelector('.composer textarea');"
                   "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
                   "set.call(t,'/btw what changed?'); t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
-        driver.js("const b=[...document.querySelectorAll('.composer button')]"
-                  ".find(x=>x.textContent.trim()==='Send'); if(b){b.click(); return true;} return false;")
+        driver.tap(".composer button", "Send")
         driver.wait("!!document.querySelector('.btw-panel')", 10)
         driver.wait("(document.querySelector('.btw-panel')?.innerText || '')"
                     ".includes('Side answer about: what changed?')", 10)
@@ -1013,8 +1004,7 @@ def main() -> int:
                   "const t=document.querySelector('.composer textarea');"
                   "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
                   "set.call(t,'demo words'); t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
-        driver.js("const b=[...document.querySelectorAll('.composer button')]"
-                  ".find(x=>x.textContent.trim()==='Send'); if(b){b.click(); return true;} return false;")
+        driver.tap(".composer button", "Send")
         driver.wait("!!document.querySelector('.made-file')", 10)
         body = "[...document.querySelectorAll('.msg.assistant .body')].find(b=>b.querySelector('.md-code-block'))"
         driver.wait(f"{body}.querySelector('.md-code-block .hljs-keyword')?.textContent === 'def'", 10)

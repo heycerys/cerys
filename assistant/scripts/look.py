@@ -500,9 +500,11 @@ def ansi_html(text: str) -> str:
 
 
 def _is_over(pid: str) -> bool:
-    """Has this program ended, whether or not the terminal has noticed?"""
+    """Has this program ended, whether or not the terminal has noticed? One that crashed has, too, while the system still writes its crash report:
+    that takes seconds on a small computer, and until then it looks asleep."""
     try:
-        return Path(f"/proc/{int(pid)}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()[0] in ("Z", "X")
+        said = Path(f"/proc/{int(pid)}/status").read_text(errors="replace")
+        return re.search(r"^State:\s+[ZX]|^CoreDumping:\s+1", said, re.M) is not None
     except ValueError:
         return False
     except OSError:

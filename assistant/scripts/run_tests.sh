@@ -13,6 +13,7 @@ DESK_PY=${DESK_PY:-$HOME/.local/share/cerys/desk-venv/bin/python}
 export WORK; WORK=$(mktemp -d "${TMPDIR:-/tmp}/cerys-tests.XXXXXX")
 trap 'rm -rf "${WORK:?}"' EXIT
 chmod 700 "$WORK"
+ulimit -c 0                   # no crash reports: the speech library may crash after its last check, and that would leave its whole memory on the disk each time
 export ASSISTANT_MODELS=${ASSISTANT_MODELS:-$PWD/data/models} PYTHONDONTWRITEBYTECODE=1
 
 # The settings the tests were written for: her own engine, and the free preset, where only what can't be undone asks.
