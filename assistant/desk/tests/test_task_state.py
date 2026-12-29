@@ -1,4 +1,4 @@
-"""Tests for the durable task state: plan + work log in the system prompt.
+"""Tests for the durable task state: plan + work log in the notes of every request.
 
 These are what keep a long task on course after auto-compaction. The plan used
 to live only in a tool result (which compaction summarizes away), and nothing
@@ -29,12 +29,12 @@ class TaskStateTest(unittest.TestCase):
         cerys.TASK_NOTES.clear()
         tools.PLAN.clear()
 
-    def test_plan_is_injected_into_every_system_prompt(self):
+    def test_plan_goes_out_with_every_request(self):
         tools.PLAN[:] = [
             {"step": "write the physics engine", "status": "in_progress"},
             {"step": "add the renderer", "status": "pending"},
         ]
-        prompt = cerys.build_system_prompt("", native=True)
+        prompt = cerys.request_notes()
         self.assertIn("Plan (persists across compaction", prompt)
         self.assertIn("write the physics engine", prompt)
         self.assertIn("add the renderer", prompt)
@@ -49,7 +49,7 @@ class TaskStateTest(unittest.TestCase):
         self.assertIn("created src/b.cpp", cerys.WORK_LOG)
         self.assertTrue(any("make" in e and "FAILED" in e for e in cerys.WORK_LOG))
 
-        prompt = cerys.build_system_prompt("", native=True)
+        prompt = cerys.request_notes()
         self.assertIn("Work log (already done in this task", prompt)
         self.assertIn("src/b.cpp", prompt)
 

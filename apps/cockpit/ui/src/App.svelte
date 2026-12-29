@@ -458,6 +458,12 @@
     await loadSlots();
   }
 
+  async function answerLight(request) {
+    try { await transport.request(request); }
+    catch (error) { showToast(error?.message || "That didn't work"); }
+    await loadSlots();
+  }
+
   let careAsked = 0;
   async function loadCare() {
     const asked = ++careAsked;
@@ -1845,7 +1851,7 @@
                     {timeline} {approvals} {prompts} {theme} {mode} {busy}
                     modules={surfaces} {sessionStarted}
                     {privacy}
-                    models={slotsInfo} onUseModel={useModel} onModels={() => { setSettingsSection("models"); setView("settings"); }}
+                    models={slotsInfo} onUseModel={useModel} onLight={answerLight} onModels={() => { setSettingsSection("models"); setView("settings"); }}
                     onAsk={askCerys} onLock={lock} />
         {:else if view === "thinktank"}
           <ThinkTankView section={ttSection} overview={ttOverview} live={ttLive} run={ttRun}

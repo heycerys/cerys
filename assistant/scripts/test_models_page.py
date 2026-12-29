@@ -61,6 +61,7 @@ async def script(*args, on_line=None, timeout=0, script=None):
         DATA["models"][2] = {"name": "api-ollama-2", "title": "qwen3:14b", "status": "ready", "current": True, "runner": "ollama", "where": "Ollama", "tools": "yes", "size_bytes": 9 * GIB}
         DATA["models"][0]["current"], DATA["others"][:] = False, DATA["others"][1:]
         DATA["start"] = {"chosen": True}
+        return {"ok": True, "model": "api-ollama-2", "title": "qwen3:14b", "light": {"text": "This computer reads slowly: her first answer takes about 17 minutes. In light mode it takes about a minute."}}
     return {"ok": True}
 model_switch._script = script
 
@@ -104,6 +105,14 @@ def main() -> None:
         check(until("does it use tools"), "then its progress shows", text())
         check(until("Active") and until("qwen3:14bModel 3") and "Other models" not in text(), "and she uses it", text())
         check(asked[-1] == () and ("--", "ollama-1") in asked, "with exactly that model", asked[-3:])
+        check(until("about 17 minutes. In light mode it takes about a minute. Use light mode with qwen3:14b?"), "a model that reads slowly comes with a question", text())
+        b.shot("light")
+        press("Use light mode")
+        end = time.time() + 8
+        while "Use light mode with" in b.js("return document.querySelector('.her-models').textContent") and time.time() < end:
+            time.sleep(0.1)
+        check("Use light mode with" not in b.js("return document.querySelector('.her-models').textContent") and llm.model_store.pref("api-ollama-2")["light"] is True,
+              "a tap answers it, once", llm.model_store.pref("api-ollama-2"))
         check("New Glim 30B17 GB, runs on Strata 0.1.96." in text(), "a model that Strata set up is offered beside the slots", text())
         press("Use")
         check("tests it" not in b.js("return document.querySelector('#modelText').textContent") and b.js("return document.querySelector('#modelYes').textContent") == "Switch",

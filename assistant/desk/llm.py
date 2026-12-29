@@ -13,9 +13,11 @@
              conversation started for it (may_send).
 """
 
+import contextlib
 import importlib.util
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -39,7 +41,11 @@ _caps_cache: dict = {}
 
 class LLMError(Exception):
     """A provider-level failure. If the failing model isn't the local default,
-    chat_with_fallback will retry on the default."""
+    chat_with_fallback will retry on the default. `again`: whether the same request may help."""
+
+    def __init__(self, *args, again: bool = True):
+        super().__init__(*args)
+        self.again = again
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +128,9 @@ def _load_script(name: str):
 api_models = _load_script("api_models")
 runners = _load_script("runners")                # Ollama and llama.cpp, for the entries they have
 model_live = _load_script("model_live")
+reading = _load_script("reading")                # how long a runner here reads before its first word
+READING = reading.Progress()
+reading_now = READING.view                       # for the terminal's waiting line and Cerys Desktop: {"share", "left_s", "text"} or None
 model_store = _load_script("model_store")        # the owner's settings for each model (thinking, context)
 job_words = _load_script("job_words")            # reads "start a coding job called X in Y"
 
@@ -893,17 +902,62 @@ class _BearerAuth(requests.auth.AuthBase):
         return r
 
 
+@contextlib.contextmanager
+def _hang_up_on(should_stop, session):
+    """Stop works while nothing arrives, too. A runner that reads sends nothing at all, not even the start of an answer, so whoever
+    waits for it can't look at Stop. This looks in the meantime, and closes the line: the runner then stops reading. Yields a
+    function that says whether that happened."""
+    socks, done, hung = [], threading.Event(), threading.Event()
+    if should_stop is None:
+        yield hung.is_set
+        return
+
+    def known(pool_class):
+        class Line(pool_class.ConnectionCls):
+            def connect(self):
+                super().connect()
+                socks.append(self.sock)
+        return type(pool_class.__name__, (pool_class,), {"ConnectionCls": Line})
+    adapter = requests.adapters.HTTPAdapter()
+    manager = adapter.poolmanager
+    manager.pool_classes_by_scheme = {scheme: known(c) for scheme, c in manager.pool_classes_by_scheme.items()}
+    session.mount("http://", adapter)                # a runner is on this computer, so it is never https
+
+    def watch() -> None:
+        while not done.wait(0.2):
+            if should_stop():
+                hung.set()
+                for sock in list(socks):
+                    try:
+                        sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+                if socks:
+                    return
+    threading.Thread(target=watch, name="cerys-stop", daemon=True).start()
+    try:
+        yield hung.is_set
+    finally:
+        done.set()
+
+
+def _read_order(messages: list[dict], tools_schema) -> str:
+    """What a model is about to read, as one text: only to see how much of it is new since the last request."""
+    return json.dumps([messages[:1], tools_schema or [], messages[1:]], ensure_ascii=False)
+
+
 _runner_checked: dict = {"id": None, "at": 0.0}
 
 
-def _runner_wake(entry: dict) -> None:
+def _runner_wake(entry: dict) -> bool:
     """Before Ollama or llama.cpp answers for her: her engine lets go of the graphics card, and llama.cpp is started (the brain does the
-    same, server/llm.py _ensure_runner). At most every 10 s."""
+    same, server/llm.py _ensure_runner). At most every 10 s. True: the model was in memory already."""
     if _runner_checked["id"] == entry["id"] and time.monotonic() - _runner_checked["at"] < 10:
-        return
+        return True
     cfg = config.load()
     try:
-        if not runners.state(entry)["loaded"]:
+        loaded = runners.state(entry)["loaded"]
+        if not loaded:
             if config.engine_is_here(cfg) and _engine_config_path(cfg).exists():
                 try:
                     if requests.get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
@@ -915,6 +969,7 @@ def _runner_wake(entry: dict) -> None:
     except runners.RunnerError as e:
         raise LLMError(f"{entry['title']}: {e}") from None
     _runner_checked.update(id=entry["id"], at=time.monotonic())
+    return loaded
 
 
 def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, think="off", tool_names=None, should_stop=None) -> dict:
@@ -932,9 +987,11 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
         payload["tools"] = tools_schema
     if entry["usage"]:
         payload["stream_options"] = {"include_usage": True}
+    now = None                                       # what a runner here is reading
     if entry["runner"]:
         payload.update({"temperature": 0.6, "top_p": 0.95, **runners.extras(entry, str(think))})
-        _runner_wake(entry)
+        kept = _runner_wake(entry)
+        now = READING.begin(ident, _read_order(payload["messages"], payload.get("tools")), entry["read_tps"], kept)
     body = json.dumps(payload).encode("utf-8")
     secret, title = api_models.key(ident), entry["title"]
     acc, response_text, stopped, thinking_started, size = _OpenAIToolAccumulator(), "", False, False, 0
@@ -942,10 +999,12 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
     succeeded, t0, first_s, counted, timings = False, time.monotonic(), None, None, None
     session = requests.Session()
     session.trust_env = not api_models.loopback(api_models.host_of(entry))      # the owner's proxy, if one is set
+    hung_up = lambda: False  # noqa: E731
     try:
-        with session.post(f"{entry['base_url']}/chat/completions", data=body, headers={"Content-Type": "application/json"},
+        with _hang_up_on(should_stop if entry["runner"] else None, session) as hung_up, \
+             session.post(f"{entry['base_url']}/chat/completions", data=body, headers={"Content-Type": "application/json"},
                           auth=_BearerAuth(api_models.headers(entry)), stream=True,
-                          timeout=(15, runners.LOAD_S if entry["runner"] else 300),       # without a graphics card the first reading takes minutes
+                          timeout=(15, runners.patience(now["total_s"]) if now else 300),       # without a graphics card the first reading takes minutes
                           allow_redirects=False) as r:
             if r.status_code != 200:
                 raise LLMError(f"{title}: {api_models.explain(r.status_code, r.raw.read(65536, decode_content=True), secret)}")
@@ -984,6 +1043,8 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
                     if on_thinking and not thinking_started:
                         thinking_started = True
                         on_thinking()
+                if now and any(delta.get(k) for k in ("content", "reasoning_content", "reasoning", "tool_calls")):
+                    READING.end(now)
                 if first_s is None and delta:
                     first_s = time.monotonic() - t0
                 token = delta.get("content") or ""
@@ -991,13 +1052,19 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
                     response_text += token
                     if on_token:
                         on_token(token)
-        succeeded = True
+        succeeded, stopped = True, stopped or hung_up()       # a line that was closed can also just end
     except requests.Timeout:
-        raise LLMError(f"{title} didn't answer in time") from None
-    except requests.RequestException as e:
-        raise LLMError(f"{title} can't be reached ({type(e).__name__})") from None      # its text can hold the address and more
+        raise LLMError(f"{title} didn't answer in time", again=False) from None         # the same again would take as long
+    except (requests.RequestException, OSError, ValueError) as e:                       # a line that was closed ends in one of these
+        if not hung_up():
+            raise LLMError(f"{title} can't be reached ({type(e).__name__})") from None  # its text can hold the address and more
+        stopped = True
     finally:
         session.close()
+        if now:
+            READING.end(now, answered=succeeded and not stopped)
+            if succeeded or stopped:
+                _hold(entry)
         api_models.log(entry, len(body), succeeded)
     if entry["runner"] and not stopped:
         _count(ident, model_live.counts(counted, timings, first_s, time.monotonic() - t0))
@@ -1009,6 +1076,11 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
     if stopped:
         result["stopped"] = True
     return result
+
+
+def _hold(entry: dict) -> None:
+    """She keeps what she has read for half an hour (runners.IDLE_S). In the background: nobody waits for it."""
+    threading.Thread(target=runners.hold, args=(entry,), name="cerys-hold", daemon=True).start()
 
 
 def _count(ident: str, row: dict) -> None:

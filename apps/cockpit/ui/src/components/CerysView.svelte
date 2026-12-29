@@ -371,7 +371,7 @@
   const turnTokens = $derived(strataTurn
     ? Number(strataTurn.tokens || 0)
     : Math.max(0, completionTokens - Number(turnBaseCompletion || 0)));
-  const turnPhase = $derived(strataTurn?.phase || (liveTurn?.phase === "waiting" ? "waiting" : "generating"));
+  const turnPhase = $derived(strataTurn?.phase || (["waiting", "reading"].includes(liveTurn?.phase) ? liveTurn.phase : "generating"));
   const turnRate = $derived(Number(strataTurn?.tok_s || 0));
 
   // Right-click menus: the real actions for each thing in the Repl.
@@ -733,7 +733,9 @@
       </svg>
       <span class="working-meta">
         {elapsedSeconds}s ·
-        {#if turnPhase === "reading" && strataTurn}
+        {#if turnPhase === "reading" && liveTurn?.source === "runner"}
+          <span data-reading>{liveTurn.text}</span>
+        {:else if turnPhase === "reading" && strataTurn}
           {#if strataTurn.prompt_read > 0}
             reading {compactTokens(strataTurn.prompt_read)} / {compactTokens(strataTurn.prompt_total)} prompt
           {:else}

@@ -13,6 +13,7 @@ and no import from the other scripts: the brain, the desk and the cockpit load t
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -194,6 +195,18 @@ class Ollama:
         except (OSError, ValueError):
             pass
 
+    def hold(self, name: str, seconds: int = IDLE_S) -> None:
+        """Keep it in memory this long after its last answer. Ollama lets go after 5 minutes by itself, and then she reads everything
+        again. Its /v1 address has no word for this, its own address does, and what is set there stays for the answers that follow.
+        If the owner told Ollama to keep models longer, that stays."""
+        row = next((m for m in self.loaded() if _same(m["model"], name)), None)
+        if row is None or _seconds_until(row["until"]) > seconds - 60:
+            return
+        try:
+            _call(self.url + "/api/generate", {"model": name, "keep_alive": f"{seconds}s"}, timeout=10)
+        except (OSError, ValueError):
+            pass
+
     def state(self, entry: dict) -> dict:
         if not self.info()["running"]:
             return _state(False)
@@ -210,6 +223,14 @@ class Ollama:
         if now["context"] and now["context"] < NEED_WINDOW:
             raise RunnerError(f"Ollama gives this model a window of only {now['context']:,} tokens now, and she needs {NEED_WINDOW:,}. "
                               "Choose it again in the list of models: that repairs it")
+
+
+def _seconds_until(moment: str) -> float:
+    """From Ollama's "2026-12-28T17:52:24.123456789+01:00". Something else counts as no time left."""
+    try:
+        return datetime.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", moment)).timestamp() - time.time()
+    except (ValueError, OverflowError):
+        return 0.0
 
 
 def _same(a: str, b: str) -> bool:
@@ -480,6 +501,17 @@ def extras(entry: dict, think: str = "off") -> dict:
     if think == "off" or not entry["thinking"]:
         return {"reasoning_effort": "none"}
     return {"reasoning_effort": {"xhigh": "high"}.get(think, think)}
+
+
+def hold(entry: dict) -> None:
+    """After an answer: the model stays in memory for IDLE_S. llama.cpp's own service does that by itself."""
+    if entry["runner"] == "ollama":
+        of(entry).hold(entry["model"])
+
+
+def patience(expected_s: float | None) -> float:
+    """How long to wait for the first word: LOAD_S, or three times what the reading should take (reading.py), when that is longer."""
+    return max(LOAD_S, 3 * (expected_s or 0))
 
 
 def unload(entry: dict) -> None:

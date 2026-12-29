@@ -822,6 +822,10 @@ class CerysSession:
         notes = list(getattr(cerys, "TASK_NOTES", []) or [])[-limit:]
         return "\n".join(f"- {n}" for n in notes)
 
+    def reading(self) -> dict | None:
+        """While a model on this computer reads before its first word: {"share", "left_s", "text"}, by estimate. Else None."""
+        return cerys.llm.reading_now()
+
     def snapshot(self) -> dict:
         provider, model_id = cerys._refresh_model()      # one brain, one model: follows a switch made elsewhere
         voice = getattr(cerys, "VOICE", None)
@@ -849,6 +853,7 @@ class CerysSession:
             "model_title": cerys.llm.model_title((provider, model_id)),
             "local": cerys.llm.is_local((provider, model_id)),     # whether what is said to her stays on this computer
             "think": cerys.THINK,
+            "light": cerys.LIGHT,
             "voice": bool(getattr(voice, "enabled", False)),
             "voice_speaking": bool(getattr(voice, "speaking", False)),
             "listening": bool(getattr(ears, "listening", False)),

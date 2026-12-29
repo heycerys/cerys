@@ -938,6 +938,25 @@ class LiveUsageTest(unittest.TestCase):
         self.assertEqual(usage[-1]["turn"]["tokens"], 10)
         self.assertEqual(usage[-1]["stats"]["completion_tokens"], 20)
 
+    def test_what_a_runner_reads_is_shown_until_the_first_word(self):
+        for reachable in (False, True):               # without Strata at all, and with it idle beside the runner
+            with self.subTest(strata=reachable), patch("apps.cockpit.gateway.USAGE_EMIT_INTERVAL", 0.0), patch("apps.cockpit.gateway.LIVE_POLL_INTERVAL", 0):
+                session, hub, now = UsageSession(), EventHub(), [None]
+                session.reading = lambda: now[0]
+                host = SessionHost(session, hub, model=FakeLiveStrata(reachable=reachable))
+                events = hub.subscribe()
+                session.emit({"type": "user", "text": "hi"})
+                now[0] = {"text": "reading her instructions, about 24%, about 6 minutes left", "share": 0.24, "left_s": 360, "tokens": 17329}
+                turn = host._live_tick()["turn"]
+                self.assertEqual((turn["source"], turn["phase"], turn["text"]), ("runner", "reading", now[0]["text"]))
+                self.assertIsNone(host._live_tick(), "nothing moved")
+                now[0] = {**now[0], "text": "reading her instructions, about 50%, about 4 minutes left"}
+                self.assertIn("50%", host._live_tick()["turn"]["text"])
+                now[0] = None
+                self.assertNotEqual(host._live_tick()["turn"]["phase"], "reading")
+                session.emit({"type": "assistant_delta", "text": "Hello."})
+                self.assertEqual(self._usage(self._drain(events))[-1]["turn"]["phase"], "generating")
+
     def test_live_poll_thread_stops_when_turn_ends(self):
         session = UsageSession()
         hub = EventHub()

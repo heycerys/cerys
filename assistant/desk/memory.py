@@ -219,11 +219,11 @@ def project_rules(workdir: str) -> str:
     return ""
 
 
-def startup_context(workdir: str, cap: int = 3500) -> dict:
-    """Both memory layers for the system prompt: {"project": str, "user": str}."""
+def startup_context(workdir: str, cap: int = 3500, user_cap: int = USER_MAX) -> dict:
+    """Both memory layers for the system prompt: {"project": str, "user": str}. The project's own rules are never cut shorter than usual."""
     out = {"project": "", "user": ""}
     out["project"] = "\n\n".join(_cap(text, room) for text, room in ((_file_text(project_memory_path(workdir)), cap), (project_rules(workdir), RULES_CAP)) if text)
-    out["user"] = _assemble_memory(_read_user()[0])   # profile pinned, newest facts first (as the phone does)
+    out["user"] = _assemble_memory(_read_user()[0], user_cap, min(PROFILE_MAX, user_cap // 2))   # profile pinned, newest facts first (as the phone does)
     return out
 
 

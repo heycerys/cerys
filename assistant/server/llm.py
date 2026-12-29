@@ -1,5 +1,6 @@
 """Chat + tool-calling loop against an OpenAI-compatible endpoint, streamed as events."""
 import asyncio
+import contextlib
 import contextvars
 import difflib
 import importlib.util
@@ -14,7 +15,7 @@ from typing import AsyncIterator
 import httpx
 
 from . import activity, attachments, db, images, memory, skills, tools
-from .config import ROOT, read_persona, read_system_prompt, settings
+from .config import ROOT, read_light, read_persona, read_system_prompt, settings
 
 log = logging.getLogger("assistant.llm")
 M = settings["model"]
@@ -122,6 +123,8 @@ def _load(name: str, folder: str = "scripts"):
 api_models = _load("api_models")
 runners = _load("runners")                        # Ollama and llama.cpp, for the entries they have
 model_live, model_store = _load("model_live"), _load("model_store")
+reading = _load("reading")                        # how long a runner here reads before its first word
+READING = reading.Progress()
 parsing = _load("parsing", "desk")                # written tool calls, read by the same rules as in the Repls
 
 
@@ -142,20 +145,23 @@ def place() -> tuple[str, dict, str, dict | None]:
     return M["base_url"], _headers(), model_name(), None
 
 
-_ready = {"id": None, "at": 0.0}
+_ready = {"id": None, "at": 0.0, "kept": False}      # kept: it was in memory already, with all it had read
 
 
 async def _ensure_runner(entry: dict) -> None:
     """Before a runner's model answers: her engine and other runners let go of the card, and llama.cpp is started. Looked at every
     ENGINE_CHECK_EVERY_S at most. RunnerError says in plain words why it can't answer."""
     if _ready["id"] == entry["id"] and time.monotonic() - _ready["at"] < ENGINE_CHECK_EVERY_S:
+        _ready["kept"] = True
         return
-    if not (await asyncio.to_thread(runners.state, entry))["loaded"]:
+    kept = (await asyncio.to_thread(runners.state, entry))["loaded"]
+    if not kept:
+        READING.forget()
         activity.publish({"kind": "engine", "state": "waking"})
         await _rest_engine()
         await asyncio.to_thread(runners.make_room, api_models.models(), entry["id"])
     await asyncio.to_thread(runners.ready, entry, api_models.key(entry["id"]))
-    _ready.update(id=entry["id"], at=time.monotonic())
+    _ready.update(id=entry["id"], at=time.monotonic(), kept=kept)
 
 
 async def _rest_engine() -> None:
@@ -371,8 +377,31 @@ TELEGRAM_HIDDEN = ("[This part is only in the Cerys app: it came from their own 
 TELEGRAM_RAN = "[They tapped Confirm for {name} in the app, and it ran. How it went is in the app.]"
 
 
+# ---------- light mode: a small beginning, for a computer that reads slowly (scripts/reading.py). The owner chooses it for each model. ----------
+# The rules about tool results, Telegram's rules and what waits for their tap are the same in both, and so is every check in tools.run().
+
+LIGHT_TOOLS = frozenset({"web_search", "fetch_url", "set_reminder", "list_reminders", "cancel_reminder", "remember", "read_host_file", "read_file",
+                         "write_file", "run_command"})
+LIGHT_HISTORY_CHARS, LIGHT_MEMORY_CHARS = 8000, 1000
+
+
+def is_light(entry: dict | None = None) -> bool:
+    entry = entry or api_models.active()
+    name = entry["id"] if entry else model_name()
+    return bool(name) and model_store.pref(name)["light"]
+
+
+def _schemas(entry: dict | None = None) -> list[dict]:
+    """The tools she is told about. Always the same ones for a model, or everything is read again."""
+    return tools.schemas(only=LIGHT_TOOLS if is_light(entry) else None)
+
+
 def _system_message(channel: str = "") -> dict:
-    if channel == "telegram":
+    if is_light():
+        persona, instructions = read_light()
+        parts = [persona, instructions, TIME_NOTE, SAFETY_RULES, TELEGRAM_NOTE] if channel == "telegram" else \
+            [persona, instructions, memory.prompt_text(LIGHT_MEMORY_CHARS), TIME_NOTE, LOCATION_NOTE, SAFETY_RULES]
+    elif channel == "telegram":
         parts = [read_persona(), read_system_prompt().strip(), TIME_NOTE, SAFETY_RULES, TELEGRAM_NOTE]
     else:
         parts = [read_persona(), read_system_prompt().strip(), skills.prompt_text(), memory.prompt_text(),
@@ -464,9 +493,11 @@ def _history_chars(channel: str = "") -> int:
     """How much of the conversation goes along ([model] history_chars), or less when the model's window is small. A runner cuts off
     what doesn't fit without a word, and what it cuts off are her instructions."""
     budget, entry = M["history_chars"], api_models.active()
+    if is_light(entry):
+        budget = min(budget, LIGHT_HISTORY_CHARS)
     if not entry:
         return budget
-    fixed = (len(_system_message(channel)["content"]) + len(json.dumps(tools.schemas()))) / CHARS_PER_TOKEN
+    fixed = (len(_system_message(channel)["content"]) + len(json.dumps(_schemas(entry)))) / CHARS_PER_TOKEN
     left = int((entry["context"] - fixed - ROOM_FOR_ANSWER) * 3)
     return min(budget, max(6000, left // 4000 * 4000))      # in steps, so the prompt starts the same way for many turns
 
@@ -480,7 +511,7 @@ def _fit(messages: list[dict], entry: dict | None) -> list[dict]:
         content = m.get("content") or ""
         said = len(content) if isinstance(content, str) else sum(len(p.get("text", "")) if p.get("type") == "text" else IMAGE_CHARS for p in content)
         return said + (len(json.dumps(m["tool_calls"])) if m.get("tool_calls") else 0)
-    room = (entry["context"] - 2000) * 3.4 - len(json.dumps(tools.schemas()))
+    room = (entry["context"] - 2000) * 3.4 - len(json.dumps(_schemas(entry)))
     over = sum(map(size, messages)) - room
     if over <= 0:
         return messages
@@ -814,21 +845,78 @@ async def _stream_round(client: httpx.AsyncClient, messages: list[dict], use_too
             if api["usage"]:
                 body["stream_options"] = {"include_usage": True}
             if use_tools and api["prompted"] and not api["tools"]:
-                body["messages"] = as_written(body["messages"], tools.schemas())
+                body["messages"] = as_written(body["messages"], _schemas(api))
         use_tools = use_tools and (api["tools"] or api["prompted"])
     if use_tools and (api is None or api["tools"]):
-        body["tools"] = tools.schemas()
+        body["tools"] = _schemas(api)
     if api is None:
         async for ev in _read_round(client, url, heads, body, use_tools, given=messages):
             yield ev
         return
     data, ok = json.dumps(body).encode(), False
+    answer = _read_round(client, url, heads, data, use_tools, api, given=messages)
+    if api["runner"]:
+        answer = _while_reading(answer, READING.begin(api["id"], _read_order(body), api["read_tps"], _ready["kept"]))
     try:
-        async for ev in _read_round(client, url, heads, data, use_tools, api, given=messages):
-            yield ev
+        async with contextlib.aclosing(answer):
+            async for ev in answer:
+                yield ev
         ok = True
     finally:
         api_models.log(api, len(data), ok)
+        if api["runner"]:
+            _hold(api)
+
+
+def _read_order(body: dict) -> str:
+    """What a model is about to read, as one text: only to see how much of it is new since the last request."""
+    return json.dumps([body["messages"][:1], body.get("tools") or [], body["messages"][1:]], ensure_ascii=False)
+
+
+_holding: set[asyncio.Task] = set()
+
+
+def _hold(entry: dict) -> None:
+    """She keeps what she has read for half an hour (runners.IDLE_S). In the background: nobody waits for it."""
+    task = asyncio.create_task(asyncio.to_thread(runners.hold, entry))
+    _holding.add(task)
+    task.add_done_callback(_holding.discard)
+
+
+async def _while_reading(answer: AsyncIterator[tuple], now: object) -> AsyncIterator[tuple]:
+    """The events of `answer`, and before the first of them ('reading', view) every second: a runner says nothing itself while it
+    reads. Closing this closes the line to the runner, and then it stops reading."""
+    events: asyncio.Queue = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            async with contextlib.aclosing(answer):
+                async for ev in answer:
+                    events.put_nowait(ev)
+            events.put_nowait(("end",))
+        except Exception as err:  # noqa: BLE001 - raised again below, where it is waited for
+            events.put_nowait(("failed", err))
+    task, first = asyncio.create_task(pump()), True
+    try:
+        while True:
+            try:
+                ev = await asyncio.wait_for(events.get(), 1 if first else None)
+            except asyncio.TimeoutError:
+                yield ("reading", READING.view())
+                continue
+            if ev[0] == "end":
+                return
+            if ev[0] == "failed":
+                raise ev[1]
+            if first:
+                first = False
+                READING.end(now)
+            yield ev
+    finally:
+        READING.end(now, answered=not first)
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: dict | bytes, use_tools: bool,
@@ -1217,7 +1305,7 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
     # does go through the owner's proxy, if one is set.
     outside = api is not None and not api_models.loopback(api_models.host_of(api))
     # Without a graphics card, reading her instructions for the first time can take ten minutes, and a runner says nothing until then.
-    patience = runners.LOAD_S if api is not None and api["runner"] else 300
+    patience = _patience(api) if api is not None and api["runner"] else 300
     async with httpx.AsyncClient(timeout=httpx.Timeout(patience, connect=10), trust_env=outside) as client:
         try:
             max_rounds = M["max_tool_rounds"]
@@ -1226,9 +1314,17 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                     log.info("conversation %s: answer stopped after %d steps, a newer message came in", cid, rounds)
                     break
                 rounds += 1
-                content, tool_calls = "", []
-                async for ev in _stream_round(client, messages, True, **({"api": api} if api else {})):   # same tool list every round (cache)
-                    if ev[0] == "token":
+                content, tool_calls, dropped = "", [], False
+                stream = _stream_round(client, messages, True, **({"api": api} if api else {}))   # same tool list every round (cache)
+                async for ev in stream:
+                    if ev[0] == "reading":
+                        if state.stop:                 # a newer message: she needn't finish reading for this one
+                            await stream.aclose()
+                            dropped = True
+                            break
+                        if ev[1]:
+                            yield {"type": "reading", "text": ev[1]["text"]}
+                    elif ev[0] == "token":
                         if first_token_ms is None:
                             first_token_ms = int((time.monotonic() - t0) * 1000)
                         partial += ev[1]
@@ -1240,6 +1336,9 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                             yield {"type": "token", "text": ev[1]}
                     else:
                         _, content, tool_calls = ev
+                if dropped:
+                    log.info("conversation %s: stopped while she was reading, a newer message came in", cid)
+                    break
                 if not tool_calls and want:
                     async for ev in _file_from(cid, content, want["name"], made, voice):
                         yield ev
@@ -1523,10 +1622,14 @@ def warm(cid: int | None) -> str:
     return "started"
 
 
+def _patience(entry: dict) -> float:
+    return runners.patience(reading.seconds(reading.LIGHT_TOKENS if is_light(entry) else reading.FULL_TOKENS, entry["read_tps"]))
+
+
 async def _complete(body: dict, timeout_s: float = 180) -> dict:
     """One answer from the model on this computer (place()), not streamed. Its name and what a runner needs are filled in here."""
     base, heads, model, entry = place()
-    timeout_s = runners.LOAD_S if entry and body.get("max_tokens") == 1 else timeout_s      # a warm-up, which may do the long first reading
+    timeout_s = _patience(entry) if entry and body.get("max_tokens") == 1 else timeout_s      # a warm-up, which may do the long first reading
     body = {**body, "model": model, **(runners.extras(entry, "medium" if M.get("thinking", False) else "off") if entry else {})}
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_s, connect=10), trust_env=False) as client:
         r = await client.post(f"{base}/chat/completions", json=body, headers=heads)
@@ -1538,11 +1641,11 @@ async def _do_warm(cid: int) -> None:
     entry, messages = local_entry(), warm_messages(cid)
     if entry:                                      # exactly what the next question will begin with
         messages = messages if entry["pictures"] else _without_pictures(messages)
-        messages = as_written(messages, tools.schemas()) if entry["prompted"] and not entry["tools"] else messages
+        messages = as_written(messages, _schemas(entry)) if entry["prompted"] and not entry["tools"] else messages
     body = {"model": model_name(), "messages": messages, "stream": False, "max_tokens": 1,
             "temperature": M["temperature"], "top_p": M.get("top_p", 0.95)}
     if entry is None or entry["tools"]:
-        body["tools"] = tools.schemas()
+        body["tools"] = _schemas(entry)
     if not M.get("thinking", False):
         body["reasoning_effort"] = "none"
     t0 = time.monotonic()

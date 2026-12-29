@@ -1,6 +1,6 @@
 """What is remembered about each of her models, in ~/.config/cerys/ beside engine.json (0600, standard library only).
 
-  model_prefs.json    {name: {"think", "context"}}: the owner's settings for one model. They follow the model, not the slot.
+  model_prefs.json    {name: {"think", "context", "light"}}: the owner's settings for one model. They follow the model, not the slot.
   model_scores.json   {name: scorecard}: the last test of each model (scripts/model_tools.py test). Numbers only.
   model_used.json     {name: "YYYY-MM-DD"}: the last day a model was the one in use, for "not used any more" in the library.
   model_history.json  speed and token counts per day and model. Only written while the owner has switched it on (off by default),
@@ -76,23 +76,26 @@ def _keep(data: dict, name: str, row: object) -> None:
 # ---------- settings per model ----------
 
 def pref(name: str) -> dict:
-    """{"think": level or None, "context": tokens or None}. None: nothing was chosen for this model."""
+    """{"think": level or None, "context": tokens or None, "light": light mode, True or False}. None: nothing was chosen for this model."""
     row = _rows("model_prefs.json").get(name) or {}
     think, context = row.get("think"), row.get("context")
     return {"think": think if think in THINK else None,
-            "context": context if type(context) is int and MIN_CONTEXT <= context <= MAX_CONTEXT else None}
+            "context": context if type(context) is int and MIN_CONTEXT <= context <= MAX_CONTEXT else None,
+            "light": row.get("light") is True}
 
 
 def set_pref(name: str, **change) -> dict:
-    """think="low", context=65536; None forgets that setting again."""
+    """think="low", context=65536, light=True; None forgets that setting again."""
     _name(name)
     if (think := change.get("think")) is not None and think not in THINK:
         raise ValueError(f"thinking is one of: {', '.join(THINK)}")
     context = change.get("context")
     if context is not None and (type(context) is not int or not MIN_CONTEXT <= context <= MAX_CONTEXT):
         raise ValueError(f"a context has {MIN_CONTEXT:,} to {MAX_CONTEXT:,} tokens")
+    if change.get("light") not in (None, True, False):
+        raise ValueError("light mode is on or off")
     with _changing("model_prefs.json") as data:
-        row = {k: v for k, v in {**(data.get(name) or {}), **change}.items() if k in ("think", "context") and v is not None}
+        row = {k: v for k, v in {**(data.get(name) or {}), **change}.items() if k in ("think", "context", "light") and v not in (None, False)}
         if row:
             _keep(data, name, row)
         else:

@@ -54,9 +54,30 @@ const HerModels = (() => {
       rows.push(...more());
       if (job.running) rows.push(el('p', `Switching to ${job.title}${job.line ? `: ${job.line}` : ''}…`, 'hm-note'));
       else if (job.error) rows.push(el('p', `The last switch failed: ${sentence(job.error)}`, 'hm-note warn'));
+      if (!job.running && job.light) rows.push(lightCard(job.light));
       if (note) rows.push(el('p', note, 'hm-note'));
       home.replaceChildren(...rows);
     }
+  }
+
+  // After the test of a model that reads slowly on the computer: light mode, yes or no. Asked once.
+  function lightCard(offer) {
+    const card = el('div', '', 'hm-note hm-ask');
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-label', 'Light mode');
+    const answer = (words, on) => {
+      const b = el('button', words, 'secondary');
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        card.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+        try { job = (await (await api('/api/models/light', { method: 'POST', json: { name: offer.name, on } })).json()).job; }
+        catch (err) { note = unreachable(err) ? "Can't reach your computer." : sentence(err.message); }
+        draw();
+      });
+      return b;
+    };
+    card.append(el('p', `${offer.text} Use light mode with ${offer.title}?`), answer('Use light mode', true), answer('Keep all tools', false));
+    return card;
   }
 
   async function load() {

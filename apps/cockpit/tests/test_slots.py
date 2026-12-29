@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from apps.cockpit.gateway import ALLOWED_COMMANDS, Busy, EventHub, FakeSession, SessionHost, dispatch_command  # noqa: E402
+from apps.cockpit.care_control import DemoCare, ModelCare  # noqa: E402
 from apps.cockpit.slots_control import DemoLink, DeskLink, ModelSlots  # noqa: E402
 
 
@@ -167,6 +168,25 @@ class SlotsTest(unittest.TestCase):
             self.run_command("slots_use", name="demo-small", on="ollama")
         with self.assertRaises(ValueError):
             self.run_command("slots_use", name="demo-gone")
+
+    def test_a_model_that_reads_slowly_comes_with_a_question(self):
+        with patch.dict("os.environ", CERYS_APP_DEMO_SLOW="1"):
+            self.run_command("slots_use", name="file-other")
+            done = self.finish()
+        ask = done["light"]
+        self.assertEqual((ask["name"], ask["title"]), ("api-ollama-demo", "Demo Other Kind"))
+        self.assertIn("about 17 minutes", ask["text"])
+        self.wait_for(lambda: not self.host._busy.locked())
+        self.assertEqual(self.run_command("slots_get")["job"]["light"], ask, "it waits until it is answered")
+        self.host.slots.light_answered("another")
+        self.assertEqual(self.run_command("slots_get")["job"]["light"], ask)
+        self.host.care = ModelCare(self.host, self.hub, link=DemoCare())
+        self.assertIs(self.run_command("care_pref", name=ask["name"], light=False)["pref"]["light"], False)
+        self.assertIsNone(self.run_command("slots_get")["job"]["light"], "no is an answer too, and it is asked once")
+
+    def test_a_quick_model_comes_without_one(self):
+        self.run_command("slots_use", name="file-other")
+        self.assertIsNone(self.finish()["light"])
 
     def test_no_switch_while_she_answers(self):
         self.run_command("input", text="long")

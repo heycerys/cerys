@@ -664,6 +664,15 @@ class SessionHost:
                         self._live_turn = None
             return usage
 
+    def _reading(self) -> dict | None:
+        """{"text", "share"} while a runner on this computer reads before its first word (desk/llm.py reading_now), else None."""
+        ask = getattr(self.session, "reading", None)
+        try:
+            now = ask() if callable(ask) else None
+        except Exception:  # noqa: BLE001 - live counters are best effort
+            return None
+        return {"text": str(now.get("text") or "reading")[:120], "share": now.get("share")} if isinstance(now, dict) else None
+
     # -- live usage from Strata -----------------------------------------
     def _live_reader(self):
         reader = getattr(self.model, "live_usage", None)
@@ -725,7 +734,18 @@ class SessionHost:
         view = self._live_read()
         with self._usage_lock:
             turn = self._live_turn
-            if turn is None or view is None:
+            if turn is None:
+                return None
+            if view is None:                      # no Strata to follow; what a runner reads is still worth showing
+                usage = self._usage_publish_locked() if publish and (self._reading() or turn.get("was_reading")) else None
+                turn["was_reading"] = bool(self._reading())
+        if view is None:
+            if usage is not None:
+                self.hub.publish(usage)
+            return usage
+        with self._usage_lock:
+            turn = self._live_turn
+            if turn is None:
                 return None
             turn["reachable"] = True
             requests = turn["requests"]
@@ -842,6 +862,9 @@ class SessionHost:
         turn = self._live_turn
         if turn is None:
             return None
+        if reads := self._reading():
+            # A model that Ollama or llama.cpp runs says nothing until its first word, so this is her desk's own estimate.
+            return {"source": "runner", "tokens": 0, "requests": 0, "phase": "reading", "text": reads["text"], "share": reads["share"]}
         if not turn["requests"]:
             # Nothing from Strata yet: either it has not admitted the request,
             # or another provider is serving this turn and text is streaming.
@@ -1462,6 +1485,10 @@ class FakeSession:
         self.confirm = None                    # the host's approval hook (build_host), for "demo approval"
         self.think = "high"
         self.far = ""                          # the demo's model outside this computer, while one is active
+        self._now: dict | None = None
+
+    def reading(self) -> dict | None:
+        return self._now
 
     def subscribe(self, listener) -> None:
         self._listeners.append(listener)
@@ -1487,6 +1514,14 @@ class FakeSession:
                                                           f"```toml\n{code}\n```\n\n<img src=x onerror=window.bad=1>"})
             self.emit({"type": "attachment", "id": "0" * 32, "name": "books & more.csv", "kind": "Table (CSV)", "size": 1234, "path": "/tmp/books & more.csv"})
             self.emit({"type": "done", "text": "Words."})
+            return ""
+        if text == "demo reading":                   # a computer without a graphics card, before her first word
+            for share, left in ((24, 6), (50, 4)):
+                self._now = {"share": share / 100, "text": f"reading her instructions, about {share}%, about {left} minutes left"}
+                time.sleep(1.5)
+            self._now = None
+            self.emit({"type": "assistant_delta", "text": "Read."})
+            self.emit({"type": "done", "text": "Read."})
             return ""
         if text == "demo pictures":
             for ident, name in (("1" * 32, "index.html (desktop), 1280x800"), ("2" * 32, "index.html <b>(phone)</b>, 390x844")):

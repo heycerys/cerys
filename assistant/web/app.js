@@ -670,6 +670,13 @@ async function sendMessage(text, meta = {}) {
   S.chatAbort = abort;
   let full = '', finished = false, lastCard = null;
 
+  const doneReading = () => {
+    const step = chips.reading, trail = step?.parentElement;
+    if (!step) return;
+    delete chips.reading;
+    step.remove();
+    if (trail && !trail.children.length) trail.remove();
+  };
   localAct({ kind: 'turn', phase: 'start' });
   const handle = (ev) => {
     if (ev.type === 'start') {
@@ -680,7 +687,14 @@ async function sendMessage(text, meta = {}) {
         vcSend({ type: 'config', end_silence_ms: VC.silenceMs, conversation_id: S.cid });
       }
     }
+    else if (ev.type === 'reading') {               // a computer without a graphics card: it says how long her first word takes
+      const words = ev.text[0].toUpperCase() + ev.text.slice(1);
+      if (chips.reading) setStep(chips.reading, words, 'running');
+      else chips.reading = addStep('reading', words, 'running', bubble);
+      scrollDown();
+    }
     else if (ev.type === 'token') {
+      doneReading();
       cancelFiller();
       if (turn.first_token_ms === null) turn.first_token_ms = Math.round(performance.now() - t0);
       localTokens();
@@ -688,6 +702,7 @@ async function sendMessage(text, meta = {}) {
       answer.set(full.trimStart());
       if (speak) chunker.push(ev.text).forEach((s) => speaker.enqueue(s));
     } else if (ev.type === 'tool') {
+      doneReading();
       localAct({ kind: 'tool', phase: ev.phase === 'start' ? 'start' : 'done', name: ev.name, ok: ev.ok });
       if (ev.phase === 'start') {
         if (speak && !fillerSaid && !full.trim()) {
@@ -715,9 +730,11 @@ async function sendMessage(text, meta = {}) {
       if (chips[ev.tool]) { setStep(chips[ev.tool], 'Waiting for your OK', 'waiting'); chips[ev.tool].dataset.pending = ev.id; }
       renderPending(ev);
     } else if (ev.type === 'error') {
+      doneReading();
       localAct({ kind: 'error' });
       addEl('msg error', 'Error: ' + ev.message);
     } else if (ev.type === 'done') {
+      doneReading();
       finished = true;
       turn.model_total_ms = ev.timings?.model_total_ms;
       turn.server_first_token_ms = ev.timings?.first_token_ms;
@@ -768,6 +785,7 @@ async function sendMessage(text, meta = {}) {
       if (unreachable(e)) setOffline(true);
     }
   }
+  doneReading();
   cancelFiller();
   S.chatAbort = null;
   localAct({ kind: 'turn', phase: 'end' });

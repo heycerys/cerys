@@ -14,7 +14,8 @@ steps, log = json.loads(os.environ["REPL_SCRIPT"]), open(os.environ["REPL_LOG"],
 
 
 def model(conversation, _system, on_token=None, on_thinking=None, **_):
-    log.write(json.dumps(conversation[-1]) + "\n")
+    last = [m for m in conversation if not str(m.get("content") or "").startswith(cerys._NOTES_HEAD) or cerys._NOTES_END in m["content"]][-1]      # not her own notes at the end
+    log.write(json.dumps(last) + "\n")
     log.flush()
     if on_thinking:
         on_thinking()

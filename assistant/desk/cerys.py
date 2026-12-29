@@ -662,7 +662,7 @@ _PERSONA_PATH = REPO.parent / "config" / "cerys_persona.md"
 
 def _persona() -> str:
     try:
-        return _PERSONA_PATH.read_text(errors="replace").strip()[:6000]
+        return (_LIGHT_PERSONA_PATH if LIGHT else _PERSONA_PATH).read_text(errors="replace").strip()[:6000]
     except OSError:
         return ("You are Cerys, the user's engineering assistant, in the spirit of FRIDAY. "
                 "You are female (she/her). Crisp, efficient, quietly confident.")
@@ -679,6 +679,8 @@ _REASONING_NUDGES = {
              "contradicts it."),
 }
 
+_SAFETY_RULE = """- **Safety.** Don't ask permission in words; just make the call. Commands run in a sandbox (see Sandbox), and what needs a yes is asked for you. These always ask: disk wipes/formatting, deleting root/home/system paths, shutdown/reboot/suspend, network teardown, destructive git (reset --hard, force push), sudo, key/secret files, and editing your own source (needs /selfedit). If one is refused, take the safe path and keep going."""
+
 _MODE_BLOCKS = {
     "chat": """## How you work
 - **Understand before acting.** Read the relevant files before changing them. Never guess at file contents — use read_file, grep_files, glob_files.
@@ -690,7 +692,7 @@ _MODE_BLOCKS = {
 - **Don't over-tool.** Answer directly from your own knowledge when a tool isn't needed.
 - **Keep going.** Multi-step work may take many tool rounds — there is no fixed tool-call budget, and the harness compacts the context automatically when it fills. If told a stretch limit was reached, continue from the summary instead of stopping.
 - **Reason over time.** On multi-step work, keep the task scratchpad updated with decisions and findings after every substantive step — it survives context compaction and keeps your reasoning thread unbroken.
-- **Safety.** Don't ask permission in words; just make the call. Commands run in a sandbox (see Sandbox), and what needs a yes is asked for you. These always ask: disk wipes/formatting, deleting root/home/system paths, shutdown/reboot/suspend, network teardown, destructive git (reset --hard, force push), sudo, key/secret files, and editing your own source (needs /selfedit). If one is refused, take the safe path and keep going.""",
+""" + _SAFETY_RULE,
     "plan": """## Plan mode — READ ONLY
 You are in PLAN MODE. Investigate thoroughly with read-only tools (read_file, grep_files, glob_files, scan_project, web) and produce a concrete implementation plan:
 - What you found (current state of the relevant code, with file paths).
@@ -742,7 +744,142 @@ def _goals_block() -> str:
         return ""
 
 
+# ---------------------------------------------------------------------------
+# Light mode: a small front, for a computer that reads slowly (scripts/reading.py says how slowly). On or off for each model
+# (scripts/model_store.py), chosen by the owner. What keeps them safe is the same in both: the safety rule, the sandbox's rules,
+# plan mode and what auto mode may not do go along word for word, and safety.py doesn't know the difference.
+# ---------------------------------------------------------------------------
+LIGHT = False
+LIGHT_TOOLS = frozenset({"web_search", "web_fetch", "set_reminder", "list_reminders", "cancel_reminder", "remember", "recall_memory",
+                         "read_file", "write_file", "run_shell"})
+_LIGHT_PERSONA_PATH = _PERSONA_PATH.parent / "cerys_light.md"
+_LIGHT_WORK = """## How you work
+You are in light mode, with ten tools, so that this computer can answer quickly. If a task needs more (the planner, looking at pages, subagents, coding tools), say so: /model light off brings everything back.
+- Answer from your own knowledge when no tool is needed, and keep it short.
+- Call tools through the tool-calling interface, never as text. Use their results, then go on.
+- When they ask you to remember, remind, write or run something, call the tool first. Never say that it is noted, set, saved or done unless a tool's result says so.
+- Read a file before you change it. write_file replaces the whole file: for a small change in a long one, use run_shell.
+- After a change, run or check it. Report honestly if something fails, and never say it works until you have run it.
+- For anything current (weather, news, prices, opening hours) call web_search: you can look it up, so never say that you can't. Name the source (URL).
+"""
+_AUTO_KEPT = ("- **Never ask", "- **Stop only", "- **They are almost", "- **You can always", "- **Don't get stuck", "- **What still asks")
+_LIGHT_MODES = {
+    "plan": "\n" + _MODE_BLOCKS["plan"],
+    "build": "\n## Build mode\nCarry out the agreed plan step by step, and check every change. End with what changed, what you checked and what you didn't.",
+    "auto": "\n" + "\n".join(line for line in _MODE_BLOCKS["auto"].splitlines() if not line.startswith("- ") or line.startswith(_AUTO_KEPT)),
+    "research": "\n" + _MODE_BLOCKS["research"],
+}
+
+
+def light_tools() -> set[str] | None:
+    """What build_ollama_tools(only=...) gets: the ten of light mode, or None for all of them."""
+    return set(LIGHT_TOOLS) if LIGHT else None
+
+
+# The mode and thinking level this conversation started with. A model that runs here keeps what it has read only up to the first
+# character that changed, and her tools come after her instructions: one changed word there costs all of it again (minutes
+# without a graphics card). So the front stays as it was, and what changes goes to the end (request_notes).
+_FRONT: dict = {"mode": None, "think": None}
+
+
+def _front(fresh: bool = False) -> dict:
+    if fresh or _FRONT["mode"] is None:
+        _FRONT.update(mode=MODE, think=THINK)
+    return _FRONT
+
+
+def _reason_block(think: str) -> str:
+    nudge = _REASONING_NUDGES.get(think) if think != "off" else ""
+    return f"## Reasoning level: {think}\n{nudge}" if nudge else ""
+
+
+def _mode_block(mode: str) -> str:
+    text = _LIGHT_WORK + _SAFETY_RULE + _LIGHT_MODES.get(mode, "") if LIGHT else _MODE_BLOCKS.get(mode, _MODE_BLOCKS["chat"])
+    return text + "\nDo not attempt to run commands or write files; they are refused." if mode == "plan" else text
+
+
+def _sandbox_block(mode: str) -> str:
+    if mode == "plan" or not confined.active():
+        return ""
+    return ("## Sandbox\nYour commands" + ("" if LIGHT else " (run_shell, run_python, run_file, shell_start, look_at_terminal)") + " can write only in the project, in temp folders and in build caches. "
+            "They read everything except keys and secrets, and the network works. Docker, systemd, the desktop, the graphics card and other programs are out of their reach. "
+            "What a command leaves running with & ends with it" + (".\n" if LIGHT else ": use shell_start for servers.\n")
+            + ("Nobody can be asked in this task. What needs more is refused: do it another way inside the project, or leave it out and say so at the end."
+               if NONINTERACTIVE else
+               "When something needs more, still just call the tool. What they asked for themselves (push, install, restart) runs at once; for the rest they are asked for you. "
+               "If a result has a [Sandbox] line, it says what was stopped: either do it inside the project, or call the same tool once more with outside=true. Never look for a way around it."))
+
+
+def _his_messages(messages: list[dict] | None) -> list[str]:
+    """What they wrote, without line breaks: not the harness's own messages, nor the summary of a shortened conversation."""
+    return [" ".join(text.split()) for m in messages or [] if m.get("role") == "user"
+            and not (text := str(m.get("content") or "")).startswith(("[Harness]", compact.COMPACTION_HEADER))]
+
+
+def request_notes(messages: list[dict] | None = None) -> str:
+    """What changes from one request to the next: the task, the plan, her notes, the work log, the editor, and a mode or thinking
+    level other than the one at the front. Sent at the very end of a request and never kept in the conversation."""
+    front, blocks = _front(), []
+    if MODE != front["mode"]:
+        blocks.append(f"The mode has changed to {MODE}. This replaces the instructions for {front['mode']} mode above:\n{_mode_block(MODE)}")
+        if front["mode"] == "plan":
+            blocks.append(_sandbox_block(MODE))
+    if THINK != front["think"]:
+        blocks.append(_reason_block(THINK) or "## Reasoning level: off\nAnswer directly, without long reasoning first.")
+
+    # The task anchor: survives mode switches and compaction. User memory spans projects, so it must never outrank what the
+    # user asked for right now. While it still stands in the conversation it isn't said again: this comes last, and a small model
+    # then answers the first question once more instead of the one just asked.
+    whole = bool(SESSION_FOCUS) and any(text[:400] == SESSION_FOCUS for text in _his_messages(messages))
+    if SESSION_FOCUS and not whole:
+        blocks.append("## Current task (session focus — stays fixed across mode switches)\n"
+                      f"{SESSION_FOCUS}\n"
+                      "That is what this conversation began with. Their newest message comes first: when it asks for something else, do that. "
+                      "Background memory is context, not the task: never resume an older project unless the user asks for it.")
+    # The plan, on every request and not just once as a tool result: this keeps a long task on course after a compaction.
+    if tools_mod.PLAN:
+        blocks.append("## Plan (persists across compaction — work through it in order)\n"
+                      f"{render_plan()}\n"
+                      "Keep it current with update_plan; do not restart finished steps.")
+    if TASK_NOTES:
+        blocks.append("## Task scratchpad (persists across context compaction — your running reasoning)\n"
+                      + "\n".join(f"- {n}" for n in TASK_NOTES[-12:]))
+    # What this task has already done, so a compacted context cannot make her re-read or rebuild it.
+    if WORK_LOG and not (LIGHT and whole):
+        blocks.append("## Work log (already done in this task — do not redo or re-read unless something may have changed)\n"
+                      + "\n".join(f"- {e}" for e in WORK_LOG[-(6 if LIGHT else 18):]))
+    blocks.append(editor_bridge.context_block())           # inside the editor: the open files and where they are
+    return "\n\n".join(b for b in blocks if b)
+
+
+_NOTES_HEAD = "[Harness] Your own notes for this request. They did not write them; go on with what they asked last."
+_NOTES_END = "[End of your notes. Their message:]"
+_NOTES_BEFORE = 4000                 # a longer message goes before the notes, so that it isn't read twice
+_ASKED_LAST = "They asked last: "
+_NOTES_IN_RESULT: set = set()        # models whose template refuses a user's message right after a tool result
+
+
+def with_notes(messages: list[dict]) -> list[dict]:
+    """The conversation as it is sent: a copy with request_notes() at its end. They stand before the words they just wrote, because a small
+    model follows what it read last. After a tool result they are a message of their own, so that they never stand inside what a
+    web page or a file said."""
+    notes = request_notes(messages)
+    if not notes or not messages:
+        return messages
+    last, text = messages[-1], f"{_NOTES_HEAD}\n\n{notes}"
+    said = str(last.get("content") or "")
+    if last.get("role") == "user" and len(said) <= _NOTES_BEFORE:
+        return messages[:-1] + [{**last, "content": f"{text}\n\n{_NOTES_END}\n{said}"}]
+    if last.get("role") != "user" and (their := _his_messages(messages)):
+        text += f"\n\n{_ASKED_LAST}{their[-1][:400]}"
+    if last.get("role") == "user" or (last.get("role") == "tool" and MODEL in _NOTES_IN_RESULT):
+        return messages[:-1] + [{**last, "content": f"{said}\n\n{text}"}]
+    return messages + [{"role": "user", "content": text}]
+
+
 def build_system_prompt(project_context: str, native: bool) -> str:
+    """Her instructions: the front of every request. Nothing that changes during a conversation belongs in here."""
+    front = _front()
     provider, mid = MODEL
     provider_note = ("running locally via Ollama" if provider == "ollama"
                      else f"running locally with {llm.runs_on(MODEL)}; nothing leaves this machine" if provider == "api" and llm.runs_on(MODEL)
@@ -754,28 +891,13 @@ def build_system_prompt(project_context: str, native: bool) -> str:
     # Persona
     persona_block = f"## Persona\n{_persona()}"
 
-    # Reasoning level
-    reason_block = ""
-    if THINK != "off" and (nudge := _REASONING_NUDGES.get(THINK)):
-        reason_block = f"## Reasoning level: {THINK}\n{nudge}"
-
-    # The task anchor: survives mode switches and compaction. User memory spans
-    # projects, so it must never outrank what the user asked for right now.
-    focus_block = ""
-    if SESSION_FOCUS:
-        focus_block = (f"## Current task (session focus — stays fixed across mode switches)\n"
-                       f"{SESSION_FOCUS}\n"
-                       "Work on this task. Background memory is context, not the task: never resume "
-                       "an older project unless the user asks for it. If the user clearly moves on, "
-                       "follow the new request.")
-
-    # Mode block
-    mode_block = _MODE_BLOCKS.get(MODE, _MODE_BLOCKS["chat"])
-    if MODE == "plan":
-        mode_block += "\nDo not attempt to run commands or write files; they are refused."
+    reason_block = _reason_block(front["think"])
+    mode_block = _mode_block(front["mode"])
 
     # Tools
-    if native:
+    if native and LIGHT:
+        tool_block = ""                      # said in _LIGHT_WORK
+    elif native:
         tool_block = """## Tools
 You have real tools available (file I/O, edit, search, web, shell, Python, git, plan, tasks, worktrees, RAG, symbols, LSP, skills, memory, scratchpad, subagents, reminders, introspection; desktop tools when enabled).
 Call them through the tool-calling interface — do NOT write tool calls as text or code blocks.
@@ -788,25 +910,16 @@ Between tool batches, give a brief one-line progress note (what you found or are
 {PROTOCOL}
 
 Available tools:
-{get_tools_description()}"""
+{get_tools_description(light_tools())}"""
 
-    # The sandbox
-    sandbox_block = ""
-    if MODE != "plan" and confined.active():
-        sandbox_block = ("## Sandbox\nYour commands (run_shell, run_python, run_file, shell_start, look_at_terminal) can write only in the project, in temp folders and in build caches. "
-                         "They read everything except keys and secrets, and the network works. Docker, systemd, the desktop, the graphics card and other programs are out of their reach. "
-                         "What a command leaves running with & ends with it: use shell_start for servers.\n"
-                         + ("Nobody can be asked in this task. What needs more is refused: do it another way inside the project, or leave it out and say so at the end."
-                            if NONINTERACTIVE else
-                            "When something needs more, still just call the tool. What they asked for themselves (push, install, restart) runs at once; for the rest they are asked for you. "
-                            "If a result has a [Sandbox] line, it says what was stopped: either do it inside the project, or call the same tool once more with outside=true. Never look for a way around it."))
+    sandbox_block = _sandbox_block(front["mode"])
 
     # Skills
-    skills_block = ("## Skills\nCall load_skill(name) as soon as a task matches one of these — then follow it. When they want something done their way "
+    skills_block = "" if LIGHT else ("## Skills\nCall load_skill(name) as soon as a task matches one of these — then follow it. When they want something done their way "
                     "from now on, or asks you to keep how you did it, offer a skill (skill-maker):\n" + "\n".join(skills.prompt_lines(WORK_DIR)))
 
     # Memory
-    mem = memory.startup_context(WORK_DIR)
+    mem = memory.startup_context(WORK_DIR, 1200, 1000) if LIGHT else memory.startup_context(WORK_DIR)
     memory_block = ""
     if mem["project"] or mem["user"]:
         parts = []
@@ -817,28 +930,6 @@ Available tools:
         memory_block = ("## Memory\n" + "\n\n".join(parts) +
                         "\nUse remember() for durable facts and recall_memory() to search them. "
                         "This spans sessions and projects: it is background, never the current task.")
-
-    # Scratchpad
-    scratch_block = ""
-    if TASK_NOTES:
-        notes = "\n".join(f"- {n}" for n in TASK_NOTES[-12:])
-        scratch_block = f"## Task scratchpad (persists across context compaction — your running reasoning)\n{notes}"
-
-    # Plan: injected every call, not just returned once as a tool result. This
-    # is what keeps a long task on course after the conversation is compacted.
-    plan_block = ""
-    if tools_mod.PLAN:
-        plan_block = ("## Plan (persists across compaction — work through it in order)\n"
-                      f"{render_plan()}\n"
-                      "Keep it current with update_plan; do not restart finished steps.")
-
-    # Work log: what this task has already done, so a compacted context cannot
-    # make her re-read or rebuild it.
-    work_block = ""
-    if WORK_LOG:
-        lines = "\n".join(f"- {e}" for e in WORK_LOG[-18:])
-        work_block = ("## Work log (already done in this task — do not redo or re-read "
-                      "unless something may have changed)\n" + lines)
 
     # Self-edit grant
     selfedit_block = ""
@@ -854,26 +945,24 @@ Protocol:
 - Your running process holds the old code in memory: changes take effect on next launch. List every file you changed in your final report so the user knows to restart.
 - The user can undo all of it: pre-edit snapshot {g['pre_hash'][:12]}, rollback via /selfedit rollback."""
 
-    # Inside the editor (empty when she runs standalone)
-    editor_block = editor_bridge.context_block()
-
     # Project context
     project_block = ""
+    if LIGHT and len(project_context) > 1200:
+        project_context = project_context[:1200].rsplit("\n", 1)[0] + "\n[... shortened: list the folder to see the rest]"
     if project_context:
-        project_block = f"## Current Project\nYou are working in this directory. Here is what you know about it:\n\n{project_context}\n\nAll relative file paths are relative to this project root. Use scan_project to refresh."
+        project_block = f"## Current Project\nYou are working in this directory. Here is what you know about it:\n\n{project_context}\n\nAll relative file paths are relative to this project root." + ("" if LIGHT else " Use scan_project to refresh.")
 
     hook_block = ""
     if _SESSION_HOOK_CONTEXT:
         hook_block = f"## Session hook context\n{_SESSION_HOOK_CONTEXT}"
 
-    goals_block = _goals_block()
+    goals_block = "" if LIGHT else _goals_block()
 
     return f"""{identity}
 
 Working directory: {WORK_DIR}
 {persona_block}
 {reason_block}
-{focus_block}
 {mode_block}
 {selfedit_block}
 {hook_block}
@@ -883,11 +972,7 @@ Working directory: {WORK_DIR}
 {skills_block}
 {memory_block}
 {goals_block}
-{plan_block}
-{scratch_block}
-{work_block}
 {project_block}
-{editor_block}
 
 ## Output style
 - Be concise and well-structured. Short paragraphs (2-3 sentences), bullets for lists, markdown tables for comparisons.
@@ -1041,7 +1126,7 @@ def _manage_context(force: bool = False) -> bool:
     1. A single huge tool result is trimmed so it cannot own the window.
     2. When usage passes the auto-compact threshold, older turns are replaced
        by a model-written handoff summary; the newest turns stay verbatim.
-    The scratchpad, plan and memory live in the system prompt, so they survive.
+    The scratchpad and plan go out with every request (request_notes) and memory is in the system prompt, so they survive.
     """
     if not conversation:
         return False
@@ -1196,7 +1281,7 @@ def _edited_paths(tool: str, args: dict) -> list[str]:
 
 
 def _can_look() -> bool:
-    return bool(_cfg.get("look", True)) and llm._load_script("look").browser() is not None
+    return not LIGHT and bool(_cfg.get("look", True)) and llm._load_script("look").browser() is not None
 
 
 _SELFEDIT_VERIFY_NUDGE = (
@@ -1216,7 +1301,7 @@ _PLAN_CONTINUE_NUDGE = (
     "one-line reason, then continue with what remains."
 )
 _STALL_NUDGE = (
-    "[Harness] You are repeating work: {what}. The Work log and Plan in your system prompt "
+    "[Harness] You are repeating work: {what}. The Work log and Plan in your notes at the end "
     "already record what you have done. Do not re-read or rebuild it — take the next "
     "action (edit, run, or plan step) instead."
 )
@@ -1503,12 +1588,17 @@ _SETTINGS_SEEN: tuple | None = None
 def _follow_model_settings() -> None:
     """Each model remembers its own thinking level (scripts/model_store.py). Followed when the model changes, and when the
     level is changed in Cerys Desktop or another Repl. A model without its own keeps the level in use; CERYS_THINK wins over both."""
-    global THINK, _SETTINGS_SEEN
+    global THINK, LIGHT, _SETTINGS_SEEN
     seen = (MODEL, llm.model_store.stamp())
-    if seen == _SETTINGS_SEEN or MODEL[0] not in ("cerys", "api") or os.environ.get("CERYS_THINK"):
+    if seen == _SETTINGS_SEEN or MODEL[0] not in ("cerys", "api"):
         return
     _SETTINGS_SEEN = seen
-    THINK = llm.model_store.pref(MODEL[1])["think"] or THINK
+    own, was = llm.model_store.pref(MODEL[1]), LIGHT
+    LIGHT = own["light"]
+    if LIGHT != was:
+        _FRONT["mode"] = None                # another front anyway, so it may as well start with the mode of now
+    if not os.environ.get("CERYS_THINK"):    # thinking first is a minute and more where light mode is needed: off, unless they chose a level
+        THINK = own["think"] or ("off" if LIGHT else _cfg["think"] if was else THINK)
 
 
 # Which model outside this computer the conversation in memory was started for; "" when it holds, or may hold, anything said
@@ -1567,8 +1657,10 @@ def _agent_loop(user_message: str, project_context: str) -> str:
     provider, mid = _refresh_model()
     caps = llm.capabilities(MODEL)
     native = caps["tools"] if provider in ("ollama", "api") else True
-    schema = build_ollama_tools() if native else None
-    tool_names = set(TOOLS.keys())
+    schema = build_ollama_tools(light_tools()) if native else None
+    tool_names = light_tools() or set(TOOLS.keys())
+    if not conversation:
+        _front(fresh=True)
 
     conversation.append({"role": "user", "content": user_message} | ({"images": list(NEXT_PICTURES)} if NEXT_PICTURES else {}))
     NEXT_PICTURES.clear()
@@ -1576,7 +1668,7 @@ def _agent_loop(user_message: str, project_context: str) -> str:
     last_text = ""
     empty_retries = 0
     verify_nudges = 0
-    plan_nudge_sent = False
+    plan_nudge_sent = LIGHT      # light mode has no update_plan
     plan_used = False
     plan_nudges = 0
     stall_nudges = 0
@@ -1598,9 +1690,10 @@ def _agent_loop(user_message: str, project_context: str) -> str:
             return last_text
         _manage_context()
         system_prompt = build_system_prompt(project_context, native=native)
+        RAIL.waiting(llm.reading_now)
         try:
             result = llm.chat_with_fallback(
-                conversation, system_prompt, model=MODEL, think=THINK,
+                with_notes(conversation), system_prompt, model=MODEL, think=THINK,
                 tools_schema=schema, tool_names=tool_names,
                 on_token=RAIL.token,
                 on_thinking=RAIL.thinking,
@@ -1610,9 +1703,12 @@ def _agent_loop(user_message: str, project_context: str) -> str:
             RAIL.note("[yellow]Stopped — turn aborted.[/yellow]")
             return last_text
         except llm.LLMError as e:
+            if conversation[-1].get("role") == "tool" and MODEL not in _NOTES_IN_RESULT and re.search(r"(?i)\balternat|roles? must", str(e)):
+                _NOTES_IN_RESULT.add(MODEL)
+                continue
             # A dropped connection is not a finished task: retry the same call
             # a couple of times before giving the turn up.
-            if transient_retries < 2:
+            if transient_retries < 2 and e.again:
                 transient_retries += 1
                 STATS["nudges"].append("retry")
                 RAIL.note(f"[yellow]Model error ({e}) — retrying "
@@ -1894,7 +1990,7 @@ def _agent_loop(user_message: str, project_context: str) -> str:
         _manage_context()
         conversation.append({"role": "user", "content": _WRAPUP_NUDGE})
         wrap = llm.chat_with_fallback(
-            conversation, build_system_prompt(project_context, native=native),
+            with_notes(conversation), build_system_prompt(project_context, native=native),
             model=MODEL, think="off", tools_schema=None, tool_names=set(),
             on_token=RAIL.token,
             should_stop=CANCEL.is_set,
@@ -2117,7 +2213,7 @@ def _first_model() -> None:
         console.print(f"   [yellow]She has no model yet.[/yellow] {escape(str(start.get('hint') or ''))}")
 
 
-MODEL_TOOLS = ("status", "load", "unload", "test", "scores", "card", "library", "why", "think", "context", "history")
+MODEL_TOOLS = ("status", "load", "unload", "test", "scores", "card", "library", "why", "think", "context", "light", "history")
 
 
 def _run_model_tools(*args: str) -> dict:
@@ -2197,6 +2293,15 @@ def _model_tools_command(word: str, rest: str) -> None:
                 own = llm.model_store.pref(_refresh_model()[1])["context"]
                 say(f"Context: {config.num_ctx(_cfg):,} tokens" + (" (your setting for this model)" if own else " (this model's own)"))
                 say("/model context 64k uses less, so long conversations are shortened sooner; /model context default undoes it.", "dim")
+        elif word == "light":
+            if rest not in ("", "on", "off"):
+                say("Usage: /model light [on|off]", "yellow")
+                return
+            if rest:
+                _set_light(rest == "on")
+            _refresh_model()
+            say(f"Light mode is {'on' if LIGHT else 'off'} for {llm.model_title(MODEL)}." + (" She has ten tools and short instructions, so she starts sooner."
+                if LIGHT else " /model light on gives her fewer tools and shorter instructions, for a computer that reads slowly."), "green" if rest else "")
         elif word == "history":
             if rest not in ("", "on", "off", "clear"):
                 say("Usage: /model history [on|off|clear]", "yellow")
@@ -2210,6 +2315,20 @@ def _model_tools_command(word: str, rest: str) -> None:
                     + (f" at {r['write_tps']:.0f} a second" if r["write_tps"] else ""))
     except llm.ModelSwitchError as e:
         say(f"Can't do that: {e}" if str(e) != "stopped" else "Stopped.", "yellow")
+
+
+def _set_light(on: bool) -> None:
+    _run_model_tools("pref", _refresh_model()[1], "--light", "on" if on else "off")
+
+
+def _offer_light(offer: dict | None) -> None:
+    """After the first test of a model that reads slowly here: the owner decides, once. /model light changes it later."""
+    if not offer or NONINTERACTIVE:
+        return
+    if _confirm(f"{offer.get('text')} Use light mode?"):
+        _model_tools_command("light", "on")
+    else:
+        console.print("[dim]She keeps all her tools. /model light on changes it.[/dim]")
 
 
 RUNNERS = {"ollama": "ollama", "llama.cpp": "llamacpp", "llamacpp": "llamacpp"}        # "/model qwen3 with ollama"
@@ -2266,6 +2385,7 @@ def _model_command(arg: str) -> None:
                       + ")[/dim]")
     else:
         console.print(f"[green]She already runs {escape(str(result.get('model')))}.[/green]")
+    _offer_light(result.get("light"))
 
 
 # Also the menu behind "/" (mentions.commands reads it): a command, two spaces, what it does.
@@ -2296,6 +2416,7 @@ HELP_TEXT = (
     "  /model why        why is she slow?\n"
     "  /model library    every model on this computer, its size and slot\n"
     "  /model think <level> · /model context <64k|default>   remembered for each model\n"
+    "  /model light on|off   ten tools and short instructions, for a computer that reads slowly; remembered for each model\n"
     "  /model history on|off|clear   speed per day (off by default, stays here)\n\n"
     "[bold]Voice[/bold]\n"
     "  /voice                 status\n"

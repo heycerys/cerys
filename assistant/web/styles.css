@@ -801,6 +801,8 @@ h2 { margin: 4px 0 8px; font-size: 21px; font-weight: 600; letter-spacing: -.01e
 .hm-active { flex: none; color: var(--ink-muted); font-size: 14px; }
 .hm-more { width: 100%; margin: 6px 0 0; }
 .hm-note { margin: 6px 0; color: var(--ink-muted); font-size: 13.5px; }
+.hm-ask { display: flex; flex-wrap: wrap; gap: 8px; }
+.hm-ask p { flex: 1 0 100%; margin: 0; }
 
 /* ---------- Activity ---------- */
 #acMessage:empty { display: none; }
