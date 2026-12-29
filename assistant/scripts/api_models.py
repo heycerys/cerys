@@ -137,7 +137,8 @@ def _clean(row: object) -> dict | None:
             "on_this_computer": here,
             # `runner` has it: `ref` is its name there, or its file. `prompted`: no tool calls of its own, but it follows the written ones.
             "runner": runner, "ref": ref if runner else "", "prompted": row.get("prompted") is True, "thinking": row.get("thinking") is True,
-            "size_bytes": size if type(size) is int and size > 0 else 0}
+            "size_bytes": size if type(size) is int and size > 0 else 0,
+            "read_tps": speed if type(speed := row.get("read_tps")) in (int, float) and 0 < speed < 1e7 else None}      # scripts/reading.py
 
 
 def models() -> list[dict]:

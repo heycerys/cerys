@@ -97,6 +97,10 @@ class DeskLink:
                           on_start=lambda proc: on_start(proc.terminate))
 
 
+DEMO_LIGHT = ("This computer reads slowly: her first answer in a conversation takes about 17 minutes. In light mode it takes about a minute. She then has "
+              "ten tools instead of all of them: web search and pages, reminders, memory, reading and writing files, and commands.")
+
+
 class DemoLink:
     """Made-up models for ``--demo`` and the browser test. Nothing is switched."""
 
@@ -199,7 +203,8 @@ class DemoLink:
         if target == "demo-broken":
             raise ValueError(f"her engine didn't answer; she is back on {self.current}")
         self.previous, self.current = self.current, target
-        return {"changed": True, "model": target}
+        slow = os.environ.get("CERYS_APP_DEMO_SLOW") == "1" and target == "api-ollama-demo"        # a computer without a graphics card
+        return {"changed": True, "model": target, "title": self._entry(target)["title"], "light": {"text": DEMO_LIGHT} if slow else None}
 
     def places(self, *, add=None, remove=None) -> dict:
         self.own = [*self.own, add] if add else [p for p in self.own if p != remove]
@@ -234,7 +239,7 @@ class ModelSlots:
         self.host, self.hub = host, hub
         self.link = link or (DemoLink() if demo else DeskLink())
         self._lock = threading.Lock()
-        self._job: dict = {"running": False, "slot": None, "name": "", "line": "", "error": ""}
+        self._job: dict = {"running": False, "slot": None, "name": "", "line": "", "error": "", "light": None}
         self._setup: dict = {"running": False, "name": "", "title": "", "line": "", "error": "", "result": None}
         self._stop: Callable[[], None] | None = None
         self._cancelled = False
@@ -544,11 +549,27 @@ class ModelSlots:
         if callable(push):
             push()
 
+    @staticmethod
+    def _light(result: Any) -> dict | None:
+        """The question that comes with a model which reads slowly here (scripts/reading.py): whether to use light mode."""
+        ask = result.get("light") if isinstance(result, dict) else None
+        if not isinstance(ask, dict) or not ask.get("text") or not result.get("model"):
+            return None
+        return {"name": str(result["model"]), "title": str(result.get("title") or result["model"]), "text": str(ask["text"])[:600]}
+
+    def light_answered(self, name: str) -> None:
+        """Yes or no, it isn't asked again."""
+        with self._lock:
+            if not (self._job["light"] or {}).get("name") == name:
+                return
+            self._job["light"] = None
+        self._emit("changed")
+
     def _start(self, slot: int | None, name: str, work: Callable[[Callable[[str], None]], dict]) -> None:
         with self._lock:
             self._idle_locked()
             self.host.hold()                       # Busy when a turn is running
-            self._job = {"running": True, "slot": slot, "name": name, "line": "", "error": ""}
+            self._job = {"running": True, "slot": slot, "name": name, "line": "", "error": "", "light": None}
 
         def say(line: str) -> None:
             with self._lock:
@@ -556,15 +577,15 @@ class ModelSlots:
             self._emit("working")
 
         def run() -> None:
-            error = ""
+            error, light = "", None
             try:
-                work(say)
+                light = self._light(work(say))
             except ValueError as exc:
                 error = str(exc)[:600]
             except Exception as exc:               # noqa: BLE001 - the page must never wait for ever
                 error = f"the switch stopped ({type(exc).__name__})"
             with self._lock:
-                self._job.update(running=False, line="", error=error)
+                self._job.update(running=False, line="", error=error, light=light)
             try:
                 self._refresh_session()            # the Repl and the top bar show what she runs now, whatever happened
             finally:

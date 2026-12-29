@@ -1153,7 +1153,14 @@ def _use_found(e: dict, target: str, cur: str | None, on: str, say=print) -> dic
     if api["id"] != cur:
         api_models.set_active(api["id"], previous=cur if api_models.get(cur or "") else None)
     _fill_slot("api", api["id"])
-    return {"changed": True, "model": api["id"], "previous": cur, "title": api["title"], "tested": tested}
+    return {"changed": True, "model": api["id"], "previous": cur, "title": api["title"], "tested": tested, "light": light_offer(api)}
+
+
+def light_offer(api: dict) -> dict | None:
+    """The question whether she should run in light mode with this model: only when it reads slowly here, and it isn't on already."""
+    import model_store
+    import reading
+    return None if model_store.pref(api["id"])["light"] else reading.offer(api.get("read_tps"))
 
 
 def _fill_slot(kind: str, name: str) -> None:

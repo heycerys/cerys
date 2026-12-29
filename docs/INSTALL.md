@@ -86,13 +86,18 @@ ollama pull qwen3:14b
 Then, once she runs (part 3): the app's Home offers it, and **Settings > Models** lists every model with the programs that can run it and whether it fits. In the terminal it is `/model`, and
 `/model qwen3` uses one. She tests a model first: does it answer, does it use tools, does it see pictures. A folder of your own is added in Settings > Models.
 
-**Ollama's window.** Her instructions and tools take about 22,000 tokens. Ollama gives a model far fewer by default and drops the beginning without a word, so a model chosen this way gets a window of its own:
+**Ollama's window.** Her instructions and tools take 14,000 to 22,000 tokens, depending on where you talk to her. Ollama gives a model far fewer by default and drops the beginning without a word, so a model chosen this way gets a window of its own:
 a second name in Ollama's list (`cerys-qwen3-14b:64k`) for the same files. Taking the model off her list removes it again.
 
 **llama.cpp** needs `llama-server` in your PATH. She starts it as a user service that can't reach any network. Ubuntu 24.04 forbids that, as it does the sandbox: there, start `llama-server --jinja -c 32768 -m <file>`
 yourself, and she finds it at port 8080.
 
-Without a graphics card this works, but slowly: reading her instructions for the first time took seven minutes with a 9B model on a processor. Take a small one. For another server, change this in `assistant/config/settings.toml`:
+**Without a graphics card** she works too, with a small model and in **light mode**. A model reads her instructions and the descriptions of her tools before its first word, and a processor does that slowly: with a 2B model
+on a laptop with two cores it would take about 17 minutes. When she tests a model, she measures this, says how long the first answer will take, and offers light mode: ten tools (web search and pages, reminders, memory,
+reading and writing files, commands) and short instructions, so about a minute on the same laptop. It is your choice, for each model: `/model light on` or `off` in the terminal, or the Model tab in the app. What asks
+first and what is refused is the same in both. While she reads, she shows about how long it still takes, and Stop works. What she has read stays in memory for half an hour after her last answer.
+
+For another server, change this in `assistant/config/settings.toml`:
 
 ```toml
 [model]

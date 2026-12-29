@@ -154,7 +154,8 @@
         <button class="btn sm ghost" onclick={onSlots}>Change slots</button></span>
     </div>
     <table>
-      <thead><tr><th>Model</th><th>Size</th><th>Where it stands</th><th>Last used</th><th>Thinking</th><th>Context</th></tr></thead>
+      <thead><tr><th>Model</th><th>Size</th><th>Where it stands</th><th>Last used</th><th>Thinking</th><th>Context</th>
+        <th title="Ten tools and short instructions, for a computer that reads slowly">Light mode</th></tr></thead>
       <tbody>
         {#each library as m (m.name)}
           <tr data-model={m.name}>
@@ -174,7 +175,9 @@
                 {#each contextChoices(m.longest) as n}<option value={String(n)}>{contextLabel(n)}</option>{/each}
                 {#if m.pref.context && !contextChoices(m.longest).includes(m.pref.context)}<option value={String(m.pref.context)}>{contextLabel(m.pref.context)}</option>{/if}
               </select>{:else}—{/if}</td>
-            {:else}<td>—</td><td>—</td>{/if}
+              <td><input type="checkbox" aria-label={`Light mode for ${m.title}`} checked={m.pref.light === true} disabled={job.running}
+                         onchange={(e) => command({ type: "care_pref", name: m.name, light: e.currentTarget.checked })}></td>
+            {:else}<td>—</td><td>—</td><td>—</td>{/if}
           </tr>
         {/each}
       </tbody>
@@ -184,8 +187,8 @@
         {info.suggest.standing === "Not tested" ? "Nobody has put it through her test yet; she tests it when you use it." : `In her test: ${info.suggest.standing.toLowerCase()}.`}
         Nothing is downloaded for you.</p>
     {/if}
-    <p class="fine faint foot">Nothing is deleted from here. Some models share files, so the sizes can overlap. Thinking and context are for both
-      Repls; a smaller context keeps long conversations quicker, and doesn't change how much memory she takes.</p>
+    <p class="fine faint foot">Nothing is deleted from here. Some models share files, so the sizes can overlap. Light mode gives her ten tools and
+      short instructions, so that she starts sooner on a computer without a graphics card. Thinking and context are for both Repls; a smaller context keeps long conversations quicker, and doesn't change how much memory she takes.</p>
   </div>
 
   <div class="table-wrap history">

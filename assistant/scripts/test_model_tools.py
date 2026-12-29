@@ -244,14 +244,14 @@ def main() -> None:
         check(sizes == sorted(sizes, reverse=True), "biggest first")
 
         # settings per model
-        check(store.pref("m35") == {"think": None, "context": None}, "nothing is set to begin with")
+        check(store.pref("m35") == {"think": None, "context": None, "light": False}, "nothing is set to begin with")
         s0 = store.stamp()
         mt.set_pref(e, "m35", think="low", context=16384)
         mt.set_pref(e, "2", think="high")
-        check(store.pref("m35") == {"think": "low", "context": 16384} and store.pref("big")["think"] == "high", "each model has its own")
+        check(store.pref("m35") == {"think": "low", "context": 16384, "light": False} and store.pref("big")["think"] == "high", "each model has its own")
         check(store.stamp() != s0, "a running Repl can tell that they changed")
         mt.set_pref(e, "m35", context=None)
-        check(store.pref("m35") == {"think": "low", "context": None}, "one setting can go back to the default")
+        check(store.pref("m35") == {"think": "low", "context": None, "light": False}, "one setting can go back to the default")
         check(refused(lambda: mt.set_pref(e, "m35", think="huge")) and refused(lambda: mt.set_pref(e, "m35", context=100)), "nonsense is refused")
         check(refused(lambda: mt.set_pref(e, "nobody", think="low")), "so is a model that doesn't exist")
         check(mt._tokens("64k") == 65536 and mt._tokens("65,536") == 65536 and mt._tokens("default") is None and refused(lambda: mt._tokens("lots")),

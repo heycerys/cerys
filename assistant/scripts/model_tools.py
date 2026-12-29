@@ -36,6 +36,7 @@ import engine_models as em  # noqa: E402
 import local_models  # noqa: E402
 import model_store as store  # noqa: E402
 import model_tasks  # noqa: E402
+import reading  # noqa: E402
 import runners  # noqa: E402
 
 UNUSED_DAYS = 30
@@ -467,6 +468,9 @@ def _why_runner(st: dict, api: dict) -> dict:
     if read > 3 and read > write:
         fresh = (last.get("read") or 0) - (last.get("reused") or 0)
         found.append((65, f"Most of the last answer's wait was reading: {fresh:,} new tokens took {read:.0f} seconds. A shorter conversation helps."))
+    slow = reading.offer(api.get("read_tps"))
+    if slow and not store.pref(api["id"])["light"]:
+        found.append((88, f"This computer reads slowly: her first answer in a conversation takes {reading.about(slow['full_s'])}. With light mode it is {reading.about(slow['light_s'])}: /model light on."))
     if store.pref(api["id"])["think"] == "high" and api["thinking"]:
         found.append((30, "She thinks at length before she answers (thinking: high). /think low is quicker."))
     facts = [f"runs on {title}"]
@@ -589,6 +593,7 @@ def main() -> int:
     p.add_argument("name")
     p.add_argument("--think")
     p.add_argument("--context")
+    p.add_argument("--light", choices=("on", "off"))
     sub.add_parser("history").add_argument("do", nargs="?", choices=("on", "off", "clear"))
     a = ap.parse_args()
     say = (lambda msg: print(msg, file=sys.stderr, flush=True)) if a.json else lambda msg: print(msg, flush=True)
@@ -616,6 +621,8 @@ def main() -> int:
                 change["think"] = None if a.think == "default" else a.think
             if a.context is not None:
                 change["context"] = _tokens(a.context)
+            if a.light is not None:
+                change["light"] = a.light == "on"
             r = {"pref": set_pref(e, a.name, **change)}
         elif a.what == "history":
             if a.do == "clear":

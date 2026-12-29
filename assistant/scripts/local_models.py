@@ -23,6 +23,7 @@ import api_models
 import engine_models as em
 import model_files as mf
 import model_fit
+import reading
 import runners
 
 USABLE = ("ollama", "llamacpp")         # a click is enough; Strata has to set a model up first
@@ -381,7 +382,7 @@ def _plain(entry: dict) -> dict:
 
 
 def try_out(entry: dict, key: str, say=print) -> dict:
-    """{"tools", "prompted", "pictures", "usage", "write_tps"} by fixed questions."""
+    """{"tools", "prompted", "pictures", "usage", "read_tps", "write_tps"} by fixed questions."""
     base, model, more = entry["base_url"], entry["model"], runners.extras(_plain(entry))
     can = api_models.test(base, model, key, more=more, timeout=runners.LOAD_S)
     can["pictures"] = can["pictures"] and entry.pop("_vision", False)        # it may answer without having seen anything
@@ -401,7 +402,21 @@ def try_out(entry: dict, key: str, say=print) -> dict:
     t0 = time.monotonic()
     events = ask([{"role": "user", "content": "Write about 80 words about the sea."}], max_tokens=140)["events"]
     can["write_tps"] = _speed(events, time.monotonic() - t0)
+    say("how fast does it read")
+    t0 = time.monotonic()
+    events = ask([{"role": "user", "content": reading.filler(int(time.time()) % 100_000) + "\n\nReply with one word: read"}], max_tokens=1)["events"]
+    can["read_tps"] = _read_speed(events, time.monotonic() - t0)
     return can
+
+
+def _read_speed(events: list[dict], seconds: float) -> float | None:
+    """The same for reading. One word was written, so nearly all of the time was reading."""
+    for ev in reversed(events):
+        said = (ev.get("timings") or {}).get("prompt_per_second") if isinstance(ev, dict) else None
+        if isinstance(said, (int, float)) and said > 0:
+            return round(said, 1)
+    count = next((ev["usage"].get("prompt_tokens") for ev in reversed(events) if isinstance(ev, dict) and isinstance(ev.get("usage"), dict)), None)
+    return round((count if type(count) is int and count > 100 else reading.SAMPLE_TOKENS) / seconds, 1) if seconds > 0 else None
 
 
 def _speed(events: list[dict], seconds: float) -> float | None:

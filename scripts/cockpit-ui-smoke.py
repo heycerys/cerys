@@ -280,6 +280,7 @@ def main() -> int:
         os.environ["XDG_STATE_HOME"] = str(work / "state")
         os.environ["XDG_RUNTIME_DIR"] = str(run)
         os.environ["CERYS_APP_EDITOR_ROOT"] = str(editor)
+        os.environ["CERYS_APP_DEMO_SLOW"] = "1"         # the demo's Ollama model reads slowly, so it comes with the question about light mode
 
         from shared.auth.entry_gate import EntryGate
 
@@ -1003,6 +1004,18 @@ def main() -> int:
         driver.wait("!document.querySelector('.btw-panel')", 5)
         check(True, "Esc closes the /btw side panel")
 
+        # A model that reads slowly says nothing until its first word, so the line under the conversation says what it is doing.
+        driver.js("const t=document.querySelector('.composer textarea');"
+                  "const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;"
+                  "set.call(t,'demo reading'); t.dispatchEvent(new Event('input',{bubbles:true})); return true;")
+        driver.tap(".composer button", "Send")
+        driver.wait("(document.querySelector('[data-reading]')?.innerText || '') === 'reading her instructions, about 24%, about 6 minutes left'", 5)
+        if folder := os.environ.get("COCKPIT_SHOTS"):
+            Path(folder, "repl-reading.png").write_bytes(base64.b64decode(driver.call("GET", "/screenshot")["value"]))
+        driver.wait("(document.querySelector('[data-reading]')?.innerText || '').includes('50%')", 5)
+        driver.wait("!document.querySelector('[data-reading]') && document.querySelector('.transcript').innerText.includes('Read.')", 6)
+        check(True, "while a model reads, the wait is shown, and it goes away with her first word")
+
         # Her words: Markdown, code in colours, folding, copying, and a file she made.
         driver.js("window.copied=[]; Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{copied.push(t);}}});"
                   "const t=document.querySelector('.composer textarea');"
@@ -1360,6 +1373,13 @@ def main() -> int:
         check(driver.js("return [...document.querySelectorAll('.topmeta .chip')].some(c=>c.innerText.trim() === 'local')"), "and nothing leaves this computer")
         driver.js("document.querySelector('.others').scrollIntoView(); true")
         shot("one-click")
+        offer = driver.js("return document.querySelector('.light-offer')?.innerText || ''")
+        check("Use light mode with Demo Other Kind?" in offer and "about 17 minutes" in offer and "ten tools" in offer, f"a model that reads slowly comes with a question: {offer!r}")
+        driver.js("document.querySelector('.light-offer').scrollIntoView({block: 'center'}); true")
+        shot("light-offer")
+        press("Use light mode", ".light-offer")
+        driver.wait("!document.querySelector('.light-offer')", 5)
+        check(True, "it goes away with the answer")
         press("Make active", slot(2))
         driver.wait("(document.querySelector('[data-used]')?.innerText || '').includes('Take off')", 6)
         press("Take off", "[data-used]")
@@ -1414,9 +1434,13 @@ def main() -> int:
         shot("her-models")
         set_value("[data-model=\"demo-coder\"] select", "low", "change")
         driver.wait("document.querySelector('[data-model=\"demo-coder\"] select').value === 'low'", 5)
-        set_value("[data-model=\"demo-coder\"] td:last-child select", "65536", "change")
-        driver.wait("document.querySelector('[data-model=\"demo-coder\"] td:last-child select').value === '65536'", 5)
-        check(True, "each model has its own thinking level and context")
+        set_value("[data-model=\"demo-coder\"] select[aria-label^=Context]", "65536", "change")
+        driver.wait("document.querySelector('[data-model=\"demo-coder\"] select[aria-label^=Context]').value === '65536'", 5)
+        driver.js("document.querySelector('[data-model=\"demo-coder\"] input[aria-label^=Light]').click(); true")
+        driver.wait("document.querySelector('[data-model=\"demo-coder\"] input[aria-label^=Light]')?.checked === true", 5)
+        check(driver.js("return document.querySelector('[data-model=\"demo-large\"] input[aria-label^=Light]').checked") is False, "each model has its own thinking level, context and light mode")
+        driver.js("document.querySelector('.library [data-model=\"demo-coder\"]').scrollIntoView({block: 'center', behavior: 'instant'}); true")
+        shot("light-column")
         check("unloads by itself in 20 min" in card(".memory"), "the countdown to the unload shows")
         press("Unload now", ".memory")
         driver.wait("document.querySelector('.memory').innerText.includes('Not in memory')", 6)
@@ -1426,6 +1450,7 @@ def main() -> int:
         press("Why is she slow?", ".memory")
         driver.wait("!!document.querySelector('.memory .why strong')", 5)
         check("Off." in card(".history"), "the speed history is off by default")
+        driver.js("document.querySelector('.history input').scrollIntoView({block: 'center', behavior: 'instant'}); true")      # not under the message at the bottom
         driver.click(".history input")
         driver.wait("document.querySelectorAll('.history .day').length === 1", 5)
         check("80 tok/s" in card(".history"), "and shows speeds per day once it is on")

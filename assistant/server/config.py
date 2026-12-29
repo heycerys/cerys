@@ -68,6 +68,12 @@ def read_persona() -> str:
         return ""
 
 
+def read_light() -> tuple[str, str]:
+    """(persona, instructions) of light mode: short ones, for a computer that reads slowly."""
+    folder = PERSONA_PATH.parent
+    return tuple((folder / name).read_text(encoding="utf-8").strip() for name in ("cerys_light.md", "system_prompt_light.md"))
+
+
 def write_system_prompt(text: str) -> None:
     tmp = SYSTEM_PROMPT_PATH.with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8")

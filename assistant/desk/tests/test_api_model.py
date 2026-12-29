@@ -163,8 +163,7 @@ class ApiModelTest(unittest.TestCase):
             return {"tool_calls": [{"index": 0, "id": "c2", "function": {"name": "planner_agenda", "arguments": "{}"}}]}
         self.server.replies = [switch_back]
         self.session.send("and now?")
-        last = self.server.seen[-1]["body"]["messages"][-1]
-        self.assertEqual(last["role"], "tool")
+        last = [m for m in self.server.seen[-1]["body"]["messages"] if m["role"] == "tool"][-1]
         self.assertIn("stays on this computer", last["content"])
         self.assertNotIn("Zebulon", self.server.text())
 

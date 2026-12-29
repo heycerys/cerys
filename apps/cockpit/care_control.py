@@ -68,7 +68,7 @@ class DemoCare:
         rows = [("demo-large", "Demo Large", 66, 2, True), ("demo-coder", "Demo Coder", 55, 3, False), ("demo-spare", "Demo Spare", 30, None, False),
                 ("demo-small", "Demo Small", 20, 1, False)]
         return [{"name": n, "title": t, "status": "ready", "size_bytes": gb * 2 ** 30, "where": "Strata", "slot": slot, "current": now, "note": "",
-                 "last_used": None, "unused": slot is None, "pref": self.prefs.get(n, {"think": None, "context": None}), "longest": 131072,
+                 "last_used": None, "unused": slot is None, "pref": self.prefs.get(n, {"think": None, "context": None, "light": False}), "longest": 131072,
                  "tested": any(s["name"] == n for s in self.scores), **next(({k: s[k] for k in ("grade", "grade_text")} for s in self.scores if s["name"] == n),
                                                                             {"grade": "", "grade_text": "Not tested"})} for n, t, gb, slot, now in rows]
 
@@ -101,9 +101,9 @@ class DemoCare:
             return {"answer": "Nothing looks wrong: her model is loaded, and nothing else is in its way.", "also": [],
                     "facts": ["last answer: 80 tokens a second"]}
         if what == "pref":
-            row = dict(self.prefs.get(args[1], {"think": None, "context": None}))
+            row = dict(self.prefs.get(args[1], {"think": None, "context": None, "light": False}))
             for key, value in zip(args[2::2], args[3::2]):
-                row[key[2:]] = None if value == "default" else int(value) if key == "--context" else value
+                row[key[2:]] = None if value == "default" else int(value) if key == "--context" else value == "on" if key == "--light" else value
             self.prefs[args[1]] = row
             return {"pref": {"name": args[1], "longest": 131072, **row}}
         if what == "history":
@@ -153,9 +153,15 @@ class ModelCare:
             if data["context"] is not None and type(data["context"]) is not int:
                 raise ValueError("a context is a number of tokens")
             args += ["--context", "default" if data["context"] is None else str(data["context"])]
+        if "light" in data:
+            if type(data["light"]) is not bool:
+                raise ValueError("light mode is on or off")
+            args += ["--light", "on" if data["light"] else "off"]
         if not args:
             raise ValueError("nothing to change")
         found = self.link("pref", name, *args)["pref"]
+        if "light" in data:
+            self.host.slots.light_answered(name)
         self.host.slots._refresh_session()              # the Repl follows at once
         return {"pref": found}
 

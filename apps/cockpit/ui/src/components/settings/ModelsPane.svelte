@@ -3,6 +3,7 @@
   // tests it, then she uses it. Changing an inactive slot saves a choice and nothing else.
   import { blockedReason, fitWord, modelOption, modelSize, oneClick, runsOn, STATES, usableOn, useQuestion, withConsent } from "../../lib/models.js";
   import FirstModel from "../FirstModel.svelte";
+  import LightOffer from "../LightOffer.svelte";
   import ApiModels from "./ApiModels.svelte";
   import ModelSetup from "./ModelSetup.svelte";
 
@@ -60,6 +61,7 @@
 {:else}
   <FirstModel {info} onUse={(name) => run({ type: "slots_use", name })}
               onModels={() => document.querySelector(".others")?.scrollIntoView({ block: "start", behavior: "smooth" })} />
+  <LightOffer {info} onAnswer={run} />
   <p class="intro muted">Three models stay ready and Cerys uses one of them, the same one in Cerys Desktop and on your phone. You can also
     change which one she uses in the Model tab, or with <code>/model 1</code>, <code>2</code> or <code>3</code>.</p>
   {#if error}<div class="notice error" role="alert">{error}</div>{/if}

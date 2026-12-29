@@ -110,9 +110,11 @@ class CareTest(unittest.TestCase):
 
     def test_settings_for_one_model(self):
         self.assertEqual(self.run_command("care_pref", name="demo-coder", think="low", context=65536)["pref"]["context"], 65536)
-        self.assertEqual(self.run_command("care_pref", name="demo-coder", context=None)["pref"], {"name": "demo-coder", "longest": 131072, "think": "low", "context": None})
+        self.assertEqual(self.run_command("care_pref", name="demo-coder", context=None)["pref"], {"name": "demo-coder", "longest": 131072, "think": "low", "context": None, "light": False})
+        self.assertIs(self.run_command("care_pref", name="demo-coder", light=True)["pref"]["light"], True)
+        self.assertIs(self.run_command("care_pref", name="demo-coder", light=False)["pref"]["light"], False)
         for bad in ({"name": "--json"}, {"name": "demo-coder"}, {"name": "demo-coder", "think": "huge"}, {"name": "demo-coder", "context": "64k"},
-                    {"name": "demo-coder", "context": True}, {"name": None, "think": "low"}):
+                    {"name": "demo-coder", "context": True}, {"name": None, "think": "low"}, {"name": "demo-coder", "light": "on"}):
             with self.subTest(bad), self.assertRaises(ValueError):
                 self.run_command("care_pref", **bad)
 

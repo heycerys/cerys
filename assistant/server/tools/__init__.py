@@ -70,8 +70,8 @@ def register(tool: Tool) -> Tool:
     return tool
 
 
-def schemas(exclude=()) -> list[dict]:
-    return [t.schema() for t in REGISTRY.values() if t.name not in exclude]
+def schemas(exclude=(), only=None) -> list[dict]:
+    return [t.schema() for t in REGISTRY.values() if t.name not in exclude and (only is None or t.name in only)]
 
 
 def _check_args(tool: Tool, args: dict) -> dict:

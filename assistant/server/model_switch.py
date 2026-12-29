@@ -5,6 +5,7 @@ says how it goes. What is in a slot, new models and keys are changed in Cerys De
 
   GET  /api/models            the slots, the other models that Strata, Ollama or llama.cpp can run here, what to do when she has none yet
                               ("start"), and the switch in progress or the last one's error
+  POST /api/models/light      {name, on}: the answer to the question about light mode, which follows the test of a model that reads slowly.
   POST /api/models/use        {name}: one of the others. It is tested first; if it doesn't work, she keeps the model she has.
   POST /api/models/run        {script, args}: the /model commands of a Repl on another computer (the laptop has no engine). Only what
                               _allowed() lists; progress and the result as server-sent events. Closing it stops the script.
@@ -35,7 +36,7 @@ LIST_S, SWITCH_S = 30, 3600                # a big model's first switch copies i
 ANSWERING = "she is answering now; try again when she has finished"
 CHANGING = "she is changing models"        # app.js holds a message that is refused with this, and sends it afterwards
 
-_job = {"running": False, "slot": None, "title": "", "line": "", "error": ""}
+_job = {"running": False, "slot": None, "title": "", "line": "", "error": "", "light": None}
 _task: asyncio.Task | None = None
 
 
@@ -135,18 +136,39 @@ async def _change(*args: str, on_line, script=SCRIPT) -> dict:
             await asyncio.sleep(1.5)
 
 
+def _light(result: object) -> dict | None:
+    """The question that comes with a model which reads slowly on that computer (scripts/reading.py): whether to use light mode."""
+    ask = result.get("light") if isinstance(result, dict) else None
+    if not isinstance(ask, dict) or not ask.get("text") or not result.get("model"):
+        return None
+    return {"name": str(result["model"]), "title": str(result.get("title") or result["model"])[:200], "text": str(ask["text"])[:600]}
+
+
+@router.post("/light", dependencies=[Depends(rate_limit("models_switch", 10))])
+async def light(request: Request):
+    """The answer to that question: {name, on}. Either way it isn't asked again; /model light and Cerys Desktop change it later."""
+    data = await _body(request)
+    name, on = data.get("name"), data.get("on")
+    if type(on) is not bool or not isinstance(name, str) or (_job.get("light") or {}).get("name") != name:
+        raise HTTPException(409, "that was answered already")
+    if on:
+        await asyncio.to_thread(llm.model_store.set_pref, name, light=True)
+    _job["light"] = None
+    return {"job": dict(_job)}
+
+
 async def _switch(name: str, agreed: bool) -> None:
     def say(line: str) -> None:
         _job["line"] = line[:300]
-    error = ""
+    error, light = "", None
     try:
-        await _change(*(["--agreed"] if agreed else []), "--", name, on_line=say)
+        light = _light(await _change(*(["--agreed"] if agreed else []), "--", name, on_line=say))
     except SwitchError as err:
         error = str(err)
     except Exception as err:  # noqa: BLE001 - the page must never wait for ever
         error = f"the switch stopped ({type(err).__name__})"
     finally:
-        _job.update(running=False, line="", error=error)
+        _job.update(running=False, line="", error=error, light=light)
         log.info("model switch from the phone: %s", "failed" if error else "done")
 
 
@@ -177,7 +199,7 @@ async def activate(request: Request):
         if entry is None:
             raise HTTPException(409, "that API model isn't on the list any more")
         return {"needs_consent": llm.api_models.consent(entry), "job": dict(_job)}
-    _job.update(running=True, slot=slot, title=row["title"], line="", error="")
+    _job.update(running=True, light=None, slot=slot, title=row["title"], line="", error="")
     _task = asyncio.create_task(_switch(name, agreed and row["remote"]))
     return {"job": dict(_job)}
 
@@ -199,7 +221,7 @@ async def use(request: Request):
         raise HTTPException(409, CHANGING + " already")
     if llm._active_chats > 0 or door.active() > 0:
         raise HTTPException(409, ANSWERING)
-    _job.update(running=True, slot=None, title=row["title"], line="", error="")
+    _job.update(running=True, light=None, slot=None, title=row["title"], line="", error="")
     _task = asyncio.create_task(_switch(name, False))
     return {"job": dict(_job)}
 
@@ -231,7 +253,7 @@ def _allowed(script, args) -> tuple[list[str], str, bool] | None:
             return args, "", False
         if args in (["unload"], ["test"], ["test", "--slots"]):
             return args, "engine", args == ["test", "--slots"]
-        if args[0] == "pref" and len(args) == 4 and name(args[1]) and args[2] in ("--think", "--context") and name(args[3]):
+        if args[0] == "pref" and len(args) == 4 and name(args[1]) and args[2] in ("--think", "--context", "--light") and name(args[3]):
             return args, "", False
     return None
 
@@ -268,7 +290,7 @@ async def run(request: Request):
         if llm._active_chats > 0 or door.active() > 0:
             raise HTTPException(409, ANSWERING)
     if hold:
-        _job.update(running=True, slot=None, title="another model" if data["script"] == "use_model" else "each slot in turn, for a test", line="", error="")
+        _job.update(running=True, light=None, slot=None, title="another model" if data["script"] == "use_model" else "each slot in turn, for a test", line="", error="")
     events: asyncio.Queue = asyncio.Queue()
     task = asyncio.create_task(_work(SCRIPT if data["script"] == "use_model" else TOOLS, args, bool(needs), hold, events))
     _tasks.add(task)

@@ -1111,6 +1111,33 @@ class Rail:
             self._spin = threading.Thread(target=self._spinner, args=(stop,), daemon=True)
             self._spin.start()
 
+    def waiting(self, reading) -> None:
+        """Before the first word: `reading()` says what a model on this computer still has to read and how long that takes, or None
+        when there is nothing worth saying. The line goes away by itself with the first word or thought."""
+        with self._lock:
+            self.ensure_line()
+            if not self.colour_on:
+                return
+            stop = threading.Event()
+            self._spin_stop = stop
+            self._spin = threading.Thread(target=self._reading, args=(stop, reading), daemon=True)
+            self._spin.start()
+
+    def _reading(self, stop: threading.Event, reading) -> None:
+        i = 0
+        while not stop.wait(0.25):
+            now = reading()
+            if now is None or not self._lock.acquire(timeout=0.05):
+                continue
+            try:
+                if stop.is_set():
+                    break
+                self._w(f"\r{self._prefix()}{self._c(SKIN.accent)}{SKIN.spin[i % len(SKIN.spin)]}"
+                        f"{self._c(SKIN.faint)} {now['text'][:max(20, self.width - 24)]} (Esc stops){self._r()}\033[K")
+                i += 1
+            finally:
+                self._lock.release()
+
     def _spinner(self, stop: threading.Event) -> None:
         frames = SKIN.spin
         word = SKIN.think_word

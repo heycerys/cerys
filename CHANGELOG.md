@@ -3,7 +3,7 @@
 What changed, for people who use Cerys. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions will follow
 [Semantic Versioning](https://semver.org/) from the first release on.
 
-## [0.7.0] - 2026-12-28
+## [0.7.0] - 2026-12-29
 
 The first release. Under the Apache License 2.0.
 
@@ -17,6 +17,8 @@ The first release. Under the Apache License 2.0.
 - The terminal editor.
 - The kernel: approvals, sandbox, message bus, vault and audit trail.
 - Any model in one click: the models in Ollama and in your folders, what can run them, whether they fit, and a test before she uses one.
+- Light mode, for a computer without a graphics card: ten tools and short instructions, so that her first answer takes about a minute instead of many. She offers it when her test finds that the computer reads slowly,
+  and shows how long the reading still takes.
 - Models of every Strata version, side by side: a new one needs one click, and the older ones stay as they are.
 - A test that also shows whether a model makes things up, and a list of models to try (`docs/MODELS.md`).
 - How free she is, as a choice: careful, moderate (where you start) or free, and a list of your own to allow, ask or block. One choice for the app, the phone and the terminal.
