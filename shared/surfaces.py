@@ -118,7 +118,7 @@ def headless_argv(surface: Surface, task: str, *, root: Path | str | None = None
         start = Path(root).expanduser().resolve() if root else Path.cwd()
         return [str(CERYS), "--task", task, "--root", str(start)]
     for _row, module in addons.each("surface"):
-        if kind == module.HEADLESS:
+        if kind is not None and kind == getattr(module, "HEADLESS", None):
             return module.headless_argv(surface, task)
     if kind is None:
         raise ValueError(f"{surface.label} has no headless entry point")

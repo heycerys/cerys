@@ -38,8 +38,11 @@ def found() -> list[dict[str, Any]]:
             row = json.loads(path.read_text(encoding="utf-8"))
             if row["name"] != path.parent.name or not all(isinstance(row[k], str) for k in ("name", "label", "tab")):
                 raise ValueError("its name isn't its folder's")
+            raw_aliases = row.get("aliases", [])
+            if isinstance(raw_aliases, (str, bytes)) or not isinstance(raw_aliases, list):
+                raw_aliases = []
             rows.append({"name": row["name"], "label": row["label"], "tab": row["tab"], "order": int(row.get("order", 100)),
-                         "aliases": [str(x) for x in row.get("aliases", [])]})
+                         "aliases": [str(x) for x in raw_aliases]})
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print(f"cerys-desktop: the add-on {path.parent.name} is left out: {exc}", file=sys.stderr)
     return sorted(rows, key=lambda row: (row["order"], row["name"]))

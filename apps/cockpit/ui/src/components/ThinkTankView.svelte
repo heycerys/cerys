@@ -96,8 +96,13 @@
       .some((v) => String(v || "").toLowerCase().includes(needle)));
   });
 
+  let industrySeeded = false;
   $effect(() => {
-    if (!industry && overview?.default_industry) industry = overview.default_industry;
+    const def = overview?.default_industry;
+    if (!industrySeeded && def) {
+      industrySeeded = true;
+      if (!industry) industry = def;
+    }
   });
 
   function stageState(key) {

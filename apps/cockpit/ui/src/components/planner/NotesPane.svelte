@@ -90,7 +90,7 @@
     await running;
     running = null;
     saving = false;
-    if (!saveError) { load(); onChanged(); }
+    if (!saveError && !destroyed) { load(); onChanged(); }
   }
 
   /** Write anything unsaved now. False when it couldn't be written. */
@@ -181,6 +181,7 @@
 
   $effect(() => { if (tick) untrack(() => load()); });
 
+  let destroyed = false;
   onMount(() => {
     load();
     onFlush(flush);
@@ -188,6 +189,7 @@
     return () => window.removeEventListener("focus", load);
   });
   onDestroy(() => {
+    destroyed = true;
     clearTimeout(searchTimer);
     onFlush(null);
     flush();

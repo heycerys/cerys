@@ -699,7 +699,7 @@
         {#if mode === "plan" && plan && !busy}
           <button class="btn sm primary" onclick={(event) => {
             event.preventDefault();
-            onSend("/approve");
+            Promise.resolve(onSend("/approve")).catch(() => {});
           }}>Approve plan</button>
         {/if}
       </summary>

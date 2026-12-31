@@ -45,12 +45,12 @@
     if (name === row.name) return;
     if (!name) await run({ type: "slots_clear", slot: row.number });
     else {
-      const model = info.models.find((m) => m.name === name);
-      const ask = model.remote ? "" : `Switch Cerys to ${model.title}?\n\nShe uses this slot now. She restarts everywhere, also on your phone, and her next answer waits for the model to load.`;
+      const model = (info?.models || []).find((m) => m.name === name);
+      const ask = !model || model.remote ? "" : `Switch Cerys to ${model.title}?\n\nShe uses this slot now. She restarts everywhere, also on your phone, and her next answer waits for the model to load.`;
       if (!row.active) await run({ type: "slots_set", slot: row.number, name });
       else if (!ask || window.confirm(ask)) await run({ type: "slots_set", slot: row.number, name, activate: true });
     }
-    box.value = info.slots[row.number - 1].name;          // what is really in the slot
+    box.value = info?.slots?.[row.number - 1]?.name ?? "";          // what is really in the slot
   }
 </script>
 

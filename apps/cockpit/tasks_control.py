@@ -61,7 +61,9 @@ class DemoTasks:
             return {"enabled": self.on}
         if path == "/api/tasks":
             return {"task": self._add(body)} if method == "POST" else {"enabled": self.on, "tasks": self.tasks}
-        row = next(t for t in self.tasks if t["id"] == int(path.split("/")[3]))
+        row = next((t for t in self.tasks if t["id"] == int(path.split("/")[3])), None)
+        if row is None:
+            raise ValueError("no such task")
         if method == "DELETE":
             self.tasks.remove(row)
             return {"deleted": True}

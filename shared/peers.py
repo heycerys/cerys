@@ -20,6 +20,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
@@ -134,7 +135,10 @@ class PeerMailbox:
         # isolated unless the caller passes a key.
         if key is None and root is None:
             if state_crypto.key_path().exists():
-                self.key = state_crypto.load_runtime_key()
+                try:
+                    self.key = state_crypto.load_runtime_key()
+                except state_crypto.StateCryptoError:
+                    self.key = None
                 self.locked = self.key is None
             else:
                 self.key = None
@@ -153,14 +157,19 @@ class PeerMailbox:
     def _paths(self) -> list[Path]:
         try:
             paths = [path for path in self.inbox.glob("*")
-                     if path.is_file() and path.suffix in (".json", ".enc")]
+                     if not path.is_symlink() and path.is_file()
+                     and path.suffix in (".json", ".enc")]
         except OSError:
             return []
         return sorted(paths, key=lambda path: path.name)
 
     def _read(self, path: Path) -> dict | None:
         try:
-            path.chmod(0o600)
+            st = path.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+                return None
+            if st.st_mode & 0o077:
+                os.chmod(path, 0o600)
             raw = path.read_bytes()
         except OSError:
             return None
@@ -280,9 +289,7 @@ class PeerMailbox:
         if unread:
             cursor = self._cursor(peer)
             if cursor:
-                ids = [str(row["id"]) for row in rows]
-                if cursor in ids:
-                    rows = rows[ids.index(cursor) + 1:]
+                rows = [row for row in rows if str(row["id"]) > cursor]
         limit = max(1, min(int(limit), 100))
         selected = rows[-limit:]
         selected.reverse()

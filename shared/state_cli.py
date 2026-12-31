@@ -42,14 +42,15 @@ def _cmd_init(args: argparse.Namespace) -> int:
     if password != confirm:
         raise state_crypto.StateCryptoError("state passwords do not match")
     path = state_crypto.init_state_key(password, root=root)
-    try:
-        key = state_crypto.unwrap_key(password, state_crypto._read_private(path))
-        from . import state_migrate
-        migrated = state_migrate.migrate_local(key=key)
-        if any(migrated.values()):
-            print(f"existing data encrypted: {json.dumps(migrated, sort_keys=True)}")
-    except Exception as exc:
-        print(f"warning: existing data could not all be encrypted yet ({exc}); it will be retried at unlock", file=sys.stderr)
+    if root is None:
+        try:
+            key = state_crypto.unwrap_key(password, state_crypto._read_private(path))
+            from . import state_migrate
+            migrated = state_migrate.migrate_local(key=key)
+            if any(migrated.values()):
+                print(f"existing data encrypted: {json.dumps(migrated, sort_keys=True)}")
+        except Exception as exc:
+            print(f"warning: existing data could not all be encrypted yet ({exc}); it will be retried at unlock", file=sys.stderr)
     print(f"state key created: {path}")
     print("Back it up. There is no recovery without this file and its password.")
     print("The runtime key is not created until `cerys-desktop state unlock`.")
@@ -60,13 +61,14 @@ def _cmd_unlock(args: argparse.Namespace) -> int:
     root = Path(args.root).expanduser() if args.root else None
     password = _prompt()
     key = state_crypto.unlock_state_key(password, root=root)
-    try:
-        from . import state_migrate
-        migrated = state_migrate.migrate_local(key=key)
-        if any(migrated.values()):
-            print(f"existing data encrypted: {json.dumps(migrated, sort_keys=True)}")
-    except Exception as exc:
-        print(f"warning: existing data could not all be encrypted yet ({exc})", file=sys.stderr)
+    if root is None:
+        try:
+            from . import state_migrate
+            migrated = state_migrate.migrate_local(key=key)
+            if any(migrated.values()):
+                print(f"existing data encrypted: {json.dumps(migrated, sort_keys=True)}")
+        except Exception as exc:
+            print(f"warning: existing data could not all be encrypted yet ({exc})", file=sys.stderr)
     print(f"state unlocked: {state_crypto.runtime_key_path(root)}")
     print("The raw key lives only for this session; `cerys-desktop lock` removes it.")
     return 0
@@ -118,13 +120,15 @@ def _cmd_migrate_mailbox(args: argparse.Namespace) -> int:
     from .peers import PeerMailbox
 
     root = Path(args.root).expanduser() if args.root else None
+    mailbox_root = (None if os.environ.get("CERYS_APP_PEER_DIR")
+                    else (root / "peers") if root is not None else None)
     if args.rollback:
         key = _require_unlocked(root)
-        result = PeerMailbox(key=key).rollback()
+        result = PeerMailbox(root=mailbox_root, key=key).rollback()
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if not result["skipped"] else 2
     key = _require_unlocked(root)
-    box = PeerMailbox(key=key)
+    box = PeerMailbox(root=mailbox_root, key=key)
     result = box.migrate(apply=args.apply)
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0 if not result["errors"] else 2
@@ -133,8 +137,12 @@ def _cmd_migrate_mailbox(args: argparse.Namespace) -> int:
 def _cmd_migrate_planner(args: argparse.Namespace) -> int:
     from .planner import PlannerStore
 
+    root = Path(args.root).expanduser() if args.root else None
+    planner_dir = (None if os.environ.get("CERYS_APP_PLANNER_DIR")
+                   else (root / "planner") if root is not None else None)
+    key_fn = (lambda: _require_unlocked(root)) if root is not None else None
     try:
-        result = PlannerStore().migrate(apply=args.apply, rollback=args.rollback)
+        result = PlannerStore(root=planner_dir, key=key_fn).migrate(apply=args.apply, rollback=args.rollback)
     except ValueError as exc:
         raise state_crypto.StateCryptoError(str(exc)) from exc
     print(json.dumps(result, indent=2, sort_keys=True))
@@ -217,8 +225,17 @@ def _cmd_store_run(args: argparse.Namespace) -> int:
     if state["sealed"] and not state["plaintext"]:
         sealed_store.unseal(path, root=root, key=key)
 
+    child: subprocess.Popen | None = None
+    stopped_by_signal = 0
+
     def _stop(signum, _frame):
-        raise SystemExit(128 + signum)
+        nonlocal stopped_by_signal
+        stopped_by_signal = 128 + signum
+        if child is not None and child.poll() is None:
+            try:
+                child.terminate()
+            except OSError:
+                pass
 
     previous = {}
     for signum in (signal.SIGTERM, signal.SIGHUP):
@@ -227,9 +244,37 @@ def _cmd_store_run(args: argparse.Namespace) -> int:
     result = 0
     seal_error = None
     try:
-        proc = subprocess.run(command, cwd=args.cwd or None, check=False)
-        result = proc.returncode
+        child = subprocess.Popen(command, cwd=args.cwd or None)
+        while True:
+            try:
+                result = child.wait()
+                break
+            except KeyboardInterrupt:
+                stopped_by_signal = 130
+                if child.poll() is None:
+                    try:
+                        child.terminate()
+                    except OSError:
+                        pass
+                try:
+                    result = child.wait(timeout=5.0)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    result = child.wait()
+                break
+        if stopped_by_signal:
+            result = stopped_by_signal
     finally:
+        if child is not None and child.poll() is None:
+            try:
+                child.terminate()
+                child.wait(timeout=5.0)
+            except Exception:
+                try:
+                    child.kill()
+                    child.wait(timeout=2.0)
+                except Exception:
+                    pass
         for signum, handler in previous.items():
             signal.signal(signum, handler)
         try:

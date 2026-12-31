@@ -374,7 +374,7 @@ class PlannerStore:
         session's key counts as usual."""
         self._root = Path(root).expanduser() if root else None
         self._own_key = key
-        self._thread_lock = threading.RLock()
+        self._thread_lock = threading.Lock()
 
     # -- files ----------------------------------------------------------
     @property
@@ -619,6 +619,8 @@ class PlannerStore:
         rows: list[dict] = []
         truncated = False
         for _month, event in found.values():
+            if truncated:
+                break
             for row in occurrences(event, first, last):
                 if len(rows) >= MAX_OCCURRENCES:
                     truncated = True
@@ -676,7 +678,9 @@ class PlannerStore:
                 old_month, stored = found[str(event_id)]
                 _same(stored["updated"], updated, "event")
                 event_id, created = stored["id"], stored["created"] or now
-                if event["repeat"] == stored["repeat"] and event["repeat"] != "none":
+                if (event["repeat"] == stored["repeat"]
+                        and event["repeat"] != "none"
+                        and (not isinstance(data, dict) or "skip" not in data)):
                     event["skip"] = stored["skip"]
             else:
                 if len(found) >= MAX_EVENTS:

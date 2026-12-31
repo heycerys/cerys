@@ -95,7 +95,8 @@ def _systemctl(*args: str) -> None:
 
 
 def _quoted(text: object) -> str:
-    return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
+    clean = str(text).replace("\r", "").replace("\n", "")
+    return '"' + clean.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
 
 
 def turn_on() -> dict:
@@ -105,7 +106,9 @@ def turn_on() -> dict:
         data.update(last=_iso(datetime.now(timezone.utc)), paused=False)     # nothing from before now
     # A different state folder has to reach the timer too.
     env = "".join(f"Environment={_quoted(f'{name}={os.environ[name]}')}\n"
-                  for name in ("XDG_STATE_HOME", "CERYS_APP_PLANNER_DIR") if os.environ.get(name))
+                  for name in ("XDG_STATE_HOME", "CERYS_APP_PLANNER_DIR",
+                               "CERYS_APP_STATE_KEY_FILE", "CERYS_APP_STATE_RUNTIME_KEY")
+                  if os.environ.get(name))
     folder = _units()
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{UNIT}.service").write_text(

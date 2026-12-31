@@ -48,7 +48,7 @@ class RunningFile:
                 row = row and {"kind": kind, **row}
             except Exception:                      # noqa: BLE001 - one of them must not hide the other
                 row = {"kind": kind, "state": "unknown"}
-            if row is None:
+            if not row:
                 self._since.pop(kind, None)
                 continue
             now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -63,4 +63,7 @@ class RunningFile:
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout=2)
-            path().unlink(missing_ok=True)
+            try:
+                path().unlink(missing_ok=True)
+            except OSError:
+                pass

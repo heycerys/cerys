@@ -154,6 +154,19 @@ class EditorData:
                 raise ValueError(f"refused sensitive path: {part}")
         return target
 
+    def _reject_symlinks(self, rel: Any, message: str) -> None:
+        """Refuse any symlink component along ``rel`` (including trailing-space or parent symlinks)."""
+        text = "" if rel is None else str(rel).strip()
+        if not text or text == ".":
+            return
+        cur = self.root
+        for part in Path(text).parts:
+            if part in ("", "."):
+                continue
+            cur = cur / part
+            if cur.is_symlink():
+                raise ValueError(message)
+
     def _relative(self, target: Path) -> str:
         return target.relative_to(self.root).as_posix()
 
@@ -179,7 +192,9 @@ class EditorData:
             try:
                 if path.is_symlink():
                     resolved = path.resolve()
-                    resolved.relative_to(self.root)
+                    rel_parts = resolved.relative_to(self.root).parts
+                    if any(part in DENY_DIRS or _sensitive(part) for part in rel_parts):
+                        continue
                 st = path.stat()
             except (OSError, ValueError):
                 continue
@@ -252,8 +267,8 @@ class EditorData:
     def write(self, rel: Any, text: Any, base: Any = None) -> dict:
         """``base``: see ``_unchanged``. ``None`` writes whatever is there."""
         target = self._resolve(rel)
-        raw = self.root / str(rel)
-        if raw.is_symlink() or target.is_symlink():
+        self._reject_symlinks(rel, "refusing to write through a symlink")
+        if target.is_symlink():
             raise ValueError("refusing to write through a symlink")
         if not isinstance(text, str):
             raise ValueError("text is required")
@@ -302,6 +317,7 @@ class EditorData:
 
     def mkdir(self, rel: Any) -> dict:
         target = self._resolve(rel)
+        self._reject_symlinks(rel, "refusing to create directory through a symlink")
         if target.exists():
             raise ValueError("path already exists")
         try:
@@ -540,12 +556,10 @@ class EditorData:
     def rename(self, rel: Any, to: Any) -> dict:
         source = self._resolve(rel)
         destination = self._resolve(to)
-        raw_source = self.root / str(rel)
-        raw_destination = self.root / str(to)
         if source == self.root or destination == self.root:
             raise ValueError("cannot rename the editor root")
-        if raw_source.is_symlink() or raw_destination.is_symlink():
-            raise ValueError("refusing to rename a symlink")
+        self._reject_symlinks(rel, "refusing to rename a symlink")
+        self._reject_symlinks(to, "refusing to rename a symlink")
         if not source.exists():
             raise ValueError("source does not exist")
         if destination.exists():
@@ -561,11 +575,9 @@ class EditorData:
 
     def delete(self, rel: Any, *, recursive: bool = False) -> dict:
         target = self._resolve(rel)
-        raw = self.root / str(rel)
         if target == self.root:
             raise ValueError("cannot delete the editor root")
-        if raw.is_symlink():
-            raise ValueError("refusing to delete a symlink")
+        self._reject_symlinks(rel, "refusing to delete a symlink")
         if not target.exists():
             raise ValueError("path does not exist")
         kind = "dir" if target.is_dir() else "file"

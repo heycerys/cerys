@@ -267,11 +267,12 @@ class ThinkTankData:
                 if str(self.root) not in sys.path:
                     sys.path.append(str(self.root))
                 try:
-                    self._mods = {name: importlib.import_module(f"thinktank.{name}")
-                                  for name in ("config", "store", "runlock")}
+                    mods = {name: importlib.import_module(f"thinktank.{name}")
+                            for name in ("config", "store", "runlock")}
+                    mods["store"].init_db()
                 except Exception as exc:          # noqa: BLE001 - an older think-tank without runlock, a broken one
                     raise ValueError(f"the think-tank couldn't be loaded ({type(exc).__name__}: {exc})") from exc
-                self._mods["store"].init_db()
+                self._mods = mods
             return self._mods
 
     @property
@@ -1257,7 +1258,8 @@ class ThinkTankController:
             cid = self._council_id(item_id)
             with self._lock:
                 live = self._council["council_id"] if self._council["running"] else None
-            if cid == live:
+            elsewhere = self._council_elsewhere()
+            if cid == live or (isinstance(elsewhere, dict) and elsewhere.get("council_id") == cid):
                 raise ValueError("that council is still in session; stop it first")
             out = self.data.delete("council", cid)
             self.hub.publish({"type": "thinktank_council", "event": "deleted", "id": cid})
@@ -1267,7 +1269,7 @@ class ThinkTankController:
             except (TypeError, ValueError):
                 raise ValueError(f"{kind} id required") from None
             out = self.data.delete(kind, iid)
-        self._emit({"event": "deleted", "what": kind, "id": item_id})
+        self._emit({"kind": "deleted", "what": kind, "id": item_id})
         return {"ok": True, "what": kind, "id": item_id, **{k: v for k, v in out.items() if k in ("removed", "files")}}
 
     # -- settings ----------------------------------------------------------
@@ -1388,13 +1390,14 @@ class ThinkTankController:
         elif proc is not None:
             try:
                 with self._run_io:
+                    proc.stdin.write(json.dumps({"cmd": "search", "id": request_id, "queries": words}) + "\n")   # type: ignore[union-attr]
+                    proc.stdin.flush()                                                                          # type: ignore[union-attr]
                     if words:
                         # Log at the approved request, not only at process exit: a crash or stop can't erase the row.
                         self._log_egress("thinktank.web", ["process:think-tank"], "unknown")
-                        self._searched = False
-                    proc.stdin.write(json.dumps({"cmd": "search", "id": request_id, "queries": words}) + "\n")   # type: ignore[union-attr]
-                    proc.stdin.flush()                                                                          # type: ignore[union-attr]
-            except (OSError, ValueError):
+                        with self._lock:
+                            self._searched = False
+            except (OSError, ValueError, RuntimeError):
                 raise ValueError("the run has ended") from None
         self._web_light(bool(words))
         return {"sent": len(words), "live": self.live()}
@@ -1470,7 +1473,8 @@ class ThinkTankController:
             except (OSError, ValueError):
                 pass
             try:
-                proc.stdin.close()                # type: ignore[union-attr]
+                with self._run_io:
+                    proc.stdin.close()            # type: ignore[union-attr]
             except (OSError, ValueError, AttributeError):
                 pass
         code = proc.wait()
@@ -1617,12 +1621,14 @@ class ThinkTankController:
         self._require()
         iid: int | None = None
         text = ""
+        best: dict[str, Any] | None = None
+        selectors = sum(x not in (None, "") for x in (idea_id, run_id, motion))
+        if selectors > 1:
+            raise ValueError("choose one: an idea, a run, or a motion")
         if idea_id not in (None, ""):
             iid = _int(idea_id, -1)
             if iid < 1:
                 raise ValueError("idea id required")
-            if motion not in (None, ""):
-                raise ValueError("an idea or a motion, not both")
         elif run_id not in (None, ""):             # the best answers of one run, against each other
             run_id = _text(run_id, 64)
             detail = self.data.run(run_id)
@@ -1651,7 +1657,7 @@ class ThinkTankController:
                 if not title:
                     raise ValueError("that idea isn't there any more")
             self._council = self._council_idle()
-            self._council.update(running=True, status="running", motion=title or (_text(best.get("title"), 160) if run_id else "") or f"Idea {iid}", idea_id=iid,
+            self._council.update(running=True, status="running", motion=title or (_text(best.get("title"), 160) if best else "") or f"Idea {iid}", idea_id=iid,
                                  started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
             if self.demo:
                 self._start_council_demo(iid, text, owner, n_rounds, prag)
@@ -1727,11 +1733,15 @@ class ThinkTankController:
         except (OSError, ValueError):
             pass
         finally:
-            for pipe in (proc.stdout, proc.stdin):
-                try:
-                    pipe.close()              # type: ignore[union-attr]
-                except (OSError, ValueError, AttributeError):
-                    pass
+            try:
+                proc.stdout.close()               # type: ignore[union-attr]
+            except (OSError, ValueError, AttributeError):
+                pass
+            try:
+                with self._council_io:
+                    proc.stdin.close()            # type: ignore[union-attr]
+            except (OSError, ValueError, AttributeError):
+                pass
         code = proc.wait()
         time.sleep(0.05)
         self._council_finish(code, "".join(err_tail))
@@ -1860,7 +1870,7 @@ class ThinkTankController:
                 with self._council_io:
                     proc.stdin.write(json.dumps(payload) + "\n")    # type: ignore[union-attr]
                     proc.stdin.flush()                              # type: ignore[union-attr]
-            except (OSError, ValueError, AttributeError):
+            except (OSError, ValueError, AttributeError, RuntimeError):
                 raise ValueError("the council has ended") from None
         else:
             raise ValueError("no council is in session here")

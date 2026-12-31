@@ -178,6 +178,7 @@
 
   async function start() {
     if (!term || state === "starting" || state === "running" || disposed) return;
+    startedOnce = true;
     setState("starting", "Starting the local shell…");
     term.reset();
     term.write("\x1b[2mCerys Desktop · local shell\x1b[0m\r\n");
@@ -185,6 +186,10 @@
     try {
       const opened = await onOpen("shell", size.cols, size.rows);
       if (!opened?.id) throw new Error("the shell did not open a session");
+      if (disposed) {
+        onClose(opened.id).catch(() => {});
+        return;
+      }
       sessionId = opened.id;
       cols = opened.cols || size.cols;
       rows = opened.rows || size.rows;
@@ -296,11 +301,9 @@
     tick().then(() => {
       refit();
       if (sessionId) focusTerminal();
-      // Start once when the panel first becomes visible. Do not auto-restart
-      // after an exit, a lock or an explicit stop; Restart is the explicit
-      // path and a broken shell must not loop.
-      if (!startedOnce) {
-        startedOnce = true;
+      // Start once when the panel first becomes visible and xterm is ready. Do not
+      // auto-restart after an exit, a lock or an explicit stop; Restart is explicit.
+      if (!startedOnce && term) {
         start();
       }
     });

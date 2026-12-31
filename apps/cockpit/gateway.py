@@ -399,7 +399,10 @@ class SessionHost:
     @staticmethod
     def state_status() -> dict:
         """``none`` (no key set up), ``locked`` or ``unlocked``."""
-        view = state_crypto.status()
+        try:
+            view = state_crypto.status()
+        except state_crypto.StateCryptoError:
+            return {"state": "locked" if state_crypto.key_path().exists() else "none"}
         return {"state": "none" if not view["keyfile_present"]
                 else "unlocked" if view["unlocked"] else "locked"}
 
@@ -1231,6 +1234,7 @@ class SessionHost:
         """Run turns back-to-back while holding ``_busy``; no release/reacquire gap."""
         text = first_text
         while True:
+            errored = False
             try:
                 if qid is not None:
                     self.hub.publish({"type": "dequeued", "id": qid})
@@ -1239,6 +1243,7 @@ class SessionHost:
                 else:
                     self.session.send(text)
             except Exception as exc:                   # keep the stream alive
+                errored = True
                 self.hub.publish({"type": "error",
                                   "message": f"{type(exc).__name__}: {exc}"})
             with self._queue_lock:
@@ -1248,6 +1253,11 @@ class SessionHost:
                     qid, text = self._queue.pop(0)
                 else:
                     self._busy.release()
+                    if errored:
+                        try:
+                            self.hub.publish(self.snapshot())
+                        except Exception:
+                            pass
                     return
 
     def cancel(self) -> None:
@@ -1271,10 +1281,12 @@ class SessionHost:
         snap = self.session.snapshot() or {}       # so the top bar is right after a switch made on another device
         return {"unlocked": True, "username": session.username,
                 "expires_at": session.expires_at, "local": snap.get("local") is not False,
-                "model": str(snap.get("model_title") or snap.get("model") or "")}
+                "model": str(snap.get("model_title") or snap.get("model") or ""),
+                "busy": self.busy()}
 
     def snapshot(self) -> dict:
         snapshot = dict(self.session.snapshot() or {})
+        snapshot["busy"] = self.busy()
         pending: list[dict] = []
         with self._pending_lock:
             rows = list(self._pending.items())
@@ -1465,24 +1477,31 @@ class SessionHost:
 
     def close(self) -> None:
         self._abort_pending()
-        self.slots.close()
-        self.care.close()
-        if self.running is not None:
-            self.running.close()
-        self.brain.close()
-        self.thinktank.close()
-        clear_model = getattr(self.model, "clear", None)
-        if callable(clear_model):
-            clear_model()
-        self.pty.close_all()
-        self.clear_attachment_reads()
+        for step in (
+            self.slots.close,
+            self.care.close,
+            self.running.close if self.running is not None else None,
+            self.brain.close,
+            self.thinktank.close,
+            getattr(self.model, "clear", None),
+            self.pty.close_all,
+            self.clear_attachment_reads,
+        ):
+            if callable(step):
+                try:
+                    step()
+                except Exception:
+                    pass
         if self.attachments is not None:
             try:
                 self.attachments.prune()
             except (OSError, ValueError):
                 pass
         for addon in self.addons.values():
-            addon.close()
+            try:
+                addon.close()
+            except Exception:
+                pass
         close = getattr(self.session, "close", None)
         if close is not None:
             try:
@@ -2407,7 +2426,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.server.gate.has_credential():
                 self._json(HTTPStatus.CONFLICT, {
-                    "error": "no local login; run: bin/cerys-desktop auth enrol",
+                    "error": "no local login; run: bin/cerys-desktop auth set-password",
                 })
                 return
         except AuthError as exc:
@@ -2596,7 +2615,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"cockpit: {exc}", file=sys.stderr)
         has_credential = True
     if not has_credential:
-        print("cockpit: no local login yet; run: bin/cerys-desktop auth enrol",
+        print("cockpit: no local login yet; run: bin/cerys-desktop auth set-password",
               file=sys.stderr)
     if not args.no_open:
         try:

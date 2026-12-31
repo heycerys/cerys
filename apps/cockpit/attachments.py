@@ -100,6 +100,10 @@ def safe_name(name: object) -> str:
     # Stay well below the 255-byte name limit on ext4/btrfs/xfs even when the
     # user's name is multibyte; the timestamp/token prefix adds ~28 bytes.
     suffix = Path(raw).suffix
+    while suffix and len(suffix.encode("utf-8")) > 48:
+        suffix = suffix[:-1]
+    if suffix == ".":
+        suffix = ""
     budget = max(1, 180 - len(suffix.encode("utf-8")))
     stem = Path(raw).stem
     while stem and len(stem.encode("utf-8")) > budget:
@@ -134,9 +138,9 @@ class AttachmentStore:
     """One owner-only staging root; one subdirectory per host session."""
 
     def __init__(self, root: Path | str | None = None, *, session_id: str | None = None):
-        self.root = (Path(root).expanduser() if root is not None
-                     else attachment_root()).resolve()
-        _ensure_private_dir(self.root)
+        raw_root = Path(root).expanduser() if root is not None else attachment_root()
+        _ensure_private_dir(raw_root)
+        self.root = raw_root.resolve()
         self.session_id = session_id or secrets.token_hex(8)
         self.session_dir = _ensure_private_dir(self.root / safe_name(self.session_id))
         self._lock = threading.Lock()
@@ -171,7 +175,10 @@ class AttachmentStore:
                     record = [0, 0]
                     self._batches[batch_key] = record
                     while len(self._batches) > MAX_BATCHES:
-                        self._batches.popitem(last=False)
+                        evicted_key, _ = self._batches.popitem(last=False)
+                        for p, bk in list(self._batch_for_path.items()):
+                            if bk == evicted_key:
+                                self._batch_for_path.pop(p, None)
                 record[0] += 1
                 record[1] += len(raw)
                 self._batch_for_path[str(target)] = batch_key
@@ -278,22 +285,27 @@ class AttachmentStore:
                         path.unlink()
                         removed += 1
                         continue
-                    age = now - path.stat().st_mtime
+                    mtime = path.stat().st_mtime
+                    age = now - mtime
                 except OSError:
                     continue
                 if age > RETENTION_SECONDS:
                     try:
                         path.unlink()
+                        with self._lock:
+                            self._batch_for_path.pop(str(path), None)
                         removed += 1
                         continue
                     except OSError:
                         continue
                 if age >= ACTIVE_GRACE_SECONDS:
-                    live.append((path.stat().st_mtime, path))
+                    live.append((mtime, path))
             live.sort(reverse=True)
             for _, path in live[MAX_RETAINED:]:
                 try:
                     path.unlink()
+                    with self._lock:
+                        self._batch_for_path.pop(str(path), None)
                     removed += 1
                 except OSError:
                     pass

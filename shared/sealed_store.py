@@ -75,8 +75,10 @@ def _ensure_parent(path: Path) -> None:
 def _write_private(path: Path, data: bytes) -> None:
     _ensure_parent(path)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    owned = True
     try:
         os.fchmod(fd, 0o600)
+        owned = False
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
@@ -84,6 +86,11 @@ def _write_private(path: Path, data: bytes) -> None:
         os.replace(tmp, path)
         os.chmod(path, 0o600)
     finally:
+        if owned:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         try:
             os.unlink(tmp)
         except OSError:
@@ -154,7 +161,7 @@ def seal(path: Path | str, *, root: Path | str | None = None,
         if handle.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
             raise SealedStoreError("store is not a SQLite database")
     sealed = target.with_name(target.name + SUFFIX)
-    if sealed.exists() and sealed.is_symlink():
+    if sealed.is_symlink():
         raise SealedStoreError("sealed store must not be a symlink")
     key = key or _state_key(root)
     snapshot = _snapshot(target)
@@ -199,6 +206,13 @@ def unseal(path: Path | str, *, root: Path | str | None = None,
         raise SealedStoreError(f"cannot open sealed store: {exc}") from exc
     if not snapshot.startswith(SQLITE_HEADER):
         raise SealedStoreError("sealed store is not a SQLite database")
+    for suffix in ("-wal", "-shm", "-journal"):
+        candidate = Path(str(target) + suffix)
+        try:
+            if not candidate.is_symlink():
+                candidate.unlink()
+        except FileNotFoundError:
+            pass
     _write_private(target, snapshot)
     return {
         "schema": 1,
