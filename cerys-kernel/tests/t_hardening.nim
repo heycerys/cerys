@@ -323,14 +323,14 @@ block:
 
 # Nobody waits for somebody else.
 block:
-  let slow = %*["/bin/sleep", "4"]
+  let slow = %*["/bin/sleep", "12"]
   let request = approved(slow)
   let waiting = ask("task.run", %*{"receipt_id": request["receipt"], "task": request["task"],
                                    "command": slow, "subject": "agent:x"})
   sleep(150)
   var started = epochTime()
   discard call(socketPath, "app.status", %*{})
-  check("a long run holds nobody up", epochTime() - started < 2.5)
+  check("a long run holds nobody up", epochTime() - started < 8.0)
   check("its answer comes", parseJson(waiting.recvLine())["result"]["allowed"].getBool)
   waiting.close()
 

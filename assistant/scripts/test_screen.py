@@ -274,7 +274,12 @@ with patch.object(hands, "_front", nobody):
 runs = lambda out, rc=0: lambda *_a, **_k: type("R", (), {"returncode": rc, "stdout": out})()  # noqa: E731
 check("free memory of the fullest card", eyes.card_free_mib(runs("630\n9000\n")) == 630)
 check("a nearly full card (600 MiB free) is read from nvidia-smi", eyes.card_free_mib(runs("600\n")) == 600)
-check("and that picks the software renderer for a browser", "LIBGL_ALWAYS_SOFTWARE" in eyes.without_card())
+mesa = TMP / "mesa.json"
+mesa.write_text("{}")
+with patch.object(eyes, "_MESA", (mesa,)):
+    check("and that picks the software renderer for a browser", "LIBGL_ALWAYS_SOFTWARE" in eyes.without_card())
+with patch.object(eyes, "_MESA", (TMP / "no-mesa.json",)):
+    check("without Mesa nothing is claimed", eyes.without_card() == {})
 desk = Desk()
 said = fresh(desk, free=eyes.card_free_mib(runs("600\n")))
 check("a browser launch on 600 MiB free uses software rendering once, no crash loop", desk.starts == [True] and eyes.SOFT in said, (desk.starts, said))
