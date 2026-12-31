@@ -173,6 +173,7 @@ jobs:
           fetch_pkg unicodedb https://github.com/nitely/nim-unicodedb 66f2458710dc641dd4640368f9483c8a0ec70561
           fetch_pkg parsetoml https://github.com/NimParsers/parsetoml d297f5a81be2472905d367aa675dcbbca6e7a5d2
           fetch_pkg unittest2 https://github.com/status-im/nim-unittest2 26f2ef3ae0ec72a2a75bfe557e02e88f6a31c189
+          cd "$GITHUB_WORKSPACE"
           : > nim.cfg
           for d in "$RUNNER_TEMP"/nim-packages/*; do
             if [ -d "$d/src" ]; then echo "--path:\"$d/src\"" >> nim.cfg; else echo "--path:\"$d\"" >> nim.cfg; fi
