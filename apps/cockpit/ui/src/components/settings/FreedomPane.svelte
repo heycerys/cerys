@@ -70,7 +70,7 @@
     <div class="scan-card-head"><div class="grow"><h2>Your own list</h2><p class="fine faint">{info.about_list}</p></div></div>
     <form class="own" onsubmit={add}>
       <select id="freedom-do" aria-label="She should" bind:value={row.do}>{#each Object.entries(DOES) as [id, name]}<option value={id}>{name}</option>{/each}</select>
-      <select id="freedom-kind" aria-label="What it is about" bind:value={row.kind} onchange={() => { row.value = row.kind === "ability" ? info.abilities[0].id : ""; }}>
+      <select id="freedom-kind" aria-label="What it is about" bind:value={row.kind} onchange={() => { row.value = row.kind === "ability" ? (info.abilities?.[0]?.id || "") : ""; }}>
         {#each Object.entries(KINDS) as [id, [name]]}<option value={id}>{name}</option>{/each}</select>
       {#if row.kind === "ability"}
         <select id="freedom-value" class="grow" aria-label="Which" bind:value={row.value}>{#each info.abilities as one (one.id)}<option value={one.id}>{one.name}</option>{/each}</select>

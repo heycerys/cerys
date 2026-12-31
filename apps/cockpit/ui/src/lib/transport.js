@@ -3,7 +3,10 @@ function isTauri() {
     ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
 }
 
-// A request the sidecar never answers (it crashed, or a pipe broke) must not
+function randomCid() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(16).slice(2)}-${Math.random().toString(16).slice(2)}`;
+}
 // leave a button spinning forever. Long operations run in the background and
 // answer at once, so this is only a ceiling.
 const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
@@ -93,7 +96,17 @@ class StdioTransport {
     this.onEvent = null;
     this.pending = new Map();
     this.unlisten = null;
-    this.ready = this._start();
+    this.ready = null;
+  }
+
+  _ensureReady() {
+    if (!this.ready) {
+      this.ready = this._start().catch((error) => {
+        this.ready = null;
+        throw error;
+      });
+    }
+    return this.ready;
   }
 
   async _start() {
@@ -153,12 +166,12 @@ class StdioTransport {
   }
 
   async request(command) {
-    await this.ready;
+    await this._ensureReady();
     // `cid` correlates the reply. Never put it in `id`: that field belongs to
     // the command (a PTY session, an approval request, an entity, a dossier).
     // Overwriting it broke every keystroke, approval and dossier open in the
     // desktop shell with "not found or expired".
-    const cid = crypto.randomUUID();
+    const cid = randomCid();
     const promise = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(cid)) {

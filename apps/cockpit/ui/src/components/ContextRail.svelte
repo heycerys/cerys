@@ -16,6 +16,20 @@
   } = $props();
 
   let promptValues = $state({});
+
+  // Drop submitted/expired prompt values (including secret prompts) promptly.
+  $effect(() => {
+    const active = new Set(prompts.map((p) => p.id));
+    for (const key of Object.keys(promptValues)) {
+      if (!active.has(key)) delete promptValues[key];
+    }
+  });
+
+  function submitPrompt(id) {
+    const value = promptValues[id] || "";
+    delete promptValues[id];
+    onPrompt(id, value);
+  }
 </script>
 
 <aside class="context" class:waiting={view === "cerys" && (approvals.length > 0 || prompts.length > 0)}
@@ -30,9 +44,10 @@
         <input class="prompt-input" type={prompt.secret ? "password" : "text"}
                value={promptValues[prompt.id] || ""}
                oninput={(event) => { promptValues[prompt.id] = event.target.value; }}
+               onkeydown={(event) => { if (event.key === "Enter") { event.preventDefault(); submitPrompt(prompt.id); } }}
                placeholder="Type here…">
         <div class="actions" style="display:flex;gap:6px;margin-top:9px">
-          <button class="btn primary" onclick={() => onPrompt(prompt.id, promptValues[prompt.id] || "")}>
+          <button class="btn primary" onclick={() => submitPrompt(prompt.id)}>
             Submit
           </button>
         </div>

@@ -2315,6 +2315,7 @@ class ModelController:
         self._last_snapshot: dict | None = None
         self._device_history: dict[str, dict[str, list]] = {}
         self._device_instance: tuple | None = None
+        self._clear_gen = 0
 
     def _config_file(self) -> Path:
         return self._config_path or connection_path()
@@ -2492,6 +2493,7 @@ class ModelController:
 
     def snapshot(self) -> dict:
         with self._lock:
+            gen = self._clear_gen
             try:
                 cfg, exists = _load_config(self._config_file())
                 keys = _load_keys(self._keys_file())
@@ -2505,107 +2507,123 @@ class ModelController:
                 cfg = self._effective_config(cfg, discovery)
             now = self._clock()
             if discovery and discovery.get("runner"):
-                return self._runner_snapshot(discovery, cfg, keys, exists, now)
-            try:
-                telemetry_key, _tsource = _credential_info("telemetry", cfg, keys, discovery)
-                metrics_key, _msource = _credential_info("metrics", cfg, keys, discovery)
-            except ValueError as exc:
-                return self._failure_snapshot("disconnected", str(exc), cfg, keys, exists,
-                                              discovery=discovery)
-            client = _Client(cfg, self.timeout)
-            metrics_available = False
-            metrics_status = "unavailable"
-            metrics_error = ""
-            try:
+                if self._last_snapshot is not None and self._last_snapshot.get("source") != "runner":
+                    self._last_snapshot = None
+                is_runner = True
+            else:
+                if self._last_snapshot is not None and self._last_snapshot.get("source") == "runner":
+                    self._last_snapshot = None
+                is_runner = False
                 try:
-                    telemetry_raw = client.get("/v1/telemetry", telemetry_key)
-                    if type(telemetry_raw.get("schema_version")) is not int \
-                            or telemetry_raw.get("schema_version") != 1:
-                        raise FetchError("schema", "incompatible telemetry schema version")
-                    core = sanitize_telemetry(telemetry_raw)
-                except FetchError as exc:
-                    if exc.kind != "not_found":
-                        raise
-                    # Legacy fallback: /metrics + /v1/status, else /v1/status only.
-                    try:
-                        legacy_metrics = client.get("/metrics", metrics_key)
-                    except FetchError as metrics_exc:
-                        if metrics_exc.kind != "not_found":
-                            raise
-                        status_raw = client.get("/v1/status", metrics_key)
-                        core = normalize_status_only(status_raw)
-                        metrics_error = "metrics endpoint unavailable"
-                    else:
-                        status_raw = client.get("/v1/status", metrics_key)
-                        core = normalize_legacy(legacy_metrics, status_raw)
-                        metrics_available = True
-                        metrics_status = "available"
-                else:
-                    try:
-                        extended_metrics = client.get("/metrics", metrics_key)
-                    except FetchError as exc:
-                        if exc.kind == "auth":
-                            metrics_status = "auth_required"
-                            metrics_error = "metrics authorization required"
-                        else:
-                            metrics_status = "unavailable"
-                            metrics_error = exc.message
-                    else:
-                        core = merge_extended(core, extended_metrics)
-                        metrics_available = True
-                        metrics_status = "available"
+                    telemetry_key, _tsource = _credential_info("telemetry", cfg, keys, discovery)
+                    metrics_key, _msource = _credential_info("metrics", cfg, keys, discovery)
+                except ValueError as exc:
+                    return self._failure_snapshot("disconnected", str(exc), cfg, keys, exists,
+                                                  discovery=discovery)
+        if is_runner:
+            return self._runner_snapshot(discovery, cfg, keys, exists, now, gen=gen)
+        client = _Client(cfg, self.timeout)
+        metrics_available = False
+        metrics_status = "unavailable"
+        metrics_error = ""
+        try:
+            try:
+                telemetry_raw = client.get("/v1/telemetry", telemetry_key)
+                if type(telemetry_raw.get("schema_version")) is not int \
+                        or telemetry_raw.get("schema_version") != 1:
+                    raise FetchError("schema", "incompatible telemetry schema version")
+                core = sanitize_telemetry(telemetry_raw)
             except FetchError as exc:
-                if exc.kind == "schema":
-                    state = "incompatible"
-                elif exc.kind == "auth":
-                    state = "auth_required"
+                if exc.kind != "not_found":
+                    raise
+                # Legacy fallback: /metrics + /v1/status, else /v1/status only.
+                try:
+                    legacy_metrics = client.get("/metrics", metrics_key)
+                except FetchError as metrics_exc:
+                    if metrics_exc.kind != "not_found":
+                        raise
+                    status_raw = client.get("/v1/status", metrics_key)
+                    core = normalize_status_only(status_raw)
+                    metrics_error = "metrics endpoint unavailable"
                 else:
-                    state = "disconnected"
+                    status_raw = client.get("/v1/status", metrics_key)
+                    core = normalize_legacy(legacy_metrics, status_raw)
+                    metrics_available = True
+                    metrics_status = "available"
+            else:
+                try:
+                    extended_metrics = client.get("/metrics", metrics_key)
+                except FetchError as exc:
+                    if exc.kind == "auth":
+                        metrics_status = "auth_required"
+                        metrics_error = "metrics authorization required"
+                    else:
+                        metrics_status = "unavailable"
+                        metrics_error = exc.message
+                else:
+                    core = merge_extended(core, extended_metrics)
+                    metrics_available = True
+                    metrics_status = "available"
+        except FetchError as exc:
+            if exc.kind == "schema":
+                state = "incompatible"
+            elif exc.kind == "auth":
+                state = "auth_required"
+            else:
+                state = "disconnected"
+            with self._lock:
                 return self._failure_snapshot(
                     state, exc.message, cfg, keys, exists,
                     metrics_available=metrics_available, metrics_status=metrics_status,
                     metrics_error=metrics_error or exc.message, discovery=discovery)
 
-            payload = _complete_snapshot(core, metrics_available=metrics_available,
-                                         metrics_status=metrics_status,
-                                         metrics_error=metrics_error)
-            payload["model_slots"] = _model_slots_view(discovery, payload)
-            self._record_device_history(payload)
-            sampled = _number(payload.get("sampled_at"))
-            age = _round(now - sampled, 3) if sampled is not None else None
-            state = "connected"
-            error = ""
-            if age is not None and (age > STALE_AFTER_S or age < -5.0):
-                state = "stale"
-                error = "telemetry sample is stale"
+        payload = _complete_snapshot(core, metrics_available=metrics_available,
+                                     metrics_status=metrics_status,
+                                     metrics_error=metrics_error)
+        payload["model_slots"] = _model_slots_view(discovery, payload)
+        sampled = _number(payload.get("sampled_at"))
+        age = _round(now - sampled, 3) if sampled is not None else None
+        state = "connected"
+        error = ""
+        if age is not None and (age > STALE_AFTER_S or age < -5.0):
+            state = "stale"
+            error = "telemetry sample is stale"
+        with self._lock:
+            if self._clear_gen == gen:
+                self._record_device_history(payload)
             payload["connection"] = self._connection_snapshot(
                 cfg, keys, exists, state=state, error=error,
                 sampled_at=sampled, sample_age_s=age,
                 metrics_available=metrics_available, metrics_status=metrics_status,
                 metrics_error=metrics_error, discovery=discovery)
-            self._last_snapshot = copy.deepcopy(payload)
-            return payload
+            if self._clear_gen == gen:
+                self._last_snapshot = copy.deepcopy(payload)
+        return payload
 
-    def _runner_snapshot(self, discovery: dict, cfg: dict, keys: dict, exists: bool, now: float) -> dict:
+    def _runner_snapshot(self, discovery: dict, cfg: dict, keys: dict, exists: bool, now: float,
+                         *, gen: int | None = None) -> dict:
         entry, scripts = discovery["runner"], discovery["scripts"]
-        if self._last_snapshot is not None and self._last_snapshot.get("source") != "runner":
-            self._last_snapshot = None                  # an engine's old numbers aren't this model's
         try:
             state = _cerys_module(scripts, "runners").state(entry)
             hw = _cerys_module(scripts, "model_fit").hardware()
             rows = _cerys_module(scripts, "model_live").rows_of(entry["id"])
         except Exception as exc:  # noqa: BLE001 - a page about a program must not break with it
-            return self._failure_snapshot("disconnected", f"her model can't be looked at ({type(exc).__name__})", cfg, keys, exists, discovery=discovery)
+            with self._lock:
+                return self._failure_snapshot("disconnected", f"her model can't be looked at ({type(exc).__name__})", cfg, keys, exists, discovery=discovery)
         if not state["running"]:
-            return self._failure_snapshot("disconnected", {"ollama": "Ollama isn't running"}.get(entry["runner"], "llama.cpp isn't running"), cfg, keys, exists,
-                                          discovery=discovery)
+            with self._lock:
+                return self._failure_snapshot("disconnected", {"ollama": "Ollama isn't running"}.get(entry["runner"], "llama.cpp isn't running"), cfg, keys, exists,
+                                              discovery=discovery)
         core = runner_core(entry, state, hw, rows, now)
         payload = _complete_snapshot(core, metrics_available=True, metrics_status="available", metrics_error="")
         payload["model_slots"] = {**_model_slots_view(discovery, payload), "target_model": None, "switching": False}
-        self._record_device_history(payload)
-        payload["connection"] = self._connection_snapshot(cfg, keys, exists, state="connected", error="", sampled_at=now, sample_age_s=0,
-                                                          metrics_available=True, metrics_status="available", metrics_error="", discovery=discovery)
-        self._last_snapshot = copy.deepcopy(payload)
+        with self._lock:
+            if gen is None or self._clear_gen == gen:
+                self._record_device_history(payload)
+            payload["connection"] = self._connection_snapshot(cfg, keys, exists, state="connected", error="", sampled_at=now, sample_age_s=0,
+                                                              metrics_available=True, metrics_status="available", metrics_error="", discovery=discovery)
+            if gen is None or self._clear_gen == gen:
+                self._last_snapshot = copy.deepcopy(payload)
         return payload
 
     def live_usage(self, timeout: float = LIVE_USAGE_TIMEOUT) -> dict | None:
@@ -2669,6 +2687,7 @@ class ModelController:
     def clear(self) -> None:
         """Lock / close: forget cached snapshots and in-memory device history."""
         with self._lock:
+            self._clear_gen += 1
             self._last_snapshot = None
             self._device_history.clear()
             self._device_instance = None

@@ -229,7 +229,7 @@
   // tab asks for something every few seconds, so only this window knows whether the owner is still here.
   function idleTooLong() {
     if (!authed || !settingsInfo) return false;
-    if (busy) lastActivityAt = Date.now();         // her answer is still being written
+    if (busy && !approvals.length && !prompts.length) lastActivityAt = Date.now();   // waiting on a human is idle
     return Date.now() - lastActivityAt >= settingsInfo.prefs.autolock_min * 60_000;
   }
 
@@ -254,8 +254,13 @@
     try {
       const result = await transport.request({ type: "heartbeat" });
       if (result && result.unlocked === false) handleLocked();
-      else if (result && "local" in result && (snapshot.local !== result.local || (result.model && snapshot.model !== result.model))) {
-        snapshot = { ...snapshot, local: result.local, model: result.model || snapshot.model };   // switched somewhere else
+      else if (result) {
+        if ("local" in result && (snapshot.local !== result.local || (result.model && snapshot.model !== result.model))) {
+          snapshot = { ...snapshot, local: result.local, model: result.model || snapshot.model };   // switched somewhere else
+        }
+        if (result.busy === false && busy && !approvals.length && !prompts.length && !queued.length) {
+          settleTurn();
+        }
       }
     } catch (error) {
       /* 401 already fires the locked event in the transport */
@@ -297,7 +302,7 @@
         toggleFullscreen();
       } else if (event.key === "F1" && authed) {
         event.preventDefault();
-        send("/help");
+        send("/help").catch(() => {});
       } else if (event.key === "Tab" && event.shiftKey && authed && view === "cerys") {
         event.preventDefault();
         nextMode();
@@ -409,18 +414,25 @@
   async function connect() {
     transport.connect(handleEvent);
     await loadSettings();
+    if (!authed) return;
     if (!openedOnce && settingsInfo) {
       openedOnce = true;
       if (view === "home" && settingsInfo.prefs.start_tab !== "home") setView(settingsInfo.prefs.start_tab);
       if (settingsInfo.prefs.fullscreen && isTauri() && !fullscreen) toggleFullscreen();
     }
     await loadStateStatus();
+    if (!authed) return;
     try {
       const snap = await transport.request({ type: "snapshot" });
-      if (snap) applySnapshot(snap);
+      if (authed && snap) applySnapshot(snap);
     } catch (error) { /* the stream will send one */ }
+    if (!authed) return;
     await loadSurfaces();
-    for (const one of addons) await one.started?.();
+    if (!authed) return;
+    for (const one of addons) {
+      await one.started?.();
+      if (!authed) return;
+    }
     await loadBrainVoice();
   }
 
@@ -959,9 +971,42 @@
   function applySnapshot(snap) {
     snapshot = snap?.model_title ? { ...snap, model: snap.model_title } : snap || {};
     if (snapshot.mode) mode = snapshot.mode;
-    busy = !!snapshot.busy;
+    const nextBusy = !!snapshot.busy;
+    if (!nextBusy && busy) settleTurn({ clearBusy: false });
+    busy = nextBusy;
+    if (Array.isArray(snapshot.approvals)) approvals = snapshot.approvals;
+    if (Array.isArray(snapshot.prompts)) prompts = snapshot.prompts;
     if (Array.isArray(snapshot.queued)) queued = snapshot.queued;
     if (snapshot.btw) applyBtw(snapshot.btw);
+  }
+
+  function settleTurn({ clearBusy = true, markToolsFailed = false } = {}) {
+    if (assistantId) {
+      const index = timeline.findIndex((item) => item.id === assistantId);
+      if (index >= 0) timeline[index] = { ...timeline[index], streaming: false };
+    }
+    const activityIndex = currentActivity();
+    assistantId = null;
+    activeActivityId = null;
+    if (activityIndex >= 0) {
+      const activity = timeline[activityIndex];
+      const tools = activity.tools.map((tool) => (tool.status === "running"
+        ? { ...tool, status: markToolsFailed ? "failed" : "done", output: tool.output || (markToolsFailed ? "stopped" : "") }
+        : tool));
+      timeline[activityIndex] = { ...activity, tools, running: false };
+    }
+    if (turnStartedAt) {
+      const seconds = Math.max(0.1, (Date.now() - turnStartedAt) / 1000);
+      const tokens = liveTurn?.source === "strata"
+        ? Number(liveTurn.tokens || 0)
+        : Math.max(0, completionTokens(snapshot) - turnBaseCompletion);
+      timeline.push({
+        id: nextId(), type: "turn_meta", mode: turnMode || mode,
+        model: turnModel || snapshot?.model || "", seconds, tokens,
+      });
+      turnStartedAt = 0;
+    }
+    if (clearBusy) busy = queued.length > 0;
   }
 
   function completionTokens(snap) {
@@ -1348,32 +1393,7 @@
         pushNotice(event.message || "Error", "error");
         break;
       case "done": {
-        if (assistantId) {
-          const index = timeline.findIndex((item) => item.id === assistantId);
-          if (index >= 0) timeline[index] = { ...timeline[index], streaming: false };
-        }
-        const activityIndex = currentActivity();
-        assistantId = null;
-        activeActivityId = null;
-        if (activityIndex >= 0) {
-          const activity = timeline[activityIndex];
-          timeline[activityIndex] = {
-            ...activity,
-            running: activity.tools.some((tool) => tool.status === "running"),
-          };
-        }
-        if (turnStartedAt) {
-          const seconds = Math.max(0.1, (Date.now() - turnStartedAt) / 1000);
-          const tokens = liveTurn?.source === "strata"
-            ? Number(liveTurn.tokens || 0)
-            : Math.max(0, completionTokens(snapshot) - turnBaseCompletion);
-          timeline.push({
-            id: nextId(), type: "turn_meta", mode: turnMode || mode,
-            model: turnModel || snapshot?.model || "", seconds, tokens,
-          });
-          turnStartedAt = 0;
-        }
-        busy = queued.length > 0;
+        settleTurn();
         stir();
         break;
       }
@@ -1468,6 +1488,10 @@
         handleLocked();
         break;
       case "gateway_exit":
+        settleTurn({ markToolsFailed: true });
+        busy = false;
+        approvals = [];
+        prompts = [];
         pushNotice("The cockpit gateway stopped; restart the cockpit.", "error");
         break;
       case "quit":
@@ -1541,13 +1565,14 @@
 
   async function send(text) {
     const command = String(text || "").trim().toLowerCase();
-    const isBtw = command === "/btw" || command.startsWith("/btw ") || command === "/clearbtw";
-    if (!isBtw) busy = true;
+    const isSide = command === "/btw" || command.startsWith("/btw ") || command === "/clearbtw"
+      || command === "/queue" || command.startsWith("/queue ");
+    if (!isSide) busy = true;
     try {
       await transport.request({ type: "input", text });
     } catch (error) {
       // A Busy rejection means a turn is still running; keep the UI honest.
-      if (!isBtw) busy = /already running/i.test(error?.message || "");
+      if (!isSide) busy = /already running/i.test(error?.message || "");
       pushNotice(error?.message || "Could not send", "error");
       throw error;
     }
@@ -1568,7 +1593,14 @@
   }
 
   async function cancel() {
-    try { await transport.request({ type: "cancel" }); } catch (error) { /* ignore */ }
+    approvals = [];
+    prompts = [];
+    try {
+      await transport.request({ type: "cancel" });
+    } catch (error) {
+      pushNotice(error?.message || "Could not stop the turn", "error");
+    }
+    await refreshSnapshot();
   }
 
   async function nextMode() {
@@ -1579,21 +1611,34 @@
   }
 
   async function resolveApproval(id, allow, always = false) {
+    const removed = approvals.find((item) => item.id === id);
     approvals = approvals.filter((item) => item.id !== id);
     try {
-      await transport.request({ type: "approval", id, allow, ...(always ? { always } : {}) });
-      showToast(always ? "Allowed for this session" : allow ? "Approval signed · one use" : "Denied · audited");
+      const result = await transport.request({ type: "approval", id, allow, ...(always ? { always } : {}) });
+      if (result?.resolved === false) {
+        showToast("Approval already expired");
+      } else {
+        showToast(always ? "Allowed for this session" : allow ? "Approval signed · one use" : "Denied · audited");
+      }
     } catch (error) {
+      if (removed && authed && !/locked/i.test(error?.message || "")) {
+        approvals = [removed, ...approvals.filter((item) => item.id !== id)];
+      }
       pushNotice(error?.message || "Approval failed", "error");
     }
     stir({ force: true });
   }
 
   async function resolvePrompt(id, value) {
+    const removed = prompts.find((item) => item.id === id);
     prompts = prompts.filter((item) => item.id !== id);
     try {
-      await transport.request({ type: "prompt", id, value });
+      const result = await transport.request({ type: "prompt", id, value });
+      if (result?.resolved === false) showToast("Prompt already expired");
     } catch (error) {
+      if (removed && authed && !/locked/i.test(error?.message || "")) {
+        prompts = [removed, ...prompts.filter((item) => item.id !== id)];
+      }
       pushNotice(error?.message || "Prompt failed", "error");
     }
   }
@@ -1835,7 +1880,7 @@
               thinktankRun={ttRunId} onThinkTankSection={setThinkTankSection}
               onThinkTankRun={openThinkTankRun} onThinkTankRefresh={refreshThinkTank}
               model={modelSnapshot} modelSection={modelSection} modelFrozen={modelFrozen}
-              onModelSection={setModelSection}
+              onModelSection={setModelSection} onModelRefresh={refreshModelNow}
               planner={plannerInfo} {plannerSection} onPlannerSection={setPlannerSection}
               onPlannerDay={(day) => setPlannerSection("calendar", { day })}
               onPlannerTag={(tag) => setPlannerSection("notes", { tag })}
@@ -1912,7 +1957,7 @@
           <div class="editor-cache editor-cache"
                class:hidden={view !== "editor"}
                aria-hidden={view !== "editor"}>
-            <EditorPane {theme}
+            <EditorPane {theme} visible={view === "editor"}
                         onInfo={editorInfo} onTree={editorTree}
                         onRead={editorRead} onWrite={editorWrite}
                         onMkdir={editorMkdir} onRename={editorRename}

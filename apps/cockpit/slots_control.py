@@ -396,6 +396,11 @@ class ModelSlots:
             raise ValueError("she is switching models now; wait until it is done")
         if self._setup["running"]:
             raise ValueError("a model is being set up now; wait until it is done, or cancel it")
+        care = getattr(self.host, "care", None)
+        if care is not None:
+            with care._lock:
+                if care._job["running"]:
+                    raise ValueError("a model job is running now; wait until it is done, or stop it")
 
     # -- API models ---------------------------------------------------------
     @staticmethod
@@ -516,7 +521,10 @@ class ModelSlots:
             self._setup["line"] = "cancelling, and removing what it had made"
             stop = self._stop
         if stop is not None:
-            stop()
+            try:
+                stop()
+            except OSError:
+                pass
         return self.get()
 
     def close(self) -> None:
@@ -524,7 +532,10 @@ class ModelSlots:
         with self._lock:
             self._cancelled, stop = True, self._stop
         if stop is not None:
-            stop()
+            try:
+                stop()
+            except OSError:
+                pass
 
     def _emit_setup(self, state: str) -> None:
         with self._lock:
@@ -589,11 +600,19 @@ class ModelSlots:
             try:
                 self._refresh_session()            # the Repl and the top bar show what she runs now, whatever happened
             finally:
-                self._emit("failed" if error else "done")
-                self.host.release()
+                try:
+                    self._emit("failed" if error else "done")
+                finally:
+                    self.host.release()
 
-        self._emit("working")
-        threading.Thread(target=run, name="cockpit-model-switch", daemon=True).start()
+        try:
+            self._emit("working")
+            threading.Thread(target=run, name="cockpit-model-switch", daemon=True).start()
+        except Exception:
+            with self._lock:
+                self._job.update(running=False, line="", error="could not start switch")
+            self.host.release()
+            raise
 
 
 def dispatch_slots(slots: ModelSlots, kind: str, data: dict) -> dict:

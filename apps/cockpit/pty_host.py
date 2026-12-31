@@ -161,6 +161,7 @@ class _Session:
         self.rows = 24
         self._closed = False
         self._lock = threading.Lock()
+        self._input_lock = threading.Lock()
         # Some interactive shells run a startup animation (fastfetch, an
         # Oh-My-Posh splash, a banner) that treats *any* key as "dismiss" and
         # swallows the bytes already queued.  The first human input therefore
@@ -253,6 +254,7 @@ class PtyHost:
         self.resolver = resolver or get_surface
         self._lock = threading.Lock()
         self._sessions: dict[str, _Session] = {}
+        self._close_gen = 0
 
     # -- lifecycle ------------------------------------------------------
     def open(self, surface_id: str, *, cols: object = 80,
@@ -271,6 +273,7 @@ class PtyHost:
                 "the integrated terminal needs a POSIX PTY; "
                 "the Windows ConPTY backend is planned")
         with self._lock:
+            close_gen = self._close_gen
             # A close request can race the pump thread; reap finished sessions
             # before treating the limit as real. Otherwise a Restart after a
             # failed close reports "too many terminal sessions" even though
@@ -297,8 +300,8 @@ class PtyHost:
         if not cwd.is_dir():
             cwd = Path.home()
         master, slave = pty.openpty()
-        os.set_blocking(master, False)
         try:
+            os.set_blocking(master, False)
             _winsize(master, height, width)
             process = subprocess.Popen(
                 [sys.executable, "-c", _TTY_HELPER, *command],
@@ -314,14 +317,34 @@ class PtyHost:
             os.close(master)
             os.close(slave)
             raise PtyUnavailable(f"could not start the shell: {exc}") from exc
+        except BaseException:
+            os.close(master)
+            os.close(slave)
+            raise
         os.close(slave)
 
         session_id = secrets.token_hex(8)
         session = _Session(session_id, surface, master, process)
         session.cols = width
         session.rows = height
+        rejected = None
         with self._lock:
-            self._sessions[session_id] = session
+            for stale_id, stale in list(self._sessions.items()):
+                if stale.closed or stale.process.poll() is not None:
+                    self._sessions.pop(stale_id, None)
+            if self._close_gen != close_gen:
+                rejected = "terminal session closed during open"
+            elif len(self._sessions) >= MAX_SESSIONS:
+                rejected = "a previous terminal session is still closing; try Restart"
+            else:
+                self._sessions[session_id] = session
+        if rejected is not None:
+            session.close()
+            try:
+                os.close(master)
+            except OSError:
+                pass
+            raise PtyUnavailable(rejected)
         threading.Thread(
             target=self._pump, args=(session,),
             name=f"cockpit-pty-{surface.id}", daemon=True,
@@ -399,24 +422,25 @@ class PtyHost:
 
     def input(self, session_id: str, text: str) -> dict:
         session = self._get(session_id)
-        if session._needs_startup_guard:
-            session._needs_startup_guard = False
-            try:
-                # If the human typed before the shell drew anything, give it a
-                # moment to print its banner/prompt; otherwise the animation
-                # and the human's first word can arrive in the same read().
-                deadline = time.monotonic() + 0.5
-                while not session._output_seen and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                # Ignore an animation that is already gone: Ctrl-U is a
-                # line-kill at an interactive prompt, so an empty line is
-                # unchanged. Give the animation a moment to consume it before
-                # the human's characters arrive in a separate write.
-                session.write("\x15")
-                time.sleep(0.12)
-            except (OSError, ValueError):
-                pass
-        session.write(text)
+        with session._input_lock:
+            if session._needs_startup_guard:
+                session._needs_startup_guard = False
+                try:
+                    # If the human typed before the shell drew anything, give it a
+                    # moment to print its banner/prompt; otherwise the animation
+                    # and the human's first word can arrive in the same read().
+                    deadline = time.monotonic() + 0.5
+                    while not session._output_seen and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    # Ignore an animation that is already gone: Ctrl-U is a
+                    # line-kill at an interactive prompt, so an empty line is
+                    # unchanged. Give the animation a moment to consume it before
+                    # the human's characters arrive in a separate write.
+                    session.write("\x15")
+                    time.sleep(0.12)
+                except (OSError, ValueError):
+                    pass
+            session.write(text)
         return {"accepted": True}
 
     def resize(self, session_id: str, cols: object, rows: object) -> dict:
@@ -431,6 +455,7 @@ class PtyHost:
 
     def close_all(self) -> None:
         with self._lock:
+            self._close_gen += 1
             sessions = list(self._sessions.values())
         for session in sessions:
             session.close()

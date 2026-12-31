@@ -70,6 +70,12 @@ fn paths() -> io::Result<(PathBuf, PathBuf, PathBuf)> {
         .map(PathBuf::from)
         .unwrap_or_else(|| repo.join("apps/cockpit/stdio.py"));
     let python = std::env::var_os("CERYS_APP_PYTHON").map(PathBuf::from).unwrap_or_else(|| {
+        let desk_venv = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|home| home.join(".local/share/cerys/desk-venv/bin/python"));
+        if let Some(venv) = desk_venv.filter(|p| p.is_file()) {
+            return venv;
+        }
         let venv = repo.join("apps/cerys/venv/bin/python");
         if venv.is_file() {
             venv
@@ -128,6 +134,15 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
         println!("cerys-cockpit {}", env!("CARGO_PKG_VERSION"));
         return;
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+        && (std::env::var_os("WAYLAND_DISPLAY").is_some()
+            || std::path::Path::new("/sys/module/nvidia").exists())
+    {
+        // WebKitGTK's DMA-BUF renderer segfaults in ThreadedCompositor on Linux Wayland/NVIDIA
+        // (e.g. Hyprland + NVIDIA open driver). Keep explicit env overrides working.
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![cockpit_command])

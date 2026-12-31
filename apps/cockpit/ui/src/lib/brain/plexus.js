@@ -496,13 +496,58 @@ export function createBrain(canvas, { reducedMotion = false } = {}) {
   const shaper = createShaper(geo, { reducedMotion });
   const sparkSys = createSparks(geo, () => shaper.topology());
   let gl = null;
+  let draw = null;
+  let contextLost = false;
+  // Probe WebGL shader compile on a detached canvas first, because calling
+  // getContext("webgl") on the live canvas locks it out of getContext("2d")
+  // forever if shader compile/link fails.
+  let canWebgl = false;
   try {
-    gl = canvas.getContext("webgl", { alpha: false, antialias: true, depth: false, stencil: false,
+    const probe = document.createElement("canvas");
+    const pgl = probe.getContext("webgl", { alpha: false, antialias: true, depth: false, stencil: false,
       premultipliedAlpha: false, powerPreference: "high-performance" });
+    if (pgl) {
+      const p1 = compile(pgl, PLEXUS_VS, PLEXUS_FS);
+      const p2 = compile(pgl, SPARK_VS, SPARK_FS);
+      pgl.deleteProgram(p1);
+      pgl.deleteProgram(p2);
+      pgl.getExtension("WEBGL_lose_context")?.loseContext();
+      canWebgl = true;
+    }
   } catch (error) {
-    gl = null;
+    canWebgl = false;
   }
-  const draw = gl ? webglRenderer(gl, geo, shaper) : canvasRenderer(canvas, geo);
+  if (canWebgl) {
+    try {
+      gl = canvas.getContext("webgl", { alpha: false, antialias: true, depth: false, stencil: false,
+        premultipliedAlpha: false, powerPreference: "high-performance" });
+      if (gl) draw = webglRenderer(gl, geo, shaper);
+    } catch (error) {
+      gl = null;
+      draw = null;
+    }
+  }
+  if (!draw) {
+    gl = null;
+    draw = canvasRenderer(canvas, geo);
+  }
+  const onContextLost = (event) => {
+    event.preventDefault();
+    contextLost = true;
+  };
+  const onContextRestored = () => {
+    if (dead || !gl) return;
+    try {
+      draw = webglRenderer(gl, geo, shaper);
+      contextLost = false;
+    } catch (error) {
+      contextLost = true;
+    }
+  };
+  if (gl) {
+    canvas.addEventListener("webglcontextlost", onContextLost);
+    canvas.addEventListener("webglcontextrestored", onContextRestored);
+  }
   let raf = 0;
   let last = performance.now() / 1000;
   let width = 0;
@@ -525,6 +570,7 @@ export function createBrain(canvas, { reducedMotion = false } = {}) {
   function frame() {
     if (dead) return;
     raf = requestAnimationFrame(frame);
+    if (contextLost || (gl && gl.isContextLost?.())) return;
     const now = performance.now() / 1000;
     const dt = Math.min(0.05, Math.max(0, now - last));
     last = now;
@@ -586,6 +632,10 @@ export function createBrain(canvas, { reducedMotion = false } = {}) {
       dead = true;
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
+      if (gl) {
+        canvas.removeEventListener("webglcontextlost", onContextLost);
+        canvas.removeEventListener("webglcontextrestored", onContextRestored);
+      }
       observer?.disconnect();
       draw.destroy();
     },

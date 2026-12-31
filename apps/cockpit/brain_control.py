@@ -128,12 +128,19 @@ def _write_private(path: Path, data: dict) -> None:
     if len(raw) > BOARD_MAX_BYTES:
         raise ValueError("the board is too big to save; clear some of it")
     fd, tmp = tempfile.mkstemp(prefix=".brain-", dir=str(path.parent))
+    owned = True
     try:
         os.fchmod(fd, 0o600)
+        owned = False
         with os.fdopen(fd, "wb") as fh:
             fh.write(raw)
         os.replace(tmp, path)
     except BaseException:
+        if owned:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         try:
             os.unlink(tmp)
         except OSError:
@@ -383,14 +390,15 @@ class BrainController:
         return self._feed
 
     def _voice_obj(self):
-        if self._voice is None:
-            mod = self._module()
-            try:
-                self._voice = mod.VoiceChat(self._emit, before_mic=_quiet_desk_ears, barge=self._barge_wanted(),
-                                            on_say=self._on_say, on_heard=self._on_heard)
-            except TypeError:                   # an older Cerys without the hooks: voice mode as before
-                self._voice = mod.VoiceChat(self._emit, before_mic=_quiet_desk_ears, barge=False)
-        return self._voice
+        with self._lock:
+            if self._voice is None:
+                mod = self._module()
+                try:
+                    self._voice = mod.VoiceChat(self._emit, before_mic=_quiet_desk_ears, barge=self._barge_wanted(),
+                                                on_say=self._on_say, on_heard=self._on_heard)
+                except TypeError:                   # an older Cerys without the hooks: voice mode as before
+                    self._voice = mod.VoiceChat(self._emit, before_mic=_quiet_desk_ears, barge=False)
+            return self._voice
 
     def _client(self):
         return self._module().BrainClient(client="cerys-desktop")
@@ -417,10 +425,13 @@ class BrainController:
         one doesn't repeat), in memory."""
         if not self.prefs().get("keywords", True):
             return
-        words = keywords(text, self._kw_recent)
+        with self._lock:
+            recent = tuple(self._kw_recent)
+        words = keywords(text, recent)
         if not words:
             return
-        self._kw_recent.extend(w["word"].lower() for w in words)
+        with self._lock:
+            self._kw_recent.extend(w["word"].lower() for w in words)
         self._emit({"type": "brain_words", "event": "say", "words": words,
                     "seconds": round(max(0.0, min(float(seconds or 0), 60.0)), 2)})
 
@@ -433,7 +444,8 @@ class BrainController:
             return None
         if cmd == "on" and not self.prefs().get("keywords", True):
             self.prefs_set({"keywords": True})
-        self._kw_recent.clear()
+        with self._lock:
+            self._kw_recent.clear()
         self._emit({"type": "brain_words", "event": cmd})
         return {"say": VOICE_REPLIES[cmd], "then": "stop" if cmd == "end" else None}
 
@@ -573,22 +585,24 @@ class BrainController:
         return {"deleted": True, "board": board}
 
     def prefs(self) -> dict:
-        if self._prefs is None:                 # read once (her keywords ask on every sentence), then kept current
-            self._prefs = clean_prefs(_read_private(prefs_path()))
-        return dict(self._prefs)
+        with self._lock:
+            if self._prefs is None:                 # read once (her keywords ask on every sentence), then kept current
+                self._prefs = clean_prefs(_read_private(prefs_path()))
+            return dict(self._prefs)
 
     def prefs_set(self, data: dict) -> dict:
-        prefs = self.prefs()
-        for key in ("nudges", "keywords", "barge"):
-            if key in data:
-                prefs[key] = data.get(key) is True
-        if "return_min" in data:
-            prefs = clean_prefs({**prefs, "return_min": data.get("return_min")})
-        _write_private(prefs_path(), prefs)
-        self._prefs = dict(prefs)
-        if "barge" in data and self._voice is not None and hasattr(self._voice, "barge"):
-            self._voice.barge = self._barge_wanted()     # from the next time voice mode starts
-        return prefs
+        with self._lock:
+            prefs = self.prefs()
+            for key in ("nudges", "keywords", "barge"):
+                if key in data:
+                    prefs[key] = data.get(key) is True
+            if "return_min" in data:
+                prefs = clean_prefs({**prefs, "return_min": data.get("return_min")})
+            _write_private(prefs_path(), prefs)
+            self._prefs = dict(prefs)
+            if "barge" in data and self._voice is not None and hasattr(self._voice, "barge"):
+                self._voice.barge = self._barge_wanted()     # from the next time voice mode starts
+            return prefs
 
     def board_send(self, text: object, image: object = None) -> dict:
         """Show her the board: its text and (optionally) the drawing as a PNG, in her chat. Her answer comes back as a
@@ -608,27 +622,29 @@ class BrainController:
             raise ValueError("the board is empty: write or draw something first")
         if self._module() is None:
             raise ValueError(self.error or "her brain link isn't available here")
+        holder: dict = {}
         with self._board_lock:
             if self._sending:
                 raise ValueError("she's still reading the board")
-            self._sending = True
-            self._send_holder = {}
             board = clean_board(_read_board())
             board["thread"] = clean_thread(board["thread"] + [{"who": "you", "text": text or "(my sketch)",
                                                                "at": _now(), "sketch": bool(image)}])
             board["updated_at"] = _now()
-            try:
-                _write_board(board)
-            except Exception:
-                self._sending = False
-                raise
+            _write_board(board)
+            self._sending = True
+            self._send_holder = holder
         prompt = ("[From the sketchboard in Cerys Desktop's Brain"
                   + (", with my drawing attached" if image else "")
                   + ". Your answer is written back on the board: a few plain sentences, no Markdown.]\n" + (text or "What do you make of my sketch?"))
-        holder = self._send_holder
         self._emit({"type": "brain_board", "event": "sending", "thread": board["thread"]})      # before she starts: a quick answer must not come first
-        threading.Thread(target=self._send_turn, args=(prompt, image, holder), name="cerys-board-send",
-                         daemon=True).start()
+        try:
+            threading.Thread(target=self._send_turn, args=(prompt, image, holder), name="cerys-board-send",
+                             daemon=True).start()
+        except Exception:
+            with self._board_lock:
+                if self._send_holder is holder:
+                    self._sending = False
+            raise
         return {"sending": True, "thread": board["thread"]}
 
     def _send_turn(self, prompt: str, image: str | None, holder: dict, continue_after: int | None = None) -> None:
@@ -658,23 +674,31 @@ class BrainController:
         except Exception as exc:               # noqa: BLE001 - BrainError and friends: say so on the board
             error = str(exc)[:200] or type(exc).__name__
         text = CUES.sub("", "".join(reply)).strip()
+        thread: list[dict] = []
         with self._board_lock:
-            self._sending = False
+            if self._send_holder is holder:
+                self._sending = False
             if holder.get("cancelled"):
                 return
-            board = clean_board(_read_board())
-            if text:
-                board["thread"] = clean_thread(board["thread"] + [{"who": "cerys", "text": text[:BOARD_MAX_REPLY],
-                                                                   "at": _now()}])
-                board["updated_at"] = _now()
-                try:
-                    _write_board(board)
-                except Exception as exc:       # noqa: BLE001
-                    error = error or f"couldn't save her answer ({exc})"
+            try:
+                board = clean_board(_read_board())
+            except Exception as exc:               # noqa: BLE001 - locked or unreadable board
+                error = error or f"couldn't read the board ({exc})"
+                board = None
+            if board is not None:
+                if text:
+                    board["thread"] = clean_thread(board["thread"] + [{"who": "cerys", "text": text[:BOARD_MAX_REPLY],
+                                                                       "at": _now()}])
+                    board["updated_at"] = _now()
+                    try:
+                        _write_board(board)
+                    except Exception as exc:       # noqa: BLE001
+                        error = error or f"couldn't save her answer ({exc})"
+                thread = board["thread"]
         if error and not text:
             self._emit({"type": "brain_board", "event": "error", "text": error})
         else:
-            self._emit({"type": "brain_board", "event": "reply", "text": text, "thread": board["thread"],
+            self._emit({"type": "brain_board", "event": "reply", "text": text, "thread": thread,
                         "error": error})
 
     def _card(self, ev: dict) -> dict:
@@ -701,24 +725,36 @@ class BrainController:
             return result
         result = {"id": pid, "ok": ok, "text": ("Confirmed" if ok else "Confirmation failed") if allow else "Cancelled"}
         self._emit({"type": "brain_voice", "event": "pending_done", **result})
-        if allow and isinstance(r, dict) and r.get("can_continue") and not self._sending:
+        if allow and isinstance(r, dict) and r.get("can_continue"):
+            holder: dict | None = None
             with self._board_lock:
-                self._sending = True
-                self._send_holder = {}
-            threading.Thread(target=self._send_turn, args=("", None, self._send_holder, pid),
-                             name="cerys-board-continue", daemon=True).start()
+                if not self._sending:
+                    self._sending = True
+                    holder = {}
+                    self._send_holder = holder
+            if holder is not None:
+                try:
+                    threading.Thread(target=self._send_turn, args=("", None, holder, pid),
+                                     name="cerys-board-continue", daemon=True).start()
+                except Exception:
+                    with self._board_lock:
+                        if self._send_holder is holder:
+                            self._sending = False
+                    raise
         return result
 
     def _stop_send(self) -> None:
-        holder = self._send_holder
-        if self._sending:
+        with self._board_lock:
+            if not self._sending:
+                return
+            holder = self._send_holder
             holder["cancelled"] = True
-            closer = getattr(self._module(), "close_stream", None) if self._link is not None else None
-            if callable(closer):
-                try:
-                    closer(holder)
-                except Exception:              # noqa: BLE001
-                    pass
+        closer = getattr(self._module(), "close_stream", None) if self._link is not None else None
+        if callable(closer):
+            try:
+                closer(holder)
+            except Exception:              # noqa: BLE001
+                pass
 
     def close(self) -> None:
         """Lock / quit: voice mode off (the mic closes), stop watching, and stop a sketchboard send mid-answer."""

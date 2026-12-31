@@ -108,7 +108,10 @@ class GateScreen(ModalScreen[bool]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "cancel":
-            self.action_cancel()
+            if self.allow_cancel:
+                self.action_cancel()
+            else:
+                self.app.exit()
         else:
             self._submit()
 

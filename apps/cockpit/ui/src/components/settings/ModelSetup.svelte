@@ -53,7 +53,7 @@
 {#if name || setup.running || result || failed}
   <div class="scan-card setup-card" bind:this={card}>
     <div class="scan-card-head">
-      <div class="grow"><h2>{setup.running ? `Setting up ${setup.title}` : result?.done ? `${result.title} is ready` : `Set up ${plan?.model.title || setup.title || "a model"}`}</h2></div>
+      <div class="grow"><h2>{setup.running ? `Setting up ${setup.title}` : result?.done ? `${result.title} is ready` : `Set up ${plan?.model?.title || setup.title || "a model"}`}</h2></div>
       {#if setup.running}<button class="btn sm danger" onclick={cancel}>Cancel</button>
       {:else}<button class="btn sm ghost" onclick={close}>Close</button>{/if}
     </div>

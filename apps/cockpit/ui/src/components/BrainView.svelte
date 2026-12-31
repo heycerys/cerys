@@ -337,32 +337,41 @@
     }
   }
 
+  let gone = false;
+
   async function load() {
     try {
       const st = await onCommand({ type: "brain_state" });
+      if (gone) return;
       available = st?.available !== false;
       unavailable = st?.error || "";
       cards = st?.voice?.pending || [];
       barge = st?.barge === true;
       bargeLive = st?.barge_live === true;
-      if (available) await onCommand({ type: "brain_watch", on: true });
+      if (available && !gone) await onCommand({ type: "brain_watch", on: true });
     } catch (error) {
+      if (gone) return;
       available = false;
       unavailable = error?.message || "Her brain link isn't available here.";
     }
+    if (gone) return;
     try {
       const b = await onCommand({ type: "brain_board" });
+      if (gone) return;
       prefs = b?.prefs || prefs;
       boardStrokes = b?.board?.strokes || [];
     } catch {
       /* the board is optional */
     }
+    if (gone) return;
     try {
       const v = await onCommand({ type: "brain_voices" });
+      if (gone) return;
       voices = v?.voices || [];
       if (!picking) currentVoice = v?.current || "";
       voiceNote = v?.available === false ? (v?.error || "Her voices aren't available") : "";
     } catch (error) {
+      if (gone) return;
       voiceNote = error?.message || "Her voices aren't available";
     }
   }
@@ -442,6 +451,7 @@
     const leftScreen = () => { if (document.hidden) kwEnd(); };   // you left the screen: the conversation is over
     document.addEventListener("visibilitychange", leftScreen);
     return () => {
+      gone = true;
       onSink(null);
       window.removeEventListener("keydown", keys, true);
       document.removeEventListener("visibilitychange", leftScreen);

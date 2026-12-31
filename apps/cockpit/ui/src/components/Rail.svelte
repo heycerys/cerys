@@ -28,6 +28,7 @@
     modelSection = "overview",
     modelFrozen = false,
     onModelSection = () => {},
+    onModelRefresh = () => {},
     planner = null,
     plannerSection = "calendar",
     onPlannerSection = () => {},
@@ -55,7 +56,7 @@
 {:else if view === "model"}
   <aside class="rail rail-flush" aria-label="Model">
     <ModelRail snapshot={model} section={modelSection} frozen={modelFrozen}
-               onSection={onModelSection} />
+               onSection={onModelSection} onRefresh={onModelRefresh} />
   </aside>
 {:else if view === "planner"}
   <aside class="rail rail-flush" aria-label="Planner">

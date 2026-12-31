@@ -25,6 +25,7 @@
 
   let {
     theme = "moonsilk",
+    visible = true,
     onInfo = async () => ({}),
     onTree = async () => ({ entries: [] }),
     onRead = async () => ({ text: "" }),
@@ -840,6 +841,7 @@
     resizeStart = { y: event.clientY, height: terminalHeight };
     window.addEventListener("pointermove", resizeMove);
     window.addEventListener("pointerup", resizeEnd);
+    window.addEventListener("pointercancel", resizeEnd);
   }
 
   function resizeMove(event) {
@@ -852,9 +854,11 @@
     resizeStart = null;
     window.removeEventListener("pointermove", resizeMove);
     window.removeEventListener("pointerup", resizeEnd);
+    window.removeEventListener("pointercancel", resizeEnd);
   }
 
   function onKey(event) {
+    if (!visible) return;
     const mod = event.metaKey || event.ctrlKey;
     const inTerminal = !!event.target?.closest?.(".xterm");
     if (mod && (event.key === "`" || event.code === "Backquote")) {
@@ -897,6 +901,7 @@
     window.removeEventListener("resize", scheduleMinimap);
     window.removeEventListener("pointermove", resizeMove);
     window.removeEventListener("pointerup", resizeEnd);
+    window.removeEventListener("pointercancel", resizeEnd);
     clearTimeout(searchTimer);
     if (minimapFrame) cancelAnimationFrame(minimapFrame);
     destroyEditor();

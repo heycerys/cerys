@@ -66,7 +66,8 @@ class AgentView:
         except ValueError as exc:
             return {"available": False, "error": str(exc), "agents": [], "settings": {"on": True, "details": False, "hidden": []}, "now": time.time()}
         rows = [{**{k: a.get(k) for k in FIELDS}, "steps": [{k: s.get(k) for k in STEP} for s in a.get("steps") or []]} for a in data.get("agents") or []]
-        return {"available": True, "error": "", "agents": rows, "settings": data["settings"], "now": data.get("now") or time.time()}
+        settings = data.get("settings") if isinstance(data.get("settings"), dict) else {"on": True, "details": False, "hidden": []}
+        return {"available": True, "error": "", "agents": rows, "settings": settings, "now": data.get("now") or time.time()}
 
     def set(self, data: dict) -> dict:
         change: dict[str, Any] = {}

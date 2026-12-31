@@ -182,6 +182,7 @@
     off.width = W;
     off.height = H;
     const g = off.getContext("2d");
+    if (!g) return "";
     paint(g, 1, 1, "#0d0b18");
     return off.toDataURL("image/png");
   }

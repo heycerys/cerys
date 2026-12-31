@@ -272,9 +272,7 @@ class EntryGate:
     def username(self) -> str:
         try:
             return str(_read_json(self.credentials).get("username") or "owner")
-        except FileNotFoundError:
-            return "owner"
-        except json.JSONDecodeError:
+        except (FileNotFoundError, json.JSONDecodeError, AuthError, OSError):
             return "owner"
 
     def enrol(self, username: str, password: str) -> None:
@@ -389,9 +387,12 @@ class EntryGate:
     def retry_after(self) -> float:
         try:
             data = _read_json(self.attempts)
-        except FileNotFoundError:
+        except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError, AuthError, OSError):
             return 0.0
-        until = float(data.get("locked_until") or 0)
+        try:
+            until = float(data.get("locked_until") or 0)
+        except (TypeError, ValueError):
+            return 0.0
         return max(0.0, until - self._clock())
 
     def attempt(self, check: Callable[[], bool]) -> None:
@@ -419,7 +420,7 @@ class EntryGate:
             fcntl.flock(lock_fd, fcntl.LOCK_EX)
             try:
                 data = _read_json(self.attempts)
-            except FileNotFoundError:
+            except (FileNotFoundError, json.JSONDecodeError, ValueError, TypeError, AuthError, OSError):
                 data = {}
             failures = int(data.get("failures") or 0) + 1
             backoff = min(MAX_BACKOFF, 2 ** (failures - 1))
@@ -502,6 +503,9 @@ def prompt_login(gate: EntryGate | None = None, *,
         while True:
             first = read_secret("Password: ")
             second = read_secret("Repeat password: ")
+            if first != second:
+                print("  passwords do not match", file=out)
+                continue
             try:
                 gate.enrol(username, first)
                 return gate.verify(first)

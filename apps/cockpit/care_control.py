@@ -214,11 +214,20 @@ class ModelCare:
             try:
                 self.host.slots._refresh_session()
             finally:
-                self._emit("failed" if error else "stopped" if stopped else "done")
-                self.host.release()
+                try:
+                    self._emit("failed" if error else "stopped" if stopped else "done")
+                finally:
+                    self.host.release()
 
-        self._emit("working")
-        threading.Thread(target=run, name="cockpit-model-care", daemon=True).start()
+        try:
+            self._emit("working")
+            threading.Thread(target=run, name="cockpit-model-care", daemon=True).start()
+        except Exception:
+            with self._lock:
+                self._job.update(running=False, line="", error="could not start job")
+                self._stop = None
+            self.host.release()
+            raise
         return self._with_job({})
 
     def stop(self) -> dict:
@@ -230,7 +239,10 @@ class ModelCare:
             self._job["line"] = "stopping, and putting her own model back"
             stop = self._stop
         if stop is not None:
-            stop()
+            try:
+                stop()
+            except OSError:
+                pass
         self._emit("working")
         return self._with_job({})
 
@@ -238,7 +250,10 @@ class ModelCare:
         with self._lock:
             self._stopping, stop = True, self._stop
         if stop is not None:
-            stop()
+            try:
+                stop()
+            except OSError:
+                pass
 
     def _emit(self, state: str) -> None:
         self.hub.publish({"type": "model_care", "state": state, **self._with_job({})})

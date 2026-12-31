@@ -698,6 +698,7 @@ def cmd_workspace(argv: list[str]) -> int:
         except WorkspaceError as exc:
             print(f"workspace: {exc}", file=sys.stderr)
             return 2
+        start_guardian()
         print(f"workspace · {message} · opened {count} kitty tabs "
               "over the same tmux server")
         return 0
@@ -840,7 +841,7 @@ def cmd_cockpit(argv: list[str]) -> int:
                     return got.returncode
             print("cockpit: building the desktop shell (this takes a while)…")
             lock = ["--", "--locked"]
-            result = subprocess.run([npm, *COCKPIT_BUILD_ARGS, *lock, *([] if args.release else ["--debug"])], cwd=str(ROOT))
+            result = subprocess.run([npm, *COCKPIT_BUILD_ARGS, *([] if args.release else ["--debug"]), *lock], cwd=str(ROOT))
         except OSError as exc:
             print(f"cockpit: build failed: {exc}", file=sys.stderr)
             return 2
@@ -877,6 +878,12 @@ def cmd_cockpit(argv: list[str]) -> int:
     env.setdefault("CERYS_APP_WORKDIR", str(launch_cwd))
     env["CERYS_APP_ROOT"] = str(ROOT)            # the window may have been built on another computer: it can't know where it lies
     env["CERYS_APP_COCKPIT_LOG"] = "1"           # what the gateway says on stderr belongs in this terminal, or in the log below
+    if sys.platform.startswith("linux") and (
+        env.get("WAYLAND_DISPLAY") or Path("/sys/module/nvidia").exists()
+    ):
+        # WebKitGTK's DMA-BUF renderer segfaults in ThreadedCompositor on Wayland/NVIDIA;
+        # setdefault lets a user opt back in via WEBKIT_DISABLE_DMABUF_RENDERER=0.
+        env.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
     if args.fullscreen:
         env["CERYS_APP_COCKPIT_FULLSCREEN"] = "1"
     if args.demo:
@@ -1124,6 +1131,9 @@ def main(argv: list[str] | None = None) -> int:
     if raw and raw[0] == "state":
         from shared.state_cli import main as state_main
         return state_main(raw[1:])
+    if raw and raw[0] == "auth":
+        from shared.auth.cli import main as auth_main
+        return auth_main(raw[1:])
 
     ap = argparse.ArgumentParser(prog="cerys-desktop",
                                  description="Cerys Desktop launcher and workspace")

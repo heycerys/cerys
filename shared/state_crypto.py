@@ -288,26 +288,37 @@ def key_home(root: Path | str | None = None) -> Path:
 
 
 def key_path(root: Path | str | None = None) -> Path:
-    override = os.environ.get("CERYS_APP_STATE_KEY_FILE")
-    if override:
-        return Path(override).expanduser()
+    if root is None:
+        override = os.environ.get("CERYS_APP_STATE_KEY_FILE")
+        if override:
+            return Path(override).expanduser()
     return state_root(root) / "keys" / "state.key"
 
 
 def runtime_key_path(root: Path | str | None = None) -> Path:
-    override = os.environ.get("CERYS_APP_STATE_RUNTIME_KEY")
-    if override:
-        return Path(override).expanduser()
+    if root is None:
+        override = os.environ.get("CERYS_APP_STATE_RUNTIME_KEY")
+        if override:
+            return Path(override).expanduser()
     return key_home(root) / "state.key"
 
 
 def _drop_from_disk(root: Path | str | None = None) -> bool:
     """Remove an opened key that an older version left on the disk."""
     old = state_root(root) / "state.key"
-    if old == runtime_key_path(root) or not (old.is_file() or old.is_symlink()):
+    if not (old.is_file() or old.is_symlink()):
         return False
-    old.unlink()
-    return True
+    try:
+        runtime = runtime_key_path(root)
+        if old.resolve() == runtime.resolve():
+            return False
+    except (StateCryptoError, OSError):
+        pass
+    try:
+        old.unlink()
+        return True
+    except FileNotFoundError:
+        return False
 
 
 def _ensure_dir(path: Path) -> None:
@@ -329,8 +340,10 @@ def _write_private(path: Path, data: bytes) -> None:
     if path.is_symlink():
         raise StateCryptoError("state file must not be a symlink")
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    owned = True
     try:
         os.fchmod(fd, 0o600)
+        owned = False
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
@@ -338,6 +351,11 @@ def _write_private(path: Path, data: bytes) -> None:
         os.replace(tmp, path)
         os.chmod(path, 0o600)
     finally:
+        if owned:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         try:
             os.unlink(tmp)
         except OSError:
@@ -405,7 +423,7 @@ def rewrap_state_key(old_password: str, new_password: str, commit: Callable[[], 
     path = key_path(root)
     before = _read_private(path)
     key = unwrap_key(old_password, before)
-    staged = path.with_name(path.name + ".new")
+    staged = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.new")
     try:
         _write_private(staged, wrap_key(new_password, key))
         if unwrap_key(new_password, _read_private(staged)) != key:
@@ -441,19 +459,25 @@ def lock_state(root: Path | str | None = None) -> bool:
     try:
         runtime_key_path(root).unlink()
         return True
-    except FileNotFoundError:
+    except (FileNotFoundError, StateCryptoError):
         return dropped
 
 
 def status(root: Path | str | None = None) -> dict[str, Any]:
     key = key_path(root)
-    runtime = runtime_key_path(root)
+    try:
+        runtime = runtime_key_path(root)
+        unlocked = runtime.exists()
+        runtime_str = str(runtime)
+    except StateCryptoError:
+        unlocked = False
+        runtime_str = ""
     return {
         "schema": SCHEMA,
         "keyfile": str(key),
         "keyfile_present": key.exists(),
-        "unlocked": runtime.exists(),
-        "runtime_key": str(runtime),
+        "unlocked": unlocked,
+        "runtime_key": runtime_str,
     }
 
 

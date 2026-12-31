@@ -97,7 +97,10 @@ class TmuxWorkspace:
     def _new_session(self, first: Surface) -> None:
         argv = [self.tmux, "-L", self.server, "-f", "/dev/null",
                 "new-session", "-d", "-s", self.session,
-                "-n", first.id, "--", *first.cmd]
+                "-n", first.id]
+        if first.cwd and first.cwd.is_dir():
+            argv += ["-c", str(first.cwd)]
+        argv += ["--", *first.cmd]
         proc = self._run(argv, timeout=10.0)
         if getattr(proc, "returncode", 0) != 0:
             detail = (getattr(proc, "stderr", "") or "").strip()
@@ -119,7 +122,7 @@ class TmuxWorkspace:
             ("status-interval", "2"),
             ("status-left-length", "24"),
             ("status-left", " cerys "),
-            ("status-right", "#{?client_prefix}prefix#{/client_prefix} %H:%M "),
+            ("status-right", "#{?client_prefix,prefix,} %H:%M "),
             ("window-status-format",
              " #I #W#{?pane_dead,#[fg=red] ✗#[default],} "),
             ("window-status-current-format",
@@ -159,8 +162,10 @@ class TmuxWorkspace:
             # Trailing colon: target the session, not its current window.
             # tmux 3.8 resolves a bare session name to the active window's
             # index and fails with "index N in use".
-            self._cmd("new-window", "-d", "-t", f"{self.session}:",
-                      "-n", surface.id, "--", *surface.cmd)
+            args = ["new-window", "-d", "-t", f"{self.session}:", "-n", surface.id]
+            if surface.cwd and surface.cwd.is_dir():
+                args += ["-c", str(surface.cwd)]
+            self._cmd(*args, "--", *surface.cmd)
 
         self.verify_permissions()
         self._bind_tabs()
@@ -267,8 +272,16 @@ class TmuxWorkspace:
         return int(getattr(proc, "returncode", 0) or 0)
 
     def detach_clients(self) -> None:
-        if self.has_session():
-            self._cmd("detach-client", "-s", self.session, check=False)
+        if not self.has_session():
+            return
+        self._cmd("detach-client", "-s", self.session, check=False)
+        # Also detach clients attached to grouped sessions (e.g. Kitty tabs).
+        proc = self._cmd("list-clients", "-F", "#{client_tty}\t#{session_name}", check=False)
+        prefix = f"{self.session}-view-"
+        for line in (getattr(proc, "stdout", "") or "").splitlines():
+            tty, _, sess = line.partition("\t")
+            if tty.strip() and (sess == self.session or sess.startswith(prefix)):
+                self._cmd("detach-client", "-t", tty.strip(), check=False)
 
     def stop(self) -> None:
         if self.has_session():
@@ -301,9 +314,13 @@ class TmuxWorkspace:
             return
         parent = path.parent
         try:
-            mode = parent.stat().st_mode
+            st = parent.stat()
+            mode = st.st_mode
         except OSError as exc:
             raise WorkspaceError(f"cannot stat the tmux socket directory: {exc}") from exc
+        if st.st_uid != os.getuid():
+            raise WorkspaceError(
+                f"tmux socket directory is not owned by this user: {parent}")
         if mode & 0o077:
             raise WorkspaceError(
                 f"tmux socket directory is not owner-only: {parent} "

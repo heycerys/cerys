@@ -29,12 +29,18 @@ nothing else. ``summary`` reports it as ``missed``.
 from __future__ import annotations
 
 import base64
+import contextlib
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 import ipaddress
 import json
 import os
 import re
 import secrets
 import stat
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -163,12 +169,17 @@ def validate_destination(value: object) -> str:
         return f"process:{name}"
     if not text or len(text) > 320:
         raise EgressError("destination must be host:port")
-    if any(character in text for character in "*[]/@?# \t\r\n\0"):
-        if not text.startswith("["):
-            raise EgressError("destination must be host:port (no URL or path)")
+    if any(character in text for character in "*/@?# \t\r\n\0"):
+        raise EgressError("destination must be host:port (no URL or path)")
     if text.startswith("["):
         host, separator, port_text = text[1:].partition("]:")
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError as exc:
+            raise EgressError("destination must be host:port") from exc
     else:
+        if "[" in text or "]" in text:
+            raise EgressError("destination must be host:port (no URL or path)")
         host, separator, port_text = text.rpartition(":")
     if not separator or not host or not port_text.isdigit():
         raise EgressError("destination must be host:port")
@@ -177,8 +188,6 @@ def validate_destination(value: object) -> str:
     port = int(port_text)
     if port < 1 or port > 65535:
         raise EgressError("destination port is out of range")
-    if not text.startswith("[") and any(character in host for character in "[]"):
-        raise EgressError("destination must be host:port")
     return text.lower()
 
 
@@ -269,6 +278,25 @@ def _row(
 
 _APPEND = (os.O_WRONLY | os.O_CREAT | os.O_APPEND
            | getattr(os, "O_NOFOLLOW", 0))
+_IO_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _ledger_lock(directory: Path):
+    """Serialize appends and legacy-row rewrites across threads and processes."""
+    with _IO_LOCK:
+        _ensure_dir(directory)
+        lock_path = directory / ".lock"
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            if fcntl is not None:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
 
 
 def _count_missed(directory: Path, day: str) -> None:
@@ -335,21 +363,21 @@ def record(
         raise EgressError("egress ledger is encrypted and the state is locked")
     if key is not None:
         line = _seal_line(key, line)
-    _ensure_dir(directory)
-    path = directory / (row["ts"][:10] + ".jsonl")
-    if path.is_symlink():
-        raise EgressError("the egress ledger must not be a symlink")
-    fd = os.open(path, _APPEND, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        payload = line + b"\n"
-        written = 0
-        while written < len(payload):
-            written += os.write(fd, payload[written:])
-    finally:
-        os.close(fd)
-    if key is not None:
-        seal_legacy(key, root=directory)
+    with _ledger_lock(directory):
+        path = directory / (row["ts"][:10] + ".jsonl")
+        if path.is_symlink():
+            raise EgressError("the egress ledger must not be a symlink")
+        fd = os.open(path, _APPEND, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            payload = line + b"\n"
+            written = 0
+            while written < len(payload):
+                written += os.write(fd, payload[written:])
+        finally:
+            os.close(fd)
+        if key is not None:
+            _seal_legacy_locked(key, directory)
     _prune_if_needed(directory)
     return row
 
@@ -408,9 +436,7 @@ def _prune_if_needed(directory: Path) -> None:  # noqa: F811
                     pass
 
 
-def seal_legacy(key: bytes, *, root: Path | str | None = None) -> int:
-    """Seal any plaintext legacy rows in place when the state key is unlocked. Returns files rewritten."""
-    directory = Path(root).expanduser() if root is not None else ledger_dir()
+def _seal_legacy_locked(key: bytes, directory: Path) -> int:
     rewritten = 0
     for _moment, path in _ledger_files(directory):
         if path.is_symlink() or not path.is_file():
@@ -443,6 +469,15 @@ def seal_legacy(key: bytes, *, root: Path | str | None = None) -> int:
             except OSError:
                 pass
     return rewritten
+
+
+def seal_legacy(key: bytes, *, root: Path | str | None = None) -> int:
+    """Seal any plaintext legacy rows in place when the state key is unlocked. Returns files rewritten."""
+    directory = Path(root).expanduser() if root is not None else ledger_dir()
+    if not directory.is_dir() or directory.is_symlink():
+        return 0
+    with _ledger_lock(directory):
+        return _seal_legacy_locked(key, directory)
 
 
 def prune(*, days: int = MAX_DAYS, keep: int = MAX_FILES,

@@ -84,9 +84,8 @@ def reset(gate: EntryGate, *, yes: bool = False, with_state: bool = False) -> in
             return 1
     gate.reset(confirm=True)
     if with_state:
-        from . import state_crypto as _state_crypto
         try:
-            _state_crypto.lock_state()        # never leave the data key unlocked after removing the login
+            state_crypto.lock_state()          # never leave the data key unlocked after removing the login
         except Exception:
             pass
     print("Local login removed. Set a new one with: cerys-desktop auth set-password")
@@ -123,7 +122,10 @@ def main(argv: list[str] | None = None) -> int:
             closed = gate.lock()
             # The key to the encrypted data goes with it, like `cerys-desktop lock`. A gate in another folder has none.
             if args.state_root is None:
-                closed = state_crypto.lock_state() or closed
+                try:
+                    closed = state_crypto.lock_state() or closed
+                except state_crypto.StateCryptoError:
+                    pass
             print("Locked." if closed else "Already locked.")
             return 0
         if args.cmd == "reset":

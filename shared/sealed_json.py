@@ -76,7 +76,7 @@ def save(path: Path, data: dict[str, Any], what: str, *, max_bytes: int) -> None
     key = _key(what)
     try:
         if key is None:
-            if sealed_path(path).exists():
+            if sealed_path(path).exists() or sealed_path(path).is_symlink():
                 raise Unreadable(f"{what} is encrypted, but this copy has no state key")
             state_crypto._write_private(path, raw)
             return

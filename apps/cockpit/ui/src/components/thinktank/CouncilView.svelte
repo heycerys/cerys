@@ -515,15 +515,14 @@
     });
   });
 
-  onMount(async () => {
-    await loadPage();
+  onMount(() => {
     onSink(handleEvent);
     window.addEventListener("keydown", onKey);
-  });
-
-  onDestroy(() => {
-    onSink(null);
-    window.removeEventListener("keydown", onKey);
+    loadPage();
+    return () => {
+      onSink(null);
+      window.removeEventListener("keydown", onKey);
+    };
   });
 </script>
 
