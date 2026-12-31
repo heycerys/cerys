@@ -352,7 +352,8 @@ def jobs_and_terminals():
         os.killpg(proc.pid, signal.SIGKILL)
     check("a job that is stopped is gone, with everything in it", not left, left)
     r = job("claude", "echo ran", env={**os.environ, "PATH": str(BASE)})
-    check("without bubblewrap a job says that there is no sandbox", "There is no sandbox on this computer" in r.stderr and "ran" in r.stdout, r.stdout + r.stderr)
+    check("without bubblewrap a job is refused, never run unsandboxed", r.returncode == 125 and "There is no sandbox on this computer" in r.stderr
+          and "Nothing was started" in r.stderr and "ran" not in r.stdout, r.stdout + r.stderr)
     import look
     if shutil.which("tmux") and look.browser():
         box = sandbox.Box([PROJECT])

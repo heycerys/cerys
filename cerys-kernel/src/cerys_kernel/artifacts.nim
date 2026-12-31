@@ -6,6 +6,7 @@
 ## tampered file is refused rather than served.
 
 import std/[json, os, strutils]
+from std/posix import Stat, S_ISREG, getuid, lstat
 
 import cerys_contracts
 
@@ -72,9 +73,15 @@ proc artifactPath(root, id: string): string =
   root / hex[0 ..< 2] / hex[2 .. ^1]
 
 proc activeKey(store: Artifacts): string =
-  ## The raw session key, or "" when no runtime key exists.
-  if store.stateKeyPath.len == 0 or not fileExists(store.stateKeyPath):
+  ## The raw session key, or "" when no runtime key exists. A file that isn't this user's
+  ## own regular file is refused (anybody can put one into /dev/shm).
+  if store.stateKeyPath.len == 0:
     return ""
+  var info: Stat
+  if lstat(store.stateKeyPath.cstring, info) != 0:
+    return ""
+  if not S_ISREG(info.st_mode) or info.st_uid != getuid():
+    raise newException(ArtifactError, "artifact state key's file isn't yours")
   let raw = readFile(store.stateKeyPath)
   if raw.len != KeyBytes:
     raise newException(ArtifactError, "artifact state key has the wrong size")
@@ -267,8 +274,8 @@ proc list*(store: Artifacts, limit = 100): seq[JsonNode] =
   for row in rows: result.add(rowToArtifact(store, row, allowLocked = true))
 
 proc migrateSealed*(store: Artifacts, apply = false): JsonNode =
-  ## Encrypt plaintext artifacts (dry-run by default). The plaintext is kept at
-  ## `<path>.plaintext.bak` until an explicit rollback; a failed verification
+  ## Encrypt plaintext artifacts (dry-run by default). A sealed rollback copy is kept at
+  ## `<path>.rollback.sealed` until an explicit rollback; a failed verification
   ## leaves the original in place. Never runs while the state is locked.
   let key = store.activeKey()
   if key.len == 0:
@@ -292,11 +299,23 @@ proc migrateSealed*(store: Artifacts, apply = false): JsonNode =
     planned.inc
     files.add(%id)
     if not apply: continue
-    let backup = path & ".plaintext.bak"
+    let backup = path & ".rollback.sealed"
+    let legacy = path & ".plaintext.bak"
     try:
       if not fileExists(backup):
-        writeFile(backup, raw)
+        let sealedBackup = sealText(raw, key)
+        writeFile(backup, sealedBackup)
         setFilePermissions(backup, {fpUserRead, fpUserWrite})
+        if openText(readFile(backup), key) != raw:
+          raise newException(ArtifactError, "rollback copy verification mismatch")
+      if fileExists(legacy):
+        if not fileExists(backup):
+          let sealedLegacy = sealText(readFile(legacy), key)
+          writeFile(backup, sealedLegacy)
+          setFilePermissions(backup, {fpUserRead, fpUserWrite})
+          if openText(readFile(backup), key) != readFile(legacy):
+            raise newException(ArtifactError, "legacy rollback copy verification mismatch")
+        removeFile(legacy)
       let sealed = sealRaw(raw, key)
       let temporary = path & ".tmp-" & $getCurrentProcessId()
       writeFile(temporary, sealed)
@@ -350,31 +369,38 @@ proc rollbackSealed*(store: Artifacts): JsonNode =
   var restored = 0
   var skipped = 0
   var errors = newJArray()
+  let key = store.activeKey()
   for row in rows:
     let id = row["id"].getStr
     let path = artifactPath(store.root, id)
-    let backup = path & ".plaintext.bak"
-    if not fileExists(backup):
+    let backup = path & ".rollback.sealed"
+    let legacy = path & ".plaintext.bak"
+    if not fileExists(backup) and not fileExists(legacy):
       skipped.inc
       continue
-    let raw = readFile(backup)
-    if IdPrefix & sha256Hex(raw) != id:
-      errors.add(%*{"id": id, "error": "backup hash mismatch"})
-      continue
     try:
+      var raw = ""
+      if fileExists(backup):
+        if key.len == 0:
+          raise newException(ArtifactError, "state is locked")
+        raw = openText(readFile(backup), key)
+      else:
+        raw = readFile(legacy)
+      if IdPrefix & sha256Hex(raw) != id:
+        errors.add(%*{"id": id, "error": "backup hash mismatch"})
+        continue
       let temporary = path & ".tmp-" & $getCurrentProcessId()
       writeFile(temporary, raw)
       setFilePermissions(temporary, {fpUserRead, fpUserWrite})
       moveFile(temporary, path)
       store.db.exec("UPDATE artifacts SET sealed = 0 WHERE id = ?", [vText(id)])
-      removeFile(backup)
+      if fileExists(backup): removeFile(backup)
+      if fileExists(legacy): removeFile(legacy)
       discard store.audit.record("cerys-kernel", "artifact.rollback", id, "allow",
                                  "", "", %*{"sealed": false})
       restored.inc
     except CatchableError as exc:
       errors.add(%*{"id": id, "error": exc.msg})
-
-  let key = store.activeKey()
   var metaRestored = 0
   for row in store.db.query("SELECT * FROM artifacts WHERE meta_sealed = 1", []):
     let id = row["id"].getStr

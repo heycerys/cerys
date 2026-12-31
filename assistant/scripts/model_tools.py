@@ -127,6 +127,10 @@ def load(e: dict, say=print) -> dict:
             say(f"loaded in {time.monotonic() - t0:.0f} seconds")
         return status(e)
     if not status(e)["loaded"]:
+        import model_fit
+        ok, why = model_fit.admission(reserve_mib=int(e.get("vram_reserve_mib") or 0))
+        if not ok:
+            raise em.ModelError(f"not loading her model: {why}")
         em.drop_ollama(e)
         runners.make_room(api_models.models(), None)
         say("loading her model")
@@ -440,12 +444,14 @@ def explain(st: dict, metrics: dict, others: list, score: dict | None, think: st
         facts.append(f"{min(1, eng['expert_slots'] / eng['experts']):.0%} of the model's parts fit on the graphics card")
     if hw.get("gpu_temp"):
         facts.append(f"graphics card {hw['gpu_temp']} °C")
+    if think:
+        facts.append(f"thinking: {think}")
     lines = [text for _, text in sorted(found, key=lambda f: -f[0])]
     return {"answer": lines[0] if lines else "Nothing looks wrong: her model is loaded, and nothing else is in its way.", "also": lines[1:],
             "facts": facts}
 
 
-def _why_runner(st: dict, api: dict) -> dict:
+def _why_runner(st: dict, api: dict, default=False) -> dict:
     """The same for a model that Ollama or llama.cpp runs: from the last answers counted here, and what the runner says about memory."""
     import model_live
     now, title = runners.state(api), st["runs_on"]
@@ -471,29 +477,34 @@ def _why_runner(st: dict, api: dict) -> dict:
     slow = reading.offer(api.get("read_tps"))
     if slow and not store.pref(api["id"])["light"]:
         found.append((88, f"This computer reads slowly: her first answer in a conversation takes {reading.about(slow['full_s'])}. With light mode it is {reading.about(slow['light_s'])}: /model light on."))
-    if store.pref(api["id"])["think"] == "high" and api["thinking"]:
+    think = store.effective_think(api["id"], default)
+    if think == "high" and api.get("thinking"):
         found.append((30, "She thinks at length before she answers (thinking: high). /think low is quicker."))
-    facts = [f"runs on {title}"]
+    facts = [f"runs on {title}", f"thinking: {think if api.get('thinking') else 'off'}"]
     if last.get("written") and last.get("write_ms"):
         facts.append(f"last answer: {last['written'] * 1000 / last['write_ms']:.0f} tokens a second")
     if last.get("first_ms") is not None:
         facts.append(f"first word after {last['first_ms'] / 1000:.1f} s")
-    if now["context"]:
-        facts.append(f"a window of {now['context']:,} tokens")
+    if api["runner"] == "ollama":
+        b = runners.budgets(api.get("context") or now["context"] or 0, think, bool(api.get("thinking")))
+        facts.append(f"a window of {b['num_ctx']:,} tokens, a reply budget of {b['num_predict']:,} tokens (thinking + answer)")
+    elif now["context"]:
+        facts.append(f"a window of {now['context']:,} tokens, reply budget the model's own")
     lines = [text for _, text in sorted(found, key=lambda f: -f[0])]
     return {"answer": lines[0] if lines else "Nothing looks wrong: her model is loaded, and nothing else is in its way.", "also": lines[1:], "facts": facts}
 
 
 def why(e: dict) -> dict:
+    default = e.get("thinking", False)
     if (api := _runner_entry()):
-        return _why_runner(status(e), api)
+        return _why_runner(status(e), api, default)
     st, name = status(e), em.engine_model() or ""
     metrics = {}
     if st["answering"]:
         with contextlib.suppress(Exception):
             metrics = em._engine_call(e, "/metrics")
     size = next((en["size_bytes"] for en in em.catalog(e, all_models=True) if en["name"] == name), 0)
-    return explain(st, metrics, _other_programs(e), store.scores().get(name), store.pref(name)["think"], size)
+    return explain(st, metrics, _other_programs(e), store.scores().get(name), store.effective_think(name, default), size)
 
 
 # ---------- settings per model ----------

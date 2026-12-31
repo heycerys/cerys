@@ -64,7 +64,9 @@ project and asks about the rest, free auto-approves non-critical confirmations. 
 only they change it. All of them keep
 the hard floor (disk wipes, root/home deletion, shutdown/reboot/network teardown, destructive git,
 sensitive/secret paths, writes outside roots, Cerys's own source without /selfedit — including
-worktrees of her own repo). /selfedit grants own-source edits; read-only attachment roots never
+worktrees of her own repo). In free mode, approving the first edit of her own source grants
+self-edit for the session; while self-editing, deleting files and internet actions still ask, and
+the rest of the hard floor is unchanged. /selfedit grants own-source edits; read-only attachment roots never
 allow writes or execution; secrets are redacted via safety.redact before storage/display.
 Owner rule-based permissions (lazy permissions.py): config.json `permissions.rules` or an
 owner-only permissions.json (0600 regular non-symlink; CERYS_PERMISSIONS_FILE override), rules

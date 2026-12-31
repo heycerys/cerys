@@ -26,9 +26,9 @@ What this means for somebody who passes Cerys on:
 
 - **As it is here** (her code, and a script that gets the packages from where their makers publish them): nothing more than the notices.
 - **As one download with everything in it:** her voice (`phonemizer`, eSpeak NG) and the sound decoder (FFmpeg with x264 and x265) are under the GPL. A download that holds them is best treated as being under
-  the GPL as a whole, which the Apache License 2.0 allows with version 3: with the source code, or an offer of it. Leave these two out and let the first start get them, and the rest has no such condition.
+  the GPL as a whole, which the Apache License 2.0 allows with version 3: with the source code, or an offer of it. Leave voice out when installing (`./install.sh --without voice`, or `WITHOUT="search voice"`), and the rest has no such condition.
 - **MPL-2.0** asks for the source of those files themselves, if they were changed. They aren't.
-- The terminal's packages (`assistant/desk/requirements.txt`) are under MIT, BSD and Apache licences (and certifi, MPL-2.0). Its optional search by meaning (`requirements-docs.txt`) brings PyTorch, and with it NVIDIA's own libraries,
+- The terminal's packages (`assistant/desk/requirements.txt`; exact hashes in `requirements.pinned.txt`) are under MIT, BSD and Apache licences (and certifi, MPL-2.0). Its optional search by meaning (`requirements-docs.txt`; `requirements-docs.pinned.txt`) brings PyTorch, and with it NVIDIA's own libraries,
   whose terms don't allow everybody to pass them on.
 - Models and voices have licences of their own. Kokoro's voice is under Apache-2.0, the speech recognition models under MIT.
 
@@ -190,7 +190,7 @@ From `apps/cockpit/ui/package-lock.json`, without the tools that only build them
 
 ## The app's window
 
-From `apps/cockpit/src-tauri/Cargo.lock`: 267 packages.
+From `apps/cockpit/src-tauri/Cargo.lock` (packages for Linux x86_64): 267 packages.
 
 | Package | Version | Licence |
 |---|---|---|

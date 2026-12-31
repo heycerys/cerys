@@ -35,15 +35,25 @@ COMMAND = f'python3 -I -S "$HOME/.local/share/{MARK}" hook claude >/dev/null 2>&
 
 
 def write(path: Path, text: str, mode: int = 0o600) -> None:
+    import secrets
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     real = path.resolve() if path.is_symlink() else path             # a settings file kept in a dotfiles folder stays a link
-    tmp = real.with_name(real.name + ".agent-view.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    if real.exists():
-        shutil.copymode(real, tmp)
-    os.replace(tmp, real)
+    tmp = real.with_name(f".{real.name}.{secrets.token_hex(6)}.agent-view.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if real.exists():
+            shutil.copymode(real, tmp)
+        os.replace(tmp, real)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def claude_settings() -> dict | None:

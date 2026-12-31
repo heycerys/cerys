@@ -43,7 +43,8 @@ WORDS = {
                              "herself. She asks before the rest: commands outside the sandbox, installing things, deleting whole folders, work in other folders, "
                              "typing and clicking, coding jobs, other programs' tools."),
     "free": ("Free", "She acts as you would, without asking. Only what can't be undone still waits for you: wiping disks, deleting system folders or your home, "
-                     "shutting down, taking the network down, and keys and secrets."),
+                     "shutting down, taking the network down, and keys and secrets. Editing her own code asks once; after you approve the first edit in Free, "
+                     "she continues without asking, while deleting files and internet actions still wait."),
 }
 YOURS = ("How free she is, is your decision, and what she does with it is your responsibility. A model can misunderstand you, make mistakes, or be tricked by "
          "a page it reads.")

@@ -31,6 +31,8 @@ proc defaultSocket*(): string =
   let base = if state.len > 0: state else: getHomeDir() / ".local" / "state"
   base / "cerys-desktop" / "run" / "cerysd.sock"
 
+from std/posix import Stat, S_ISREG, getuid, lstat
+
 proc defaultIdentityPath*(): string =
   let override = getEnv("CERYS_APP_IDENTITY")
   if override.len > 0: return expandTilde(override)
@@ -157,10 +159,15 @@ proc encodeHex(bytes: openArray[byte]): string =
 proc loadSeed*(path = ""): seq[byte] =
   ## Read the owner-only Ed25519 seed (32 bytes, hex, from the identity file).
   let source = if path.len > 0: expandTilde(path) else: defaultIdentityPath()
-  if not fileExists(source):
+  var info: Stat
+  if lstat(source.cstring, info) != 0:
     raise newException(IOError,
       "no Cerys Desktop identity at " & source &
       "; run scripts/cerys-desktop-identity.py init")
+  if not S_ISREG(info.st_mode) or info.st_uid != getuid():
+    raise newException(IOError, "the Cerys Desktop identity isn't a regular file owned by you: " & source)
+  if (info.st_mode and Mode(0o077)) != 0:
+    raise newException(ValueError, source & " can be read by others; run: chmod 600 " & source)
   result = decodeHex(readFile(source).strip)
   if result.len != 32:
     raise newException(ValueError, "the Cerys Desktop identity seed must be 32 bytes")

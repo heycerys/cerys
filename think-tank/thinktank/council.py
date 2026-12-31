@@ -295,6 +295,14 @@ def check_council_routes(config: dict[str, Any], secrets: dict[str, str] | None,
             probe = list_models(config, secrets, provider=prov)
             if probe.get("error"):
                 return (f"Ollama is not reachable: {probe['error']}" if prov == "ollama" else probe["error"])
+            if prov == "ollama":
+                chosen = [r["model"] for r in routes.values() if r["provider"] == "ollama" and r["model"]]
+                installed = [m for m in probe.get("models", []) if m]
+                have = {m.removesuffix(":latest") for m in installed}
+                missing = list(dict.fromkeys(m for m in chosen if m.removesuffix(":latest") not in have))
+                if missing:
+                    return (f"These models are not installed in Ollama: {', '.join(missing)}. "
+                            f"Installed: {', '.join(installed) or 'none'}. Pull them or choose another model in Settings.")
     return ""
 
 
@@ -384,6 +392,7 @@ class Council:
         self.seats = seat_keys(use_pragmatist)
         self.debaters = [s for s in self.seats if s != CHAIR]
         self.words = int(ccfg.get("words_per_turn") or 80)
+        self.effort = "low" if ccfg.get("deep", True) else ""
         self.routes = {s: seat_route(config, s) for s in self.seats}
         if client is None:
             budget = Budget(int(ccfg.get("max_llm_calls") or 20), int(ccfg.get("max_tokens") or 80000))
@@ -744,7 +753,7 @@ class Council:
         try:
             result = self.client.chat_stream(messages, role=seat, temperature=self.routes[seat]["temperature"],
                                              purpose=f"council {seat} {phase}", on_delta=on_delta,
-                                             max_tokens=words * 3 + 120)
+                                             max_tokens=words * 3 + 120, effort=self.effort)
         except BudgetExceeded:
             self._drop(seq)
             raise
@@ -916,7 +925,7 @@ class Council:
         try:
             data, _meta = self.client.chat_json(messages, role=CHAIR, validator=validate_verdict,
                                                 temperature=min(0.3, self.routes[CHAIR]["temperature"]),
-                                                purpose="council verdict", retries=1)
+                                                purpose="council verdict", retries=1, effort=self.effort)
         except (LLMError, BudgetExceeded) as exc:
             self._drop(seq)
             self.notes.append(f"The Scribe couldn't deliver a verdict: {clean_text(exc, 200)}")

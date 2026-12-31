@@ -181,9 +181,13 @@ async def run(name: str, raw_args: str | dict, conversation_id: int | None,
         if listed == "block":
             raise ToolError(_permissions.freedom.refused(_permissions.freedom.says(name, args)))
         held = tool.confirm_after_private_read and bool(turn and (turn.get("private_read") or turn.get("private")))
-        kept_in = not held and tool.sends_out and bool(turn and turn.get("planner_read"))
+        # Any outbound tool is held after any private read (files, clipboard, screen, notes, calendar), not only
+        # after Planner reads: nothing private may leave on the model's own say-so. A tool with its own per-call
+        # rule (a command, an address the owner gave themselves) is judged by that rule instead of a blanket hold.
+        kept_in = (not held and tool.sends_out and tool.send_check is None
+                   and bool(turn and (turn.get("planner_read") or turn.get("private_read") or turn.get("private"))))
         sending = ""
-        if tool.send_check is not None and turn and turn.get("private_read") and not held and not kept_in:
+        if tool.send_check is not None and turn and turn.get("private_read") and not held:
             sending = tool.send_check(args, turn)
         elif telegram and name in ("web_search", "show_image") and turn.get("private") and not kept_in:
             sending = "a web search"
@@ -203,6 +207,9 @@ async def run(name: str, raw_args: str | dict, conversation_id: int | None,
                 waiting["_via"] = "list"
             if kept_in:
                 waiting["_shown"] = {"question": _outgoing(tool, args)}
+            elif held and tool.ask is None:
+                what = "a web search" if name == "web_search" else "a web address" if name == "fetch_url" else "text"
+                waiting["_shown"] = {"question": _outgoing(tool, args, what, "your files, notes or screen")}
             elif sending and tool.ask is None:
                 waiting["_shown"] = {"question": _outgoing(tool, args, sending, "your files, notes or screen")}
             elif tool.ask is not None:
@@ -309,6 +316,9 @@ for _name in ("list_dir", "read_host_file", "search_files", "run_command", "read
         REGISTRY[_name].reads_private = True
 if "fetch_url" in REGISTRY:
     REGISTRY["fetch_url"].confirm_after_private_read = True
+for _name in ("web_search", "show_image"):
+    if _name in REGISTRY:
+        REGISTRY[_name].confirm_after_private_read = True
 # After a private read, these wait when they could send something to a place they didn't name (scripts/send_rule.py).
 from ..permissions import send_rule as _send_rule  # noqa: E402
 
@@ -321,7 +331,15 @@ def _address_sends(args: dict, turn: dict) -> str:
     return "a web address you didn't give her" if _send_rule.address_waits(args.get("url") or args.get("app") or "", turn.get("said", ""), turn.get("known") or set()) else ""
 
 
-for _name, _check in (("run_command", _command_sends), ("open_url", _address_sends), ("open_app", _address_sends)):
+def _app_sends(args: dict, turn: dict) -> str:
+    """open_app takes a whole command line too, so after a private read it is checked like one."""
+    text = str(args.get("app") or "")
+    if _send_rule.address_waits(text, turn.get("said", ""), turn.get("known") or set()):
+        return "a web address you didn't give her"
+    return _send_rule.waits(text, turn.get("asked", ""), turn.get("said", ""), turn.get("known") or set())
+
+
+for _name, _check in (("run_command", _command_sends), ("open_url", _address_sends), ("open_app", _app_sends)):
     if _name in REGISTRY:
         REGISTRY[_name].send_check = _check
 for _name, _tool in REGISTRY.items():

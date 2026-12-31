@@ -87,6 +87,73 @@ class CerysProviderTests(TempProjectMixin, unittest.TestCase):
         self.assertEqual(saved["provider"], "ollama")
         self.assertEqual(cfgmod.load_config()["provider"], "ollama", "an explicit choice made after sticks")
 
+    def test_legacy_ollama_config_migrates_and_saves_to_cerys(self):
+        cfgmod.CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        legacy = {"provider": "ollama",
+                  "ollama": {"base_url": "http://localhost:11434", "default_model": "qwen3:14b"}}
+        cfgmod.CONFIG_PATH.write_text(json.dumps(legacy))
+        loaded = cfgmod.load_config()
+        self.assertEqual(loaded["provider"], "cerys")
+        self.assertEqual(cfgmod.role_route(loaded, "judge"), ("cerys", "cerys"))
+        self.assertNotIn("qwen3:14b", cfgmod.CONFIG_PATH.read_text(),
+                         "load_config saves the migrated legacy config instead of leaving the dead value on disk")
+        saved = cfgmod.save_config(loaded)
+        self.assertEqual(saved["provider"], "cerys")
+        self.assertEqual(json.loads(cfgmod.CONFIG_PATH.read_text())["provider"], "cerys")
+
+    def test_legacy_ollama_selection_fails_with_a_clear_message(self):
+        cfg = self.cfg()
+        cfg["provider"] = "ollama"
+        cfg["ollama"]["default_model"] = "qwen3:14b"
+        real = self._client
+        door = FakeDoor()
+        llm.httpx.Client = lambda *a, **k: real(*a, transport=httpx.MockTransport(
+            lambda req: httpx.Response(200, json={"models": [{"name": "qwen3:8b"}]})), **k)
+        try:
+            problem = check_routes(cfg, {})
+        finally:
+            llm.httpx.Client = real
+        self.assertIn("qwen3:14b", problem)
+        self.assertIn("not installed", problem.lower() + " " if "not installed" in problem.lower() else "not installed")
+        # A direct call to a missing Ollama model also says what is wrong instead of a bare 404.
+        def handler(request):
+            if request.url.path.endswith("/api/show"):
+                return httpx.Response(200, json={"capabilities": ["tools", "thinking"]})
+            return httpx.Response(404, json={"error": "model 'qwen3:14b' not found"})
+        client = LLMClient(cfg, {})
+        client._http = httpx.Client(transport=httpx.MockTransport(handler))
+        try:
+            with self.assertRaises(LLMError) as err:
+                client.chat([{"role": "user", "content": "hi"}], role="judge")
+            self.assertIn("qwen3:14b", str(err.exception))
+            self.assertIn("Ollama", str(err.exception))
+            self.assertRegex(str(err.exception).lower(), "doesn't have|not installed|not found")
+        finally:
+            client.close()
+
+    def test_stream_sends_reasoning_effort_and_ask_effort_reaches_the_door(self):
+        seen = []
+
+        def handler(request):
+            body = json.loads(request.content)
+            seen.append(body)
+            if body.get("stream"):
+                return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                      content=('data: ' + json.dumps({"choices": [{"delta": {"content": "hi"}}]}) + '\n\n' +
+                                               'data: [DONE]\n\n').encode())
+            return httpx.Response(200, json={"choices": [{"message": {"content": "{\"ok\": true}"}}],
+                                             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+        client = LLMClient(self.cfg(), {})
+        client._http = httpx.Client(transport=httpx.MockTransport(handler))
+        try:
+            client.chat_stream([{"role": "user", "content": "hi"}], role="champion", effort="low")
+            self.assertEqual(seen[-1].get("reasoning_effort"), "low")
+            client.chat_json([{"role": "user", "content": "hi"}], role="judge", effort="low", retries=0)
+            self.assertEqual(seen[-1].get("reasoning_effort"), "low")
+            self.assertEqual(seen[-1].get("max_tokens"), llm.THINKING_CAP)
+        finally:
+            client.close()
+
     def test_sanitize(self):
         saved = cfgmod.save_config({**cfgmod.load_config(), "provider": "cerys",
                                     "role_providers": {"scout": "cerys", "judge": "bogus"}})

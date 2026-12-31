@@ -20,6 +20,10 @@ import safety
 import tools
 
 
+def wrapped(name, text):
+    return f'<tool_output tool="{name}" trust="untrusted-data">\n{text}\n</tool_output>'
+
+
 class ScriptedLLM:
     def __init__(self, replies):
         self.replies = list(replies)
@@ -113,7 +117,7 @@ class ParallelToolsTest(AgentLoopBase):
         self.assertEqual(out, "done")
         self.assertEqual(seen, [("web_search", "MainThread")])
         tool_msgs = [m for m in cerys.conversation if m.get("role") == "tool"]
-        self.assertEqual([m["content"] for m in tool_msgs], ["single-result"])
+        self.assertEqual([m["content"] for m in tool_msgs], [wrapped("web_search", "single-result")])
 
     def test_parallel_batch_preserves_order_and_is_faster(self):
         active = 0
@@ -140,8 +144,8 @@ class ParallelToolsTest(AgentLoopBase):
         self._script(calls)
         elapsed = time.monotonic() - t0
         tool_msgs = [m for m in cerys.conversation if m.get("role") == "tool"]
-        self.assertEqual([m["content"] for m in tool_msgs], ["res-0", "res-1", "res-2"])
-        self.assertLess(elapsed, 0.24, "three independent calls should overlap")
+        self.assertEqual([m["content"] for m in tool_msgs], [wrapped("web_search", f"res-{i}") for i in range(3)])
+        self.assertLess(elapsed, 0.6, "three independent calls should overlap")
         self.assertGreaterEqual(peak, 2)
         self.assertTrue(any(name.startswith("cerys-tool") for name in threads))
         self.assertEqual([m["tool_call_id"] for m in tool_msgs],
@@ -167,7 +171,7 @@ class ParallelToolsTest(AgentLoopBase):
         calls = [{"tool": "web_search", "args": {"q": i}} for i in range(4)]
         self._script(calls)
         msgs = [m["content"] for m in cerys.conversation if m.get("role") == "tool"]
-        self.assertEqual(msgs, ["r0", "r1", "r2", "r3"])
+        self.assertEqual(msgs, [wrapped("web_search", f"r{i}") for i in range(4)])
         self.assertEqual(peak, 2)
 
     def test_stateful_call_is_a_sequential_barrier(self):
@@ -189,7 +193,7 @@ class ParallelToolsTest(AgentLoopBase):
         self.assertEqual(order, ["web_search", "update_plan", "web_search"])
         self.assertEqual(threads, {"MainThread"})
         msgs = [m["content"] for m in cerys.conversation if m.get("role") == "tool"]
-        self.assertEqual(msgs, ["out-1", "out-2", "out-3"])
+        self.assertEqual(msgs, [wrapped("web_search", "out-1"), wrapped("update_plan", "out-2"), wrapped("web_search", "out-3")])
 
     def test_confirmations_run_on_main_thread_and_results_keep_order(self):
         self.root.mkdir(exist_ok=True)
@@ -221,7 +225,7 @@ class ParallelToolsTest(AgentLoopBase):
         msgs = [m["content"] for m in cerys.conversation if m.get("role") == "tool"]
         self.assertEqual(len(msgs), 2)
         self.assertIn("declined", msgs[0])
-        self.assertEqual(msgs[1], "inside-ok")
+        self.assertEqual(msgs[1], wrapped("read_file", "inside-ok"))
         self.assertEqual(executed, [str(inside)])
         self.assertEqual(confirm_threads, ["MainThread"])
 

@@ -15,6 +15,7 @@ The network stays on, and an agent can still read most of the home directory. Th
 """
 import asyncio
 import hashlib
+import importlib.util
 import json
 import logging
 import os
@@ -75,6 +76,26 @@ def agent_commands() -> dict[str, list[str]]:
     return out
 
 
+def _gitsafe():
+    spec = importlib.util.spec_from_file_location("cerys_gitsafe", ROOT / "scripts" / "gitsafe.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _sandbox_available() -> tuple[bool, str]:
+    """Fail closed: a coding job needs a real sandbox unless [jobs] sandbox=false says otherwise."""
+    try:
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "sandbox.py"), "check"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"could not check the sandbox ({type(e).__name__})"
+    if r.returncode == 0:
+        return True, ""
+    return False, (r.stderr or r.stdout or "no sandbox on this computer").strip().splitlines()[-1][:240]
+
+
 def _in_sandbox(agent: str, command: list[str], worktree: Path, env: dict) -> list[str]:
     """The command as it is started, and the switch for her own desk in `env`."""
     boxed = bool(J.get("sandbox", True))
@@ -119,8 +140,7 @@ def _validate_path(path: str) -> Path:
     if p == HOME or not p.is_relative_to(HOME):
         raise ValueError("the project must be a folder inside your home folder")
     try:
-        r = subprocess.run(["git", "-C", str(p), "rev-parse", "--show-toplevel"],
-                           capture_output=True, text=True, timeout=10)
+        r = _gitsafe().run(["rev-parse", "--show-toplevel"], cwd=p, timeout=10, roots=[p])
     except (OSError, subprocess.TimeoutExpired):
         raise ValueError("could not check that git repository")
     if r.returncode != 0 or Path(r.stdout.strip()).resolve() != p:
@@ -334,15 +354,14 @@ def _validate_new_path(path: str) -> Path:
 
 
 def _git_init(path: Path, name: str) -> None:
-    env = {**os.environ, "GIT_AUTHOR_NAME": "Cerys", "GIT_AUTHOR_EMAIL": "cerys@localhost",
+    env = {"GIT_AUTHOR_NAME": "Cerys", "GIT_AUTHOR_EMAIL": "cerys@localhost",
            "GIT_COMMITTER_NAME": "Cerys", "GIT_COMMITTER_EMAIL": "cerys@localhost"}
-    r = subprocess.run(["git", "init", "-q"], cwd=path, capture_output=True, text=True,
-                       timeout=30, env=env)
+    gs = _gitsafe()
+    r = gs.run(["init", "-q"], cwd=path, timeout=30, roots=[path], env_extra=env)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[:200] or "git init failed")
-    r = subprocess.run(["git", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
-                        "-m", f"Start {name}"], cwd=path, capture_output=True, text=True,
-                       timeout=30, env=env)
+    r = gs.run(["-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty",
+                "-m", f"Start {name}"], cwd=path, timeout=30, roots=[path], env_extra=env)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[:200] or "git commit failed")
 
@@ -352,6 +371,10 @@ def create_project_job(name: str, path: str, description: str, files: list[str],
     """Create a new folder + git repo, allowlist it, and run the job directly in it."""
     if not enabled():
         raise ValueError("coding jobs are disabled in settings.toml")
+    if J.get("sandbox", True):
+        ok, why = _sandbox_available()
+        if not ok:
+            raise ValueError(f"coding jobs need the sandbox, and it isn't available here ({why}). Install bubblewrap/enable unprivileged user namespaces, or set [jobs] sandbox = false explicitly.")
     commands = agent_commands()
     if agent not in commands:
         raise ValueError(f"unknown agent; choose one of {', '.join(commands) or 'none configured'}")
@@ -414,6 +437,10 @@ def create_job(project: str, agent: str, prompt: str, conversation_id: int | Non
                reuse_branch: str | None = None) -> dict:
     if not enabled():
         raise ValueError("coding jobs are disabled in settings.toml")
+    if J.get("sandbox", True):
+        ok, why = _sandbox_available()
+        if not ok:
+            raise ValueError(f"coding jobs need the sandbox, and it isn't available here ({why}). Install bubblewrap/enable unprivileged user namespaces, or set [jobs] sandbox = false explicitly.")
     commands = agent_commands()
     if agent not in commands:
         raise ValueError(f"unknown agent; choose one of {', '.join(commands) or 'none configured'}")
@@ -450,10 +477,12 @@ def create_job(project: str, agent: str, prompt: str, conversation_id: int | Non
         if not direct and not reuse:
             if worktree.exists():
                 shutil.rmtree(worktree, ignore_errors=True)
-            subprocess.run(["git", "-C", str(project_path), "worktree", "prune"],
-                           capture_output=True, timeout=20)
-            r = subprocess.run(["git", "-C", str(project_path), "worktree", "add", "-b", branch,
-                                str(worktree), "HEAD"], capture_output=True, text=True, timeout=60)
+            gs = _gitsafe()
+            gs.run(["-C", str(project_path), "worktree", "prune"], cwd=project_path, timeout=20,
+                   roots=[project_path], also_write=[WORKTREE_DIR])
+            r = gs.run(["-C", str(project_path), "worktree", "add", "-b", branch,
+                        str(worktree), "HEAD"], cwd=project_path, timeout=60,
+                       roots=[project_path], also_write=[WORKTREE_DIR])
             if r.returncode != 0:
                 raise RuntimeError((r.stderr or r.stdout).strip()[:300] or "git worktree add failed")
         command = _in_sandbox(agent, commands[agent] + [prompt], worktree, env)
@@ -627,8 +656,10 @@ def cleanup_job(jid: int) -> bool:
     project = load_projects().get(j.get("project") or "")
     if worktree and not j.get("direct") and Path(worktree).is_dir():
         if project:
-            subprocess.run(["git", "-C", project, "worktree", "remove", "--force", worktree],
-                           capture_output=True, timeout=60)
+            _gitsafe().run(["-C", project, "worktree", "remove", "--force", worktree], cwd=project,
+                           timeout=60, roots=[Path(project)], also_write=[WORKTREE_DIR])
+            _gitsafe().run(["-C", project, "worktree", "prune"], cwd=project,
+                           timeout=20, roots=[Path(project)], also_write=[WORKTREE_DIR])
         shutil.rmtree(worktree, ignore_errors=True)
     log_path = j.get("log_path") or ""
     if log_path:

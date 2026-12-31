@@ -1,0 +1,31 @@
+name: dependency scan
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - assistant/uv.lock
+      - assistant/desk/requirements*.txt
+      - think-tank/uv.lock
+      - apps/cockpit/ui/package-lock.json
+      - apps/cockpit/src-tauri/Cargo.lock
+      - assistant/android/gradle/verification-metadata.xml
+
+permissions:
+  contents: read
+
+jobs:
+  osv:
+    name: Known advisories in the locked packages (OSV)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
+        with:
+          scan-args: |-
+            --recursive
+            ./

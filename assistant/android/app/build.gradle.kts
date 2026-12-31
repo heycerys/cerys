@@ -1,3 +1,6 @@
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.PosixFilePermission
 import java.util.Properties
 
 plugins {
@@ -7,7 +10,14 @@ plugins {
 // This computer's own details, never in git: cerys.address (what the app opens) and cerys.signing (the key's settings file).
 fun props(file: File) = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
 val local = props(rootProject.file("local.properties"))
-val signing = props(File(local.getProperty("cerys.signing") ?: "/nonexistent"))
+val signingFile = File(local.getProperty("cerys.signing") ?: "/nonexistent")
+if (signingFile.exists()) {
+    if (Files.isSymbolicLink(signingFile.toPath())) throw GradleException("the signing properties must not be a symlink: $signingFile")
+    val perms = Files.getPosixFilePermissions(signingFile.toPath())
+    val private = setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)
+    if (!private.containsAll(perms)) throw GradleException("$signingFile can be read or changed by others; run: chmod 600 $signingFile")
+}
+val signing = props(signingFile)
 fun text(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
@@ -27,7 +37,13 @@ android {
             storeFile = file(signing.getProperty("storeFile"))
             storePassword = signing.getProperty("storePassword")
             keyAlias = signing.getProperty("keyAlias")
-            keyPassword = signing.getProperty("storePassword")
+            keyPassword = signing.getProperty("keyPassword") ?: signing.getProperty("storePassword")
+        }
+    }
+    // Refuse a release build without the owner's signing key (an unsigned release is not installable over an old one).
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.name.contains("Release") && !it.name.contains("Test") } && signingConfigs.findByName("own") == null) {
+            throw GradleException("release signing isn't configured: set cerys.signing in local.properties to an owner-only signing.properties (chmod 600)")
         }
     }
 

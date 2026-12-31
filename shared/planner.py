@@ -391,10 +391,10 @@ class PlannerStore:
 
     def _key(self) -> bytes | None:
         """The session key; None when encryption was never set up."""
-        if not state_crypto.key_path().exists():
-            return None
         if self._own_key is not None and (key := self._own_key()) is not None:
             return key
+        if not state_crypto.key_path().exists():
+            return None
         try:
             key = state_crypto.load_runtime_key()
         except state_crypto.StateCryptoError as exc:

@@ -87,7 +87,7 @@ def parts() -> list[Part]:
         Part("workspace", "her memory, notes and files", _env("ASSISTANT_WORKSPACE", _first(share / "workspace", ROOT / "workspace")), (".history/", *logs), names_count=True),
         Part("settings", "the access token and the settings", ROOT / "config", only=("secrets.toml", "settings.toml", "system_prompt.md", "cerys_persona.md")),
         Part("keys", "her own settings, skills and keys", _env("CERYS_CONFIG_DIR", HOME / ".config/cerys"), logs),
-        Part("app", "the app: Planner, approvals, audit trail, login", state / "cerys-desktop", ("egress/", "*.plaintext.bak", *logs)),
+        Part("app", "the app: Planner, approvals, audit trail, login", state / "cerys-desktop", ("egress/", "*.plaintext.bak", "*.rollback.sealed", *logs)),
         Part("app-keys", "the app's key", HOME / ".config/cerys-desktop", logs),
         Part("think-tank", "the Think Tank's questions, runs and reports", tank, logs, only=("data/", "reports/")),
     ]

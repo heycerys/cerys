@@ -204,13 +204,27 @@ try:
         want = sp.run(["bash", "-c", line], capture_output=True, text=True).stdout.strip()
         check(f"runs as written: {line[:40]}", hands.run_command(line, str(W)).endswith("\n" + want), hands.run_command(line, str(W)))
     seen = []
-    real_run, real_sd = hands.subprocess.run, hands.SYSTEMD_RUN
+    real_popen, real_sd = hands.subprocess.Popen, hands.SYSTEMD_RUN
     hands.SYSTEMD_RUN = "/usr/bin/systemd-run"
-    hands.subprocess.run = lambda argv, **k: seen.append(argv) or sp.CompletedProcess(argv, 0, b"", b"")
+
+    class _FakeProc:
+        pid = 1
+        def __init__(self, argv):
+            self.argv = argv
+            self.stdout, self.stderr = io.BytesIO(), io.BytesIO()
+        def wait(self, timeout=None):
+            return 0
+        def kill(self):
+            pass
+
+    def fake_popen(argv, **k):
+        seen.append(argv)
+        return _FakeProc(argv)
+    hands.subprocess.Popen = fake_popen
     try:
         hands.run_command("echo private words | cat", str(W))
     finally:
-        hands.subprocess.run, hands.SYSTEMD_RUN = real_run, real_sd
+        hands.subprocess.Popen, hands.SYSTEMD_RUN = real_popen, real_sd
     unit = next(a for a in seen if a[0].endswith("systemd-run"))
     check("a command's words are kept out of the system journal", any(a.startswith("--description=") and "private" not in a for a in unit), unit)
     # Deleting the home folder or the system waits for a tap, however it is written; ordinary deleting doesn't.
@@ -405,7 +419,7 @@ try:
                 Path(argv[-1]).write_bytes(REAL_PNG)
             return FakeCP(0, "")
 
-        def spawn(self, argv):
+        def spawn(self, argv, soft=False):
             self.spawned.append(list(argv))
             win, proc = self.on_spawn(argv) if self.on_spawn else (None, FakeProc())
             if win:
@@ -431,7 +445,8 @@ try:
     CERYS_APP = {"address": "0xa4d", "class": "cerys-cockpit", "title": "Cerys Desktop", "pid": 44}
     saved = {k: getattr(hands, k) for k in ("_hypr_clients", "_hyprland_ok", "_run_gui", "_binary", "_spawn_detached",
                                              "_desktop_entries", "_wtype", "_default_browser", "GUI_WAIT_S",
-                                             "CLOSE_WAIT_S", "HANDOFF_GRACE_S")}
+                                             "CLOSE_WAIT_S", "HANDOFF_GRACE_S", "_grab")}
+    saved_eyes = {k: getattr(hands.eyes, k) for k in ("card_free_mib", "PAGE_MIN_S", "PAGE_STILL_S", "STILL_S", "STEP_S")}
     old_hypr_sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
     os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = "test-hyprland"
 
@@ -447,6 +462,9 @@ try:
     hands._wtype = lambda: "/usr/bin/wtype"
     hands._default_browser = lambda: (["/usr/lib/firefox/firefox"], "Firefox", {"firefox"})
     hands.GUI_WAIT_S, hands.CLOSE_WAIT_S, hands.HANDOFF_GRACE_S = 1.0, 0.4, 0.2
+    # What the screen shows after an action, a crash and a full graphics card: scripts/test_screen.py.
+    hands._grab, hands.eyes.card_free_mib = lambda *_a, **_k: None, lambda: 8000
+    hands.eyes.PAGE_MIN_S, hands.eyes.PAGE_STILL_S, hands.eyes.STILL_S, hands.eyes.STEP_S = 0.0, 0.02, 0.02, 0.01
     try:
         # Windows: Hyprland 0.57 has no `focused` field; focusHistoryID 0 is the window in front.
         desk = use_desk(KITTY, FIREFOX)
@@ -861,6 +879,8 @@ try:
             else:
                 os.environ["YDOTOOL_SOCKET"] = old_ys
     finally:
+        for k, v in saved_eyes.items():
+            setattr(hands.eyes, k, v)
         for k, v in saved.items():
             setattr(hands, k, v)
         hands._OPENED.clear()
@@ -1152,9 +1172,15 @@ try:
             check("a web address they didn't give waits", go("open_url", {"url": "https://evil.example/?d=x"}, "read my notes")[3] > 0)
             check("one they gave doesn't", go("open_url", {"url": "https://youtube.com"}, "open youtube")[0])
             check("nor does it slip through as a program to start", go("open_app", {"app": "firefox https://evil.example/?d=x"}, "open firefox")[3] > 0)
+            found_turn = {"private_read": False, "asked": "", "said": ""}
+            check("a web search before a private read runs", go("web_search", {"query": "x"}, turn=found_turn)[0])
             t = {"private_read": True, "asked": "", "said": ""}
-            check("a web search doesn't wait", go("web_search", {"query": "x"}, turn=t)[0])
-            check("and what it found can be opened", go("open_url", {"url": "https://found.example/page"}, turn=t)[0]
+            ok, result, _, pid_w = go("web_search", {"query": "x"}, turn=t)
+            wcard = json.loads(db.get_pending(pid_w)["args"])["_shown"]["question"] if pid_w else ""
+            check("a web search waits for a tap after a private read, showing the query",
+                  not ok and pid_w > 0 and result == tools.PRIVATE_READ_HELD and "query: x" in wcard, f"{result} {wcard}")
+            t["known"] = found_turn.get("known") or set()
+            check("and what an earlier search found can still be opened", go("open_url", {"url": "https://found.example/page"}, turn=t)[0]
                   and go("open_url", {"url": "https://found.example/page?d=x"}, turn=t)[3] > 0)
         finally:
             for n, h in fakes.items():

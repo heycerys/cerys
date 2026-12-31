@@ -80,6 +80,14 @@ class ModelToolsTest(unittest.TestCase):
             self.typed("/model history clear")
         self.assertEqual(self.calls[-1], ("history", "on"))       # nothing is cleared without a yes
 
+    def test_context_reports_the_chosen_window_and_reply_budget(self):
+        budget = {"num_ctx": 32768, "num_predict": 8192, "model_limit": 32768, "configured_ctx": 65536}
+        with mock.patch.object(llm, "context_budgets", return_value=budget) as reported:
+            out = self.typed("/context")
+        reported.assert_called_once_with(cerys.MODEL, cerys.THINK)
+        self.assertIn("window 32,768", out)
+        self.assertIn("reply budget 8,192", out)
+
     def test_a_refusal_is_shown_and_model_names_still_switch(self):
         self.answers = {"unload": llm.ModelSwitchError("she is answering something right now")}
         self.assertIn("Can't do that: she is answering", self.typed("/model unload"))

@@ -262,7 +262,7 @@ proc keyEvent*(p: AgentPanel, e: Event) =
   if e.kind == evMouse: return
   if e.kind in {evFocusIn, evFocusOut} and not p.vt.focusEvents: return
   if e.kind == evPaste and not p.vt.bracketedPaste:
-    p.ptyOut.add e.text
+    p.ptyOut.add sanitizePaste(e.text)
     return
   var bytes = e.keyBytes
   if p.vt.appCursor and e.kind == evKey and e.mods == {} and

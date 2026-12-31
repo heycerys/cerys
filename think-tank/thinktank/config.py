@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,8 @@ SECRETS_PATH = DATA_DIR / "secrets.json"
 # model is whatever she runs (/model in her REPL or Cerys Desktop switches it everywhere).
 PROVIDERS = ("cerys", "ollama", "api")
 CERYS_MODEL = "cerys"
+# Model names from older installs that no longer exist in the owner's Ollama.
+DEAD_OLLAMA_DEFAULTS = {"qwen3:14b"}
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "provider": "cerys",
@@ -103,6 +106,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "council": {
         "rounds": 2,
         "pragmatist": False,
+        "deep": True,
         "words_per_turn": 80,
         "max_llm_calls": 20,
         "max_tokens": 80000,
@@ -217,6 +221,8 @@ def _sanitize_loaded(cfg: dict[str, Any]) -> dict[str, Any]:
                           ("api", ("base_url", "default_model"))):
         for key in keys:
             merged[section][key] = str(merged[section].get(key) or "")
+    if merged["ollama"]["default_model"] in DEAD_OLLAMA_DEFAULTS:
+        merged["ollama"]["default_model"] = DEFAULT_CONFIG["ollama"]["default_model"]
     for key in ("input_cost_per_mtok", "output_cost_per_mtok"):
         try:
             merged["api"][key] = max(0.0, float(merged["api"].get(key, 0.0)))
@@ -243,6 +249,7 @@ def _sanitize_council(raw: Any) -> dict[str, Any]:
     out: dict[str, Any] = {
         "rounds": _int_in(council.get("rounds"), 1, 4, base["rounds"]),
         "pragmatist": bool(council.get("pragmatist")),
+        "deep": council.get("deep") is not False,
         "words_per_turn": _int_in(council.get("words_per_turn"), 30, 200, base["words_per_turn"]),
         "max_llm_calls": _int_in(council.get("max_llm_calls"), 6, 80, base["max_llm_calls"]),
         "max_tokens": _int_in(council.get("max_tokens"), 5000, 500000, base["max_tokens"]),
@@ -261,6 +268,18 @@ def _sanitize_council(raw: Any) -> dict[str, Any]:
     return out
 
 
+def _legacy_config_needs_save(raw: object, merged: dict[str, Any]) -> bool:
+    """True when load_config fixed a legacy shape or a dead default and should write it back."""
+    if not isinstance(raw, dict):
+        return False
+    if "cerys" not in raw and merged.get("provider") == DEFAULT_CONFIG["provider"]:
+        return True
+    ollama = raw.get("ollama")
+    if isinstance(ollama, dict) and str(ollama.get("default_model") or "") in DEAD_OLLAMA_DEFAULTS:
+        return True
+    return False
+
+
 def load_config() -> dict[str, Any]:
     ensure_dirs()
     if CONFIG_PATH.exists():
@@ -269,7 +288,10 @@ def load_config() -> dict[str, Any]:
                 raw = json.load(fh)
         except (OSError, json.JSONDecodeError):
             raw = {}
-        return _sanitize_loaded(raw)
+        merged = _sanitize_loaded(raw)
+        if _legacy_config_needs_save(raw, merged):
+            save_config(merged)
+        return merged
     cfg = copy.deepcopy(DEFAULT_CONFIG)
     save_config(cfg)
     return cfg
@@ -310,6 +332,30 @@ def load_secrets() -> dict[str, str]:
         except (OSError, json.JSONDecodeError):
             pass
     return secrets
+
+
+def redact(text: object, secrets: dict[str, str] | None = None) -> str:
+    """Hide known API keys, bearer headers, URL credentials and query secrets from an error string."""
+    out = str(text or "")
+    values = set()
+    for name in ("api_key", "tavily_api_key"):
+        try:
+            value = get_secret(name, secrets)
+        except Exception:
+            value = ""
+        if value and len(value) >= 6:
+            values.add(value)
+    if secrets:
+        for value in secrets.values():
+            value = str(value or "").strip()
+            if len(value) >= 6:
+                values.add(value)
+    for value in sorted(values, key=len, reverse=True):
+        out = out.replace(value, "[redacted]")
+    out = re.sub(r"(?i)(authorization:\s*bearer\s+)\S+", r"\1[redacted]", out)
+    out = re.sub(r"(?i)([?&](?:api_?key|key|token|secret|password)=)[^&\s\"']+", r"\1[redacted]", out)
+    out = re.sub(r"(https?://)[^/\s:@\"']+:[^/\s@\"']+@", r"\1[redacted]@", out)
+    return out
 
 
 def get_secret(name: str, secrets: dict[str, str] | None = None) -> str:

@@ -82,7 +82,7 @@ class ShowImage(unittest.TestCase):
         self.assertTrue(tools.execute_tool("show_image", {"query": "cardinal bird", "number": 4}).startswith("Error"))
 
     def test_without_a_search_of_its_own(self):
-        """The laptop: DuckDuckGo, as web_search does, and they are told; not when their settings say no."""
+        """The laptop: DuckDuckGo only when explicitly allowed, as web_search does; none stays local."""
         went = []
 
         class DDGS:
@@ -99,13 +99,13 @@ class ShowImage(unittest.TestCase):
         def gone(*_a, **_k):
             raise OSError("nothing there")
         with mock.patch.object(web_tools.httpx, "Client", gone), mock.patch.dict(sys.modules, {"ddgs": mock.Mock(DDGS=DDGS)}):
-            got = tools.execute_tool("show_image", {"query": "cardinal bird"})
-            self.assertIn("Northern Cardinal", got)
-            self.assertIn("DuckDuckGo", got)
-            self.assertEqual(went, [("cardinal bird", "moderate")])
-            with mock.patch.dict(os.environ, {"CERYS_WEB_SEARCH_FALLBACK": "none"}):
-                self.assertTrue(tools.execute_tool("show_image", {"query": "blue jay"}).startswith("Error"))
-            self.assertEqual(len(went), 1)
+            self.assertTrue(tools.execute_tool("show_image", {"query": "blue jay"}).startswith("Error"))
+            self.assertEqual(went, [])
+            with mock.patch.dict(os.environ, {"CERYS_WEB_SEARCH_FALLBACK": "ddg"}):
+                got = tools.execute_tool("show_image", {"query": "cardinal bird"})
+                self.assertIn("Northern Cardinal", got)
+                self.assertIn("DuckDuckGo", got)
+                self.assertEqual(went, [("cardinal bird", "moderate")])
         self.assertNotIn("DuckDuckGo", tools.execute_tool("show_image", {"query": "robin"}))
 
     def test_the_laptop_asks_her_brain(self):

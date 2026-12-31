@@ -1519,7 +1519,7 @@ class Pipeline:
                 self.notes.append(f"Stopped early at budget cap: {exc}")
                 self._log(f"Stopped early at budget cap: {exc}", "warn")
             except Exception as exc:
-                self.fatal_error = f"{type(exc).__name__}: {exc}"
+                self.fatal_error = _config.redact(f"{type(exc).__name__}: {exc}", getattr(self.client, "secrets", None))
                 self.status = "partial"
                 self.notes.append(f"Unexpected error: {clean_text(self.fatal_error, 300)}")
                 self._log(f"Unexpected error: {clean_text(self.fatal_error, 300)}", "error")
@@ -1527,7 +1527,7 @@ class Pipeline:
                 self._stage_report()
             except Exception as exc:
                 self.status = "failed"
-                self.fatal_error = f"Report step failed: {type(exc).__name__}: {exc}"
+                self.fatal_error = _config.redact(f"Report step failed: {type(exc).__name__}: {exc}", getattr(self.client, "secrets", None))
                 self.finished_at = now_iso()
                 usage = self.client.usage_summary()
                 try:

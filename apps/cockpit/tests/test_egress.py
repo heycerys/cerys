@@ -171,13 +171,13 @@ class EgressLedgerTest(unittest.TestCase):
         self.assertNotIn("payload", json.dumps(summary))
 
     def test_prune_removes_old_and_extra_segments(self):
-        now = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
         for offset in range(4):
-            moment = now - timedelta(days=offset * 10)
+            moment = now - timedelta(days=offset * 4)
             egress.record(destination="example.com:443", purpose="web.lookup",
                           data_class="internal", at=moment, root=self.root)
         self.assertEqual(len(list(self.root.glob("*.jsonl"))), 4)
-        removed = egress.prune(days=15, keep=2, root=self.root)
+        removed = egress.prune(days=7, keep=2, root=self.root)
         self.assertGreaterEqual(removed, 2)
         self.assertLessEqual(len(list(self.root.glob("*.jsonl"))), 2)
 
@@ -293,11 +293,11 @@ class SealedEgressLedgerTest(unittest.TestCase):
         self.assertEqual([p.suffix for p in files], [".missed"])
         self.assertEqual(files[0].read_bytes(), b"....")
         self.assertEqual(files[0].stat().st_mode & 0o777, 0o600)
-        old = self.root / "2020-01-01.missed"
-        old.write_bytes(b"." * 9)
         self.assertEqual(egress.missed(days=7, root=self.root), 4)
         self.runtime.write_bytes(state_crypto.new_key())
         egress.record(**row)
+        old = self.root / "2020-01-01.missed"
+        old.write_bytes(b"." * 9)
         self.assertEqual({k: egress.summary(days=7, root=self.root)[k] for k in ("count", "missed")},
                          {"count": 1, "missed": 4})
         self.assertEqual(egress.prune(root=self.root), 1)

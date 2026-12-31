@@ -14,6 +14,8 @@ GIB = 2 ** 30
 DESKTOP = GIB                  # of the card, for the screen and other programs
 OVERHEAD = GIB * 6 // 10       # what a runner needs besides the model and its window
 SYSTEM_RAM = 4 * GIB           # of the ordinary memory, for everything else that runs
+ROOM_MIB = 1024                # free VRAM the screen and other programs need (scripts/screen.py ROOM_MIB)
+ROOM = ROOM_MIB << 20
 DRM, MEMINFO = Path("/sys/class/drm"), Path("/proc/meminfo")
 
 WORDS = {
@@ -56,7 +58,7 @@ def _amd() -> list[dict]:
 
 
 def hardware() -> dict:
-    """{"cards": [{"name", "total", "used"}], "vram": bytes of all cards, "ram": bytes, "ram_used": bytes}"""
+    """{"cards": [{"name", "total", "used"}], "vram", "used", "ram", "ram_used"} (bytes)."""
     cards = _nvidia() or _amd()
     ram = free = 0
     try:
@@ -67,7 +69,36 @@ def hardware() -> dict:
                 free = int(line.split()[1]) << 10
     except (OSError, ValueError, IndexError):
         pass
-    return {"cards": cards, "vram": sum(c["total"] for c in cards), "ram": ram, "ram_used": max(0, ram - free)}
+    return {"cards": cards, "vram": sum(c["total"] for c in cards), "used": sum(c.get("used", 0) for c in cards),
+            "ram": ram, "ram_used": max(0, ram - free)}
+
+
+def used_bytes(hw: dict) -> int:
+    """VRAM already in use: explicit `used`, else the sum of the cards' used."""
+    if isinstance(hw.get("used"), (int, float)):
+        return max(0, int(hw["used"]))
+    return max(0, sum(int(c.get("used") or 0) for c in hw.get("cards") or []))
+
+
+def free_bytes(hw: dict) -> int:
+    """VRAM free right now, before reserving the desktop margin."""
+    return max(0, int(hw.get("vram") or 0) - used_bytes(hw))
+
+
+def admission(hw: dict | None = None, reserve_mib: int | None = None) -> tuple[bool, str]:
+    """Whether her engine may load a model now without taking the screen's/studio's VRAM.
+
+    Returns (ok, reason). When no graphics card is visible it doesn't block (no card to guard)."""
+    hw = hardware() if hw is None else hw
+    if not hw.get("vram"):
+        return True, "no graphics card to reserve on"
+    free = free_bytes(hw)
+    reserve = max(ROOM_MIB, int(reserve_mib or 0)) << 20
+    if free < reserve:
+        return False, (f"only {free / GIB:.2f} GiB free on the graphics card; leave at least "
+                       f"{reserve / GIB:.2f} GiB for the desktop and other programs"
+                       + (f" (vram_reserve_mib {int(reserve_mib or 0)})" if reserve_mib else ""))
+    return True, f"{free / GIB:.1f} GiB free on the graphics card"
 
 
 # ---------- the estimate ----------
@@ -100,8 +131,9 @@ def fit(size: int, shape: dict, hw: dict) -> dict:
         return _said("small_window", own, 0)
     if not size:
         return _said("unknown", min(own or NEED_WINDOW, NEED_WINDOW), 0)
-    card = max(0, hw["vram"] - DESKTOP)
-    memory = max(0, hw["ram"] - SYSTEM_RAM)
+    free = free_bytes(hw)
+    card = max(0, free - DESKTOP) if free >= ROOM else 0
+    memory = max(0, int(hw.get("ram") or 0) - SYSTEM_RAM)
     for window in (min(own or GOOD_WINDOW, GOOD_WINDOW), NEED_WINDOW):
         need = needs(size, shape, window)
         if need <= card:
@@ -116,5 +148,7 @@ def _said(word: str, window: int, need: int) -> dict:
 
 
 def biggest_on_card(hw: dict) -> int:
-    """About how big a model's file can be and still fit on the card with the window she needs (0: no card)."""
-    return max(0, int((hw["vram"] - DESKTOP - OVERHEAD) / 1.12)) if hw["vram"] else 0
+    """About how big a model's file can be and still fit on the card with the window she needs (0: no card or no room)."""
+    if not hw.get("vram") or free_bytes(hw) < ROOM:
+        return 0
+    return max(0, int((free_bytes(hw) - DESKTOP - OVERHEAD) / 1.12))

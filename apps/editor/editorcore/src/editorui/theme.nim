@@ -11,6 +11,7 @@
 
 import std/[json, os, strutils, tables, times]
 import ./term
+import ./state
 
 type
   Role* = enum
@@ -405,15 +406,9 @@ proc saveThemeState*(id, source: string, sync = true, app = "editor"): bool =
   ## Atomic, owner-only write. Never raises into the UI.
   let path = if sync: statePath() else: localStatePath(app)
   try:
-    createDir(stateDir())
-    setFilePermissions(stateDir(), {fpUserRead, fpUserWrite, fpUserExec})
-    let tmp = path & "." & $getCurrentProcessId() & ".tmp"
     var node = %*{"schema": 1, "id": id, "source": source,
                   "updated": nowStamp(), "sync": sync}
-    writeFile(tmp, $node & "\n")
-    setFilePermissions(tmp, {fpUserRead, fpUserWrite})
-    moveFile(tmp, path)
-    setFilePermissions(path, {fpUserRead, fpUserWrite})
+    state.writePrivate(path, $node & "\n")
     result = true
   except CatchableError:
     result = false

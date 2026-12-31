@@ -26,6 +26,7 @@ import argparse
 import json
 import sys
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -192,7 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    seen: set[str] = set()
+    seen: OrderedDict[str, None] = OrderedDict()      # bounded: the adapter may stay up for weeks
+    max_seen = 10_000
     processed = 0
     started = time.monotonic()
     while True:
@@ -211,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
             envelope_id = str(envelope.get("id", ""))
             if not envelope_id or envelope_id in seen:
                 continue
-            seen.add(envelope_id)
+            seen[envelope_id] = None
+            if len(seen) > max_seen:
+                seen.popitem(last=False)
             summary = handle(args.socket, envelope)
             processed += 1
             if args.json:

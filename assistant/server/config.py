@@ -4,6 +4,12 @@ import os
 import tomllib
 from pathlib import Path
 
+# Never let a model library phone home or talk to Hugging Face on its own: downloads are explicit, pinned
+# and fetched by our own code (scripts/model_pins.py).
+for _key, _value in (("HF_HUB_DISABLE_TELEMETRY", "1"), ("DO_NOT_TRACK", "1"), ("HF_HUB_DISABLE_UPDATE_CHECK", "1"),
+                     ("HF_HUB_OFFLINE", "1"), ("TRANSFORMERS_OFFLINE", "1")):
+    os.environ.setdefault(_key, _value)
+
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = ROOT / "config"
 # ASSISTANT_DATA_DIR / ASSISTANT_WORKSPACE exist so tests can run against throwaway folders, and ASSISTANT_SETTINGS / ASSISTANT_SECRETS /
@@ -45,6 +51,20 @@ PRIVACY = {
                        "*password*", "*credential*", "id_rsa*", "id_ed25519*", "id_ecdsa*",
                        ".netrc", ".npmrc", ".pypirc"],
 } | settings.get("privacy", {})
+
+
+def voice_enabled() -> bool:
+    """False when the owner installed without voice or switched it off explicitly."""
+    if os.environ.get("CERYS_VOICE", "1").strip().lower() in ("0", "off", "false", "no"):
+        return False
+    return not (MODELS_DIR / "voice.disabled").exists()
+
+
+def allow_model_downloads() -> bool:
+    """Downloads of pinned HF models are opt-in (installer voice choice or explicit setting/env)."""
+    if os.environ.get("CERYS_ALLOW_MODEL_DOWNLOADS", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    return bool(settings.get("stt", {}).get("allow_model_download", False))
 
 
 def is_excluded(name: str) -> bool:

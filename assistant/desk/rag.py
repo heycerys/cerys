@@ -99,8 +99,16 @@ def _owner_dir(path: Path) -> Path:
     return path
 
 
+def _pins():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cerys_model_pins", Path(__file__).resolve().parent.parent / "scripts" / "model_pins.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _get_embed_model():
-    """Lazy-load the embedding model."""
+    """Lazy-load the pinned embedding model; downloads are explicit and hash-verified."""
     global _embed_model
     if _embed_model is None:
         try:
@@ -108,17 +116,28 @@ def _get_embed_model():
         except ImportError as e:
             raise RagError(NOT_INSTALLED) from e
         console.print("[dim]Loading embedding model (first time only)...[/dim]")
-        try:
-            _embed_model = SentenceTransformer("all-MiniLM-L6-v2", local_files_only=True)      # no request to huggingface.co on every start
-        except Exception:  # noqa: BLE001 - not on this computer yet: fetched once
-            console.print("[dim]It isn't on this computer yet; fetching it once from Hugging Face.[/dim]")
-            import net_ledger
-            ok = False
-            try:
-                _embed_model = SentenceTransformer("all-MiniLM-L6-v2")
-                ok = True
-            finally:
-                net_ledger.record_url("https://huggingface.co", "cerys.model_download", "internal", outcome="ok" if ok else "error")
+        pins = _pins()
+        pin = pins.MINILM
+        path = pins.cached(pin)
+        if path is not None:
+            _embed_model = SentenceTransformer(str(path), local_files_only=True)
+        else:
+            import config
+            allowed = os.environ.get("CERYS_ALLOW_MODEL_DOWNLOADS", "").strip().lower() in ("1", "true", "yes", "on") or bool(config.load().get("rag_allow_download", False))
+            if not allowed:
+                raise RagError("the pinned embedding model isn't installed. Put its verified files in "
+                               "data/models/all-MiniLM-L6-v2, or set rag_allow_download=true in the desk config "
+                               "to fetch the pinned revision explicitly.")
+            else:
+                import net_ledger
+                console.print("[dim]Fetching the pinned embedding model (first time only)...[/dim]")
+                ok = False
+                try:
+                    local = pins.fetch(pin)
+                    ok = True
+                    _embed_model = SentenceTransformer(str(local), local_files_only=True)
+                finally:
+                    net_ledger.record_url("https://huggingface.co", "cerys.model_download", "internal", outcome="ok" if ok else "error")
         console.print("[dim]Embedding model ready.[/dim]")
     return _embed_model
 
@@ -227,6 +246,8 @@ def _sensitive_path(p: Path, root: Path | None = None) -> bool:
         import safety
         if safety.is_sensitive(p):
             return True
+        if safety.Safety.shared_rule("sensitive").reason(p):
+            return True
     except Exception:
         pass
     name = p.name
@@ -252,11 +273,16 @@ def _sensitive_path(p: Path, root: Path | None = None) -> bool:
 def collect_files(path: Path, extensions: set[str], max_files: int = MAX_INDEX_FILES) -> list[Path]:
     """Deterministic list of indexable files under `path` (file or directory), applying ignore
     rules, hidden/skip dirs, size caps and sensitive-name exclusion. Bounded by max_files."""
-    p = Path(path).expanduser().resolve()
+    asked = Path(path).expanduser()
+    if asked.is_symlink():
+        raise RagError(f"refusing symlinked path: {asked}")
+    p = asked.resolve()
     if not p.exists():
         raise RagError(f"Path not found: {p}")
+    if _sensitive_path(p):
+        raise RagError(f"refusing to index a sensitive location: {p}")
     if p.is_file():
-        if _sensitive_path(p):
+        if p.is_symlink() or not p.is_file():
             return []
         return [p]
     gi = _GitIgnore(p)
@@ -273,6 +299,10 @@ def collect_files(path: Path, extensions: set[str], max_files: int = MAX_INDEX_F
             if fname.startswith("."):
                 continue
             fp = rootp / fname
+            if fp.is_symlink():
+                continue
+            if fname.startswith(".") and _sensitive_path(fp, p):
+                continue
             if fp.suffix.lower() not in extensions and fname.lower() not in (".makefile",):
                 # allow known no-extension names such as Makefile/Dockerfile
                 if fname.lower() not in ("makefile", "dockerfile"):

@@ -67,8 +67,15 @@ def _normalize(value: Any, *, label: str, pattern: re.Pattern,
 
 
 def _ensure_dir(path: Path) -> None:
+    if path.is_symlink():
+        raise ValueError(f"refusing symlinked mailbox directory: {path}")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path.chmod(0o700)
+    st = path.lstat()
+    import stat as _stat
+    if not _stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
+        raise ValueError("mailbox directory is not owned by this user")
+    if _stat.S_IMODE(st.st_mode) != 0o700:
+        os.chmod(path, 0o700)
 
 
 def _atomic_write(path: Path, payload: dict) -> None:
@@ -316,10 +323,10 @@ class PeerMailbox:
         return message
 
     def migrate(self, *, apply: bool = False) -> dict:
-        """Encrypt legacy ``inbox/*.json`` messages; keep the plaintext backup.
+        """Encrypt legacy ``inbox/*.json`` messages; the rollback copy is sealed, never plaintext.
 
-        Dry-run by default. Apply verifies the new ciphertext before moving the
-        plaintext to ``*.json.plaintext.bak``; the only copy is never deleted.
+        Dry-run by default. Apply verifies the sealed message and the sealed rollback copy before
+        removing the plaintext. Rollback decrypts the sealed copy only while the state is unlocked.
         """
         self._prepare()
         self._require_key(write=True)
@@ -334,7 +341,7 @@ class PeerMailbox:
             if not path.is_file() or path.is_symlink():
                 continue
             target = path.with_suffix(".enc")
-            backup = path.with_name(path.name + ".plaintext.bak")
+            backup = path.with_name(path.name + ".rollback.sealed")
             if target.exists():
                 skipped.append(path.name)
                 continue
@@ -346,6 +353,7 @@ class PeerMailbox:
             if not apply:
                 continue
             try:
+                original = path.read_bytes()
                 blob = state_crypto.encrypt_blob(self.key, _encode_message(payload))
                 _atomic_write_bytes(target, blob)
                 checked = json.loads(
@@ -353,6 +361,11 @@ class PeerMailbox:
                 )
                 if checked != payload:
                     raise ValueError("verification mismatch")
+                if not backup.exists():
+                    sealed_backup = state_crypto.encrypt_blob(self.key, original)
+                    _atomic_write_bytes(backup, sealed_backup)
+                if state_crypto.decrypt_blob(self.key, backup.read_bytes()) != original:
+                    raise ValueError("rollback copy verification mismatch")
             except (OSError, ValueError, state_crypto.StateCryptoError) as exc:
                 try:
                     target.unlink()
@@ -361,11 +374,25 @@ class PeerMailbox:
                 errors.append({"file": path.name, "error": str(exc)})
                 continue
             try:
-                os.replace(path, backup)
-                backup.chmod(0o600)
+                path.unlink()
                 migrated += 1
             except OSError as exc:
                 errors.append({"file": path.name, "error": str(exc)})
+        # Legacy plaintext rollback copies are converted to sealed copies when the key is available.
+        for legacy in sorted(self.inbox.glob("*.plaintext.bak")):
+            name = legacy.name[:-len(".plaintext.bak")]
+            original = legacy.with_name(name)
+            sealed = legacy.with_name(name + ".rollback.sealed")
+            try:
+                raw = legacy.read_bytes()
+                if not sealed.exists():
+                    blob = state_crypto.encrypt_blob(self.key, raw)
+                    _atomic_write_bytes(sealed, blob)
+                    if state_crypto.decrypt_blob(self.key, sealed.read_bytes()) != raw:
+                        raise ValueError("rollback copy verification mismatch")
+                legacy.unlink()
+            except (OSError, ValueError, state_crypto.StateCryptoError) as exc:
+                errors.append({"file": legacy.name, "error": str(exc)})
         return {
             "dry_run": not apply,
             "would_migrate": len(planned) if not apply else migrated,
@@ -376,22 +403,31 @@ class PeerMailbox:
         }
 
     def rollback(self) -> dict:
-        """Restore ``*.json.plaintext.bak`` and remove the matching ``.enc``."""
+        """Restore sealed rollback copies and remove the matching ``.enc`` (needs the state unlocked)."""
+        key = self.key
+        if key is None:
+            try:
+                key = state_crypto.load_runtime_key()
+            except state_crypto.StateCryptoError as exc:
+                raise PeerLockedError(str(exc)) from exc
+        if key is None:
+            raise PeerLockedError("state is locked; run `cerys-desktop state unlock` first")
         restored = 0
         skipped: list[str] = []
-        for backup in sorted(self.inbox.glob("*.json.plaintext.bak")):
-            name = backup.name[:-len(".plaintext.bak")]
+        for backup in sorted(self.inbox.glob("*.rollback.sealed")):
+            name = backup.name[:-len(".rollback.sealed")]
             original = backup.with_name(name)
             if original.exists():
                 skipped.append(name)
                 continue
             try:
-                os.replace(backup, original)
-                original.chmod(0o600)
+                raw = state_crypto.decrypt_blob(key, backup.read_bytes())
+                _atomic_write_bytes(original, raw)
                 encrypted = original.with_suffix(".enc")
                 encrypted.unlink(missing_ok=True)
+                backup.unlink()
                 restored += 1
-            except OSError:
+            except (OSError, ValueError, state_crypto.StateCryptoError):
                 skipped.append(name)
         return {"restored": restored, "skipped": skipped}
 

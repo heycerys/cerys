@@ -80,6 +80,15 @@ class McpListTest(McpBase):
             mcp_list.add("x", command=["y"])
         self.assertFalse((self.base / "elsewhere.toml").exists())
 
+    def test_hand_edited_addresses_need_https_without_credentials(self):
+        self.file.write_text('[servers.ok]\nurl = "https://mcp.example.invalid/rpc"\n'
+                             '[servers.creds]\nurl = "https://user:secret@mcp.example.invalid/rpc"\n'
+                             '[servers.plain]\nurl = "http://mcp.example.invalid/rpc"\n'
+                             '[servers.local]\nurl = "http://127.0.0.1:9000/mcp"\n')
+        rows = mcp_list.load()
+        self.assertEqual(set(rows), {"ok", "local"})
+        self.assertNotIn("secret", json.dumps({k: vars(v) for k, v in rows.items()}))
+
     def test_a_file_with_only_comments_is_an_empty_list(self):
         self.file.write_text("# nothing here yet, only a long comment that somebody wrote for later, with an example or two\n# [servers.x]\n")
         mcp_list.add("x", command=["y"])

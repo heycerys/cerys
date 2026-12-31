@@ -23,6 +23,7 @@ import api_models
 import engine_models as em
 import model_files as mf
 import model_fit
+import model_store
 import reading
 import runners
 
@@ -335,7 +336,7 @@ def _check_window(entry: dict, say) -> dict:
         say(f"Ollama gave it a window of only {real:,} tokens; making it {runners.NEED_WINDOW:,}")
         ollama.unload(entry["model"])
         entry = {**entry, "model": ollama.widen(entry["ref"], runners.NEED_WINDOW), "context": runners.NEED_WINDOW}
-        api_models.test(entry["base_url"], entry["model"], "", more=runners.extras(_plain(entry)), timeout=runners.LOAD_S)
+        api_models.test(entry["base_url"], entry["model"], "", more=runners.extras(_plain(entry), _think_for(entry)), timeout=runners.LOAD_S)
         real = ollama.state(entry)["context"] or 0
     if real < runners.NEED_WINDOW:
         made = entry["model"]
@@ -345,15 +346,26 @@ def _check_window(entry: dict, say) -> dict:
     return {**entry, "context": min(entry["context"], real)}
 
 
+_THINK_TEMPLATE_MARKERS = ("enable_thinking", "reasoning_effort", "reasoning_content", "thinking_mode")
+
+
+def _template_thinks(props: dict | None) -> bool:
+    """Whether the llama.cpp chat template exposes a switch or level for thinking (enable_thinking, reasoning_effort,
+    reasoning_content or thinking_mode). A plain template is not called thinking-capable."""
+    text = str((props or {}).get("chat_template") or "").lower()
+    return any(marker in text for marker in _THINK_TEMPLATE_MARKERS)
+
+
 def _with_llamacpp(e: dict, row: dict, ref: str, say) -> tuple[dict, str, object]:
     llama = runners.get("llamacpp")
     if row["name"].startswith("server-"):       # it runs already, and isn't hers to stop
         model = next((s["model"] for s in llama.own_servers() if s["base_url"] == ref), "")
         if not model:
             raise em.ModelError("it isn't running any more")
+        props = llama.props(ref, "")
         return {"id": entry_id("llamacpp", ref), "title": row["title"], "base_url": ref, "model": model, "context": row["fit"]["window"],
-                "runner": "llamacpp", "ref": ref, "on_this_computer": True, "thinking": True, "size_bytes": row["size_bytes"],
-                "_vision": (llama.props(ref, "").get("modalities") or {}).get("vision") is True}, "", None
+                "runner": "llamacpp", "ref": ref, "on_this_computer": True, "thinking": _template_thinks(props),
+                "size_bytes": row["size_bytes"], "_vision": (props.get("modalities") or {}).get("vision") is True}, "", None
     slug = re.sub(r"[^a-z0-9.-]+", "-", row["title"].lower()).strip("-.")[:80] or "model"
     before = llama.env_file.read_text(encoding="utf-8") if llama.env_file.is_file() else None
 
@@ -373,7 +385,7 @@ def _with_llamacpp(e: dict, row: dict, ref: str, say) -> tuple[dict, str, object
         raise
     props = llama.props(llama.base_url, key)
     return {"id": entry_id("llamacpp", ref), "title": row["title"], "base_url": llama.base_url, "model": slug, "context": row["fit"]["window"],
-            "runner": "llamacpp", "ref": ref, "on_this_computer": True, "thinking": "enable_thinking" in str(props.get("chat_template") or ""),
+            "runner": "llamacpp", "ref": ref, "on_this_computer": True, "thinking": _template_thinks(props),
             "size_bytes": row["size_bytes"], "_vision": (props.get("modalities") or {}).get("vision") is True}, key, undo
 
 
@@ -381,9 +393,14 @@ def _plain(entry: dict) -> dict:
     return {"runner": entry["runner"], "thinking": entry.get("thinking") is True}
 
 
+def _think_for(entry: dict) -> str:
+    """The level the first-use test asks with: the model's own setting, else a real level for a thinking model."""
+    return model_store.effective_think(entry.get("id"), "medium" if entry.get("thinking") else "off")
+
+
 def try_out(entry: dict, key: str, say=print) -> dict:
     """{"tools", "prompted", "pictures", "usage", "read_tps", "write_tps"} by fixed questions."""
-    base, model, more = entry["base_url"], entry["model"], runners.extras(_plain(entry))
+    base, model, more = entry["base_url"], entry["model"], runners.extras(_plain(entry), _think_for(entry))
     can = api_models.test(base, model, key, more=more, timeout=runners.LOAD_S)
     can["pictures"] = can["pictures"] and entry.pop("_vision", False)        # it may answer without having seen anything
     can["prompted"] = False

@@ -51,6 +51,17 @@ writeFile(segment, truncated)
 let truncatedResult = verify(dir / "audit")
 check("deletion detected", not truncatedResult.ok)
 
+# Tamper: drop the last line (tail truncation must fail against the authenticated tip).
+var tailCut = ""
+let wholeLines = original.strip(leading = false, chars = {'\n', '\r'}).splitLines()
+for i, line in wholeLines:
+  if i < wholeLines.len - 1:
+    tailCut.add(line & "\n")
+writeFile(segment, tailCut)
+let cutResult = verify(dir / "audit")
+check("tail truncation detected", not cutResult.ok and "tip" in cutResult.error,
+      cutResult.error)
+
 # Restore and confirm.
 writeFile(segment, original)
 check("restore verifies", verify(dir / "audit").ok)

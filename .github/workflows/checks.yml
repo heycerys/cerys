@@ -23,10 +23,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: { python-version: "3.13" }
-      - name: No secrets, no private strings
-        run: python3 -I assistant/scripts/check_private.py --tree
+      - name: No secrets, no private strings (working tree and history)
+        run: |
+          python3 -I assistant/scripts/check_private.py --tree
+          python3 -I assistant/scripts/check_private.py --history .
       - name: The kernel needs none of the rest
         run: scripts/check-boundary.sh
       - name: No assumptions about the computer
@@ -65,8 +68,8 @@ jobs:
       - name: Her packages
         working-directory: assistant
         run: |
-          uv sync --frozen
-          uv pip install requests rich prompt_toolkit textual lxml ddgs pytest pytest-asyncio
+          uv sync --frozen --extra voice
+          uv pip install --require-hashes -r desk/requirements-test.pinned.txt
       - name: Her brain, voice, hands and phone pages
         run: assistant/scripts/run_tests.sh brain
         env: { JOBS: 2 }
@@ -108,7 +111,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends tmux libsodium23 bubblewrap ripgrep
-          python -m pip install rich prompt_toolkit requests textual pytest pytest-asyncio numpy pyyaml pydantic jsonschema pillow lxml
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: The pinned test packages (with hashes)
+        run: uv pip install --system --require-hashes -r assistant/desk/requirements-test.pinned.txt
       - *namespaces
       - name: Which Python has the packages
         run: echo "CERYS_TEST_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
@@ -134,7 +139,7 @@ jobs:
       - name: Its packages
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends libsodium23
-          npm --prefix apps/cockpit/ui ci
+          npm --prefix apps/cockpit/ui ci --ignore-scripts --no-audit --no-fund
       - name: Build it and click through it
         run: scripts/check-cockpit-ui.sh
 
@@ -156,10 +161,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libsodium-dev libsqlite3-dev
-          python -m pip install jsonschema
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: Pinned Python test packages (with hashes)
+        run: uv pip install --system --require-hashes -r assistant/desk/requirements-test.pinned.txt
       - *namespaces
-      - name: The editor's packages
-        run: nimble install -y regex@0.26.1 unicodedb@0.13.2 unittest2@0.2.5 parsetoml@0.7.2
+      - name: The editor's packages (by exact commit, as the release build does)
+        run: |
+          mkdir -p "$RUNNER_TEMP/nim-packages"
+          fetch_pkg() { mkdir -p "$RUNNER_TEMP/nim-packages/$1"; cd "$RUNNER_TEMP/nim-packages/$1"; git init -q; git fetch -q --depth 1 "$2" "$3"; git checkout -q FETCH_HEAD; rm -rf .git; }
+          fetch_pkg regex https://github.com/nitely/nim-regex 0673df07cb266e15942c3b5f5b8a4732f049cd73
+          fetch_pkg unicodedb https://github.com/nitely/nim-unicodedb 66f2458710dc641dd4640368f9483c8a0ec70561
+          fetch_pkg parsetoml https://github.com/NimParsers/parsetoml d297f5a81be2472905d367aa675dcbbca6e7a5d2
+          fetch_pkg unittest2 https://github.com/status-im/nim-unittest2 26f2ef3ae0ec72a2a75bfe557e02e88f6a31c189
+          : > nim.cfg
+          for d in "$RUNNER_TEMP"/nim-packages/*; do
+            if [ -d "$d/src" ]; then echo "--path:\"$d/src\"" >> nim.cfg; else echo "--path:\"$d\"" >> nim.cfg; fi
+          done
       - name: The kernel
         run: scripts/check-kernel.sh
       - name: Hand-off, encryption and themes, with the kernel running

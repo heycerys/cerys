@@ -29,7 +29,10 @@ def record_url(url: str, purpose: str, data_class: str, *,
     if _egress is None:
         return False
     try:
-        destination = _egress.destination_from_url(url)
+        try:
+            destination = _egress.destination_from_url(url)
+        except _egress.EgressError:
+            destination = _egress.destination_from_url(url, allow_credentials=True)   # never leave a request unlogged
         if _egress.is_loopback(destination):
             return False
         return _egress.try_record(

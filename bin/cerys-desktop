@@ -835,11 +835,12 @@ def cmd_cockpit(argv: list[str]) -> int:
         try:
             if not (ROOT / "apps/cockpit/node_modules/.bin/tauri").exists():      # the build tool, in the version of the lock file
                 print("cockpit: getting the build tool (npm ci)…")
-                got = subprocess.run([npm, "--prefix", "apps/cockpit", "ci"], cwd=str(ROOT))
+                got = subprocess.run([npm, "--prefix", "apps/cockpit", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=str(ROOT))
                 if got.returncode != 0:
                     return got.returncode
             print("cockpit: building the desktop shell (this takes a while)…")
-            result = subprocess.run([npm, *COCKPIT_BUILD_ARGS, *([] if args.release else ["--debug"])], cwd=str(ROOT))
+            lock = ["--", "--locked"]
+            result = subprocess.run([npm, *COCKPIT_BUILD_ARGS, *lock, *([] if args.release else ["--debug"])], cwd=str(ROOT))
         except OSError as exc:
             print(f"cockpit: build failed: {exc}", file=sys.stderr)
             return 2

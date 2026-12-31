@@ -174,18 +174,40 @@ def other_rows() -> None:
             pass                                          # /bin/true writes no answer
         check(rows() == [("process:cerys", "cerys.peer_reply", "ok")], "an answer to a peer's message, whose own rows get lost")
 
+    # The speech model is pinned: cached files load without a row, a missing model is refused unless the
+    # owner explicitly allowed downloads, and only then is the fetch logged.
     stt._model = None
-    tries: list[bool] = []
+    calls: list[tuple[str, bool]] = []
 
     def whisper(name, local_files_only=False, **k):
-        tries.append(local_files_only)
-        if local_files_only:
-            raise OSError("not here")
+        calls.append((str(name), bool(local_files_only)))
         return "model"
-    with patch.dict(sys.modules, faster_whisper=SimpleNamespace(WhisperModel=whisper)):
+
+    fake_pins = SimpleNamespace(WHISPER={"key": "whisper_small_en"}, cached=lambda pin: None,
+                                fetch=lambda pin: str(TMP / "model"))
+    with patch.object(stt, "_pins", return_value=fake_pins), patch.object(stt, "allow_model_downloads", return_value=False), \
+         patch.dict(sys.modules, faster_whisper=SimpleNamespace(WhisperModel=whisper)):
+        try:
+            stt._get_model()
+            refused = ""
+        except ValueError as exc:
+            refused = str(exc)
+    check(not calls and rows() == [] and "allow_model_download" in refused, f"missing speech model: refused without opt-in ({refused})")
+    stt._model = None
+    with patch.object(stt, "_pins", return_value=fake_pins), patch.object(stt, "allow_model_downloads", return_value=True), \
+         patch.dict(sys.modules, faster_whisper=SimpleNamespace(WhisperModel=whisper)):
         stt._get_model()
     stt._model = None
-    check(tries == [True, False] and rows() == [("huggingface.co:443", "cerys.model_download", "ok")], "her speech model, the one time it is fetched")
+    check(len(calls) == 1 and calls[0][1] and rows() == [("huggingface.co:443", "cerys.model_download", "ok")],
+          "her speech model, fetched only when explicitly allowed, and logged once")
+    cached_pins = SimpleNamespace(WHISPER={"key": "whisper_small_en"}, cached=lambda pin: str(TMP / "cached"),
+                                  fetch=lambda pin: (_ for _ in ()).throw(AssertionError("fetched a cached model")))
+    with patch.object(stt, "_pins", return_value=cached_pins), patch.object(stt, "allow_model_downloads", return_value=False), \
+         patch.dict(sys.modules, faster_whisper=SimpleNamespace(WhisperModel=whisper)):
+        stt._get_model()
+    stt._model = None
+    check(len(calls) == 2 and calls[-1] == (str(TMP / "cached"), True) and rows() == [],
+          "a verified cached speech model loads offline, with no download row")
 
 
 def command_rows() -> None:

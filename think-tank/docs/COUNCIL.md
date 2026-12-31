@@ -43,7 +43,8 @@ want a sharper argument.
 ## Budget
 
 Each council has its own caps, separate from runs (Council settings): **max model calls** (default 20) and **max
-tokens** (default 80,000), plus **words per turn** (default 80). Three seats with two rounds use about 11–13 calls.
+tokens** (default 80,000), plus **words per turn** (default 80). `deep` (default true) lets Cerys's brain think briefly
+(`reasoning_effort: low`) before each seat streams its line. Three seats with two rounds use about 11–13 calls.
 If money runs short, the council skips rebuttal rounds and goes to closing statements. It always keeps enough back
 for the verdict, which may go past the caps by its own call (and one retry if its JSON is unusable).
 

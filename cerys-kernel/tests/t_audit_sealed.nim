@@ -2,8 +2,8 @@
 ##
 ## v2 lines keep the structural frame plaintext and seal the entry content.
 ## Full verification needs the runtime key; locked verification is structural
-## only. Migration rewrites legacy lines with a `.plaintext.bak` and rollback
-## restores it.
+## only. Migration rewrites legacy lines with a sealed `.rollback.sealed`
+## copy and rollback restores it.
 
 import std/[json, os, strutils]
 
@@ -90,8 +90,12 @@ check("audit dry run leaves it plaintext",
 let applied = migrator.migrateSealed(apply = true)
 check("audit migration seals one line", applied["sealed"].getInt == 1)
 check("audit migration reports no errors", applied["errors"].len == 0)
-check("audit migration keeps a plaintext backup",
-      fileExists(legacySegment & ".plaintext.bak"))
+check("audit migration keeps a sealed rollback copy",
+      fileExists(legacySegment & ".rollback.sealed"))
+check("audit migration leaves no plaintext backup",
+      not fileExists(legacySegment & ".plaintext.bak"))
+check("audit rollback copy hides plaintext",
+      not readFile(legacySegment & ".rollback.sealed").contains("/legacy/secret.txt"))
 check("audit migration removes plaintext from the segment",
       not readFile(legacySegment).contains("/legacy/secret.txt"))
 check("migrated audit verifies", migrator.verify().ok, migrator.verify().error)
@@ -104,7 +108,9 @@ check("migrated audit index decrypts detail",
 let rolled = migrator.rollbackSealed()
 check("audit rollback restores one segment", rolled["restored"].getInt == 1)
 check("audit rollback reports no errors", rolled["errors"].len == 0)
-check("audit rollback removes the backup",
+check("audit rollback removes the sealed backup",
+      not fileExists(legacySegment & ".rollback.sealed"))
+check("audit rollback removes the legacy backup too",
       not fileExists(legacySegment & ".plaintext.bak"))
 check("audit rollback restores plaintext",
       readFile(legacySegment).contains("/legacy/secret.txt"))

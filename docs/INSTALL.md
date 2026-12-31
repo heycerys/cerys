@@ -38,11 +38,11 @@ The rest of this page is the same by hand, one part at a time. Each part works w
 
 ```bash
 sudo apt update
-sudo apt install git curl nodejs npm ffmpeg bubblewrap ripgrep tmux sqlite3 libsodium23 poppler-utils docker.io \
-  python3-textual python3-prompt-toolkit python3-rich python3-requests
+sudo apt install git curl nodejs npm ffmpeg bubblewrap ripgrep tmux sqlite3 libsodium23 poppler-utils docker.io
 sudo usermod -aG docker $USER                                    # for web search; log out and in again after it
-curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
+
+Install `uv` from the release you can check (with its SHA-256) at <https://github.com/astral-sh/uv/releases>, or use `./install.sh`, which downloads a pinned `uv` and checks its sum. Avoid piping an unpinned `curl | sh`.
 
 Whoever is in the `docker` group can become root on this computer. If you don't want that, leave Docker out: she works without web search.
 
@@ -50,11 +50,11 @@ For the window (part 5), also:
 
 ```bash
 sudo apt install build-essential libwebkit2gtk-4.1-dev
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+# install Rust with rustup from https://rustup.rs, after checking the script or verifier signature; or use ./install.sh
 ```
 
 **Ubuntu 24.04 needs two more things.** Its Node is too old: take version 22 from [nodejs.org](https://nodejs.org/en/download). And it doesn't let ordinary programs make a
-sandbox, so her commands would run **with all your rights**. This is Ubuntu's own rule for allowing it to `bubblewrap` alone:
+sandbox. In careful and moderate modes her commands and coding jobs are **refused** until the sandbox works (free mode is the explicit opt-out); allowing it to `bubblewrap` alone fixes it:
 
 ```bash
 sudo apt install apparmor-profiles
@@ -113,12 +113,14 @@ There is also an engine made for big models on one graphics card: [ENGINE.md](EN
 
 ```bash
 cd ~/cerys/assistant
-uv sync --frozen
+uv sync --frozen --extra voice          # leave out `--extra voice` for no voice (then use WITHOUT="search voice" below)
 ASSISTANT_LOGIN=you@github scripts/setup_server.sh
 ```
 
-The script makes an access token in `config/secrets.toml` (only you can read it), starts SearXNG on `127.0.0.1:8888` in Docker, and downloads her voice (about 330 MB, from
-GitHub). Without Docker it leaves web search out; `WITHOUT="search voice"` leaves out what you name. `ASSISTANT_LOGIN` is the name you log in to Tailscale with; without Tailscale, any name will do. You can run it again.
+The script makes an access token in `config/secrets.toml` (only you can read it), starts SearXNG on `127.0.0.1:8888` in Docker,
+and downloads her voice models: Kokoro (about 330 MB, from GitHub) and the pinned faster-whisper small.en model (about 460 MB,
+from Hugging Face), each verified against a SHA-256. Without Docker it leaves web search out; `WITHOUT="search voice"` leaves out
+what you name (an install without the voice part installs no speech/TTS Python packages or models and leaves voice off; add it later with `--with voice`). `ASSISTANT_LOGIN` is the name you log in to Tailscale with; without Tailscale, any name will do. You can run it again.
 
 ```bash
 mkdir -p ~/.config/systemd/user
@@ -131,13 +133,15 @@ systemctl --user status cerys
 She listens on `127.0.0.1:8190`, for this computer only. Opened in a browser here, that address says "forbidden": her pages want to know from Tailscale who you are
 ([part 6](#6-your-phone)). The terminal and the app don't need it.
 
-The first start downloads a speech model (about 460 MB, from Hugging Face), so that she understands you when you talk to her. It is a row in the network log.
+Nothing is downloaded on startup: the speech model is installed by `setup_server.sh` above, verified by its pinned hash. If it is
+absent, speech-to-text says so instead of fetching anything; setting `[stt] allow_model_download = true` (or `CERYS_ALLOW_MODEL_DOWNLOADS=1`)
+opts into downloading the same pinned revision explicitly.
 
 ## 4. The terminal
 
 ```bash
 uv venv --python 3.13 ~/.local/share/cerys/desk-venv
-uv pip install --python ~/.local/share/cerys/desk-venv -r ~/cerys/assistant/desk/requirements.txt
+uv pip install --python ~/.local/share/cerys/desk-venv --require-hashes -r ~/cerys/assistant/desk/requirements.pinned.txt
 ln -s ~/cerys/assistant/desk/cerys ~/.local/bin/cerys
 ```
 
@@ -146,7 +150,7 @@ Then type `cerys` in the folder of a project.
 She can also search a project by meaning instead of by words. That takes about 5 GB more, most of it PyTorch:
 
 ```bash
-uv pip install --python ~/.local/share/cerys/desk-venv -r ~/cerys/assistant/desk/requirements-docs.txt
+uv pip install --python ~/.local/share/cerys/desk-venv --require-hashes -r ~/cerys/assistant/desk/requirements-docs.pinned.txt
 ```
 
 `/help` lists everything. How free she is, you choose once for all of Cerys: in Settings > How free she is, on the phone, or here.
@@ -164,7 +168,7 @@ How free she is, is your decision, and what she does with it is your responsibil
 
 ```bash
 cd ~/cerys
-npm --prefix apps/cockpit/ui ci
+npm --prefix apps/cockpit/ui ci --ignore-scripts --no-audit --no-fund
 npm --prefix apps/cockpit/ui run build
 python3 bin/cerys-desktop auth set-password
 python3 bin/cerys-desktop install                 # puts cerys-desktop in ~/.local/bin
@@ -201,7 +205,7 @@ cd ~/cerys/think-tank && uv sync --frozen
 
 It shows you every web search before it goes out. More: [think-tank/README.md](../think-tank/README.md).
 
-To encrypt your calendar, notes and more on the disk: `cerys-desktop state init`. **There is no way back in without that password.**
+To encrypt your calendar, notes and more on the disk: `cerys-desktop state init`. Existing Planner, mailbox, network-log and kernel files are sealed on init/unlock. **There is no way back in without that password.**
 
 The terminal editor is a part of its own: [apps/editor](../apps/editor/README.md).
 
@@ -224,7 +228,7 @@ and haven't been tried on a clean machine yet.
 
 ## Backups
 
-One encrypted file with her memory and conversations, your notes, calendar, settings and keys, and what the Think Tank made:
+One encrypted file with her memory and conversations, your notes, calendar, settings and keys, and what the Think Tank made. It leaves out programs, models, logs, the network log, screenshots, coding jobs, rollback copies, secret-named files in her folder, and Cerys Desktop's desk cache/saved chats (it lists what it left out):
 
 ```bash
 cd ~/cerys/assistant
@@ -240,7 +244,7 @@ systemctl --user stop cerys
 systemctl --user start cerys
 ```
 
-`restore FILE --to FOLDER` only unpacks it, to take one thing out. It never runs by itself. For a timer of your own there are `--password-file` and `--keep N`.
+`restore FILE --to FOLDER` only unpacks it, to take one thing out. It never runs by itself. For a timer of your own there are `--password-file` and `--keep N`. A restore decrypts into a temporary `~/.cache/cerys-restore-*` folder (0700, removed afterwards; a crash could leave it).
 
 ## Taking it off again
 

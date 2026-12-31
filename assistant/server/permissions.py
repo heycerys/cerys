@@ -106,6 +106,8 @@ delete_rule = _load_rule("delete_rule")     # deleting the home folder or the sy
 net_words = _load_rule("net_words")         # which programs in a command go online, for the network log
 freedom = _load_rule("freedom")             # the three presets and their own list
 send_rule = _load_rule("send_rule")         # sending something out of this computer to a place they didn't name
+sensitive = _load_rule("sensitive")         # one shared table of keys, secret folders and secret names
+sensitive.add_names((settings.get("privacy") or {}).get("excluded_names") or [])
 
 
 def is_hard_floor(text: str, cwd: str = "") -> bool:

@@ -62,7 +62,7 @@ class FakeClient:
         self.counts: dict[str, int] = {}
         self.council = None
 
-    def chat_stream(self, messages, role, temperature=None, purpose="", on_delta=None, max_tokens=None):
+    def chat_stream(self, messages, role, temperature=None, purpose="", on_delta=None, max_tokens=None, effort=""):
         self.budget.check()
         self.calls.append((role, messages))
         n = self.counts[role] = self.counts.get(role, 0) + 1
@@ -82,7 +82,7 @@ class FakeClient:
         self.budget.record(self.tokens_per_call - 40, 40)
         return {"text": "".join(parts), "cut": cut}
 
-    def chat_json(self, messages, role, validator=None, temperature=None, purpose="", retries=None):
+    def chat_json(self, messages, role, validator=None, temperature=None, purpose="", retries=None, effort=""):
         self.budget.check()
         self.calls.append((role, messages))
         self.budget.record(600, 120)
@@ -533,6 +533,38 @@ class ConfigTests(TempProjectMixin, unittest.TestCase):
         self.assertIn("same model", council.seat_warning(routes))
         self.assertEqual(council.seat_warning([{"provider": "cerys", "model": "cerys"},
                                                {"provider": "ollama", "model": "qwen3:8b"}]), "")
+
+
+class CouncilStreamGateTests(TempProjectMixin, unittest.TestCase):
+    def test_council_streaming_requests_send_reasoning_effort(self):
+        cfgmod.PROMPTS_DIR = PROMPTS
+        key_file = self.root / "thinktank.key"
+        key_file.write_text("cerys-mk-" + "k" * 43)
+        cfg = cfgmod.load_config()
+        cfg["cerys"]["key_file"] = str(key_file)
+        seen = []
+
+        def handler(request):
+            body = json.loads(request.content)
+            seen.append(body)
+            if body.get("stream"):
+                content = 'data: ' + json.dumps({"choices": [{"delta": {"content": "Champion, it works."}}]}) + '\n\ndata: [DONE]\n\n'
+                return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=content.encode())
+            return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(VERDICT)}}],
+                                             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+        client = LLMClient(cfg, {})
+        client._http = httpx.Client(transport=httpx.MockTransport(handler))
+        try:
+            council_ = council.Council("c-effort", {"title": "T", "brief": "Build a small tool for shops", "source_kind": "text", "idea_id": None, "run_id": None},
+                                       cfg, client=client, beat_s=0)
+            out = council_.run()
+        finally:
+            client.close()
+        self.assertEqual(out["status"], "completed", out)
+        streamed = [b for b in seen if b.get("stream")]
+        self.assertTrue(streamed)
+        self.assertTrue(all(b.get("reasoning_effort") == "low" for b in streamed),
+                        [b.get("reasoning_effort") for b in streamed])
 
 
 class StreamTests(unittest.TestCase):

@@ -63,11 +63,13 @@ PY
 [ -n "$(find "$WORK/peers/inbox" -name '*.json' -print -quit)" ]
 ./bin/cerys-desktop state --root "$ROOT" migrate-mailbox --apply >/dev/null
 [ -n "$(find "$WORK/peers/inbox" -name '*.enc' -print -quit)" ]
-[ -n "$(find "$WORK/peers/inbox" -name '*.json.plaintext.bak' -print -quit)" ]
-if grep -Rq 'legacy mailbox message' "$WORK/peers/inbox" --include='*.enc'; then
+[ -n "$(find "$WORK/peers/inbox" -name '*.rollback.sealed' -print -quit)" ]
+[ -z "$(find "$WORK/peers/inbox" -name '*.plaintext.bak' -print -quit)" ]
+if grep -Rq 'legacy mailbox message' "$WORK/peers/inbox" --include='*.enc' --include='*.rollback.sealed'; then
   echo "state: mailbox ciphertext leaked plaintext" >&2
   exit 1
 fi
+printf '%s\n' "$PASSWORD" | ./bin/cerys-desktop state --root "$ROOT" unlock >/dev/null 2>>"$WORK/state.log"
 ./bin/cerys-desktop state --root "$ROOT" migrate-mailbox --rollback >/dev/null
 [ -z "$(find "$WORK/peers/inbox" -name '*.enc' -print -quit)" ]
 [ -n "$(find "$WORK/peers/inbox" -name '*.json' -print -quit)" ]

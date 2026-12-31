@@ -43,6 +43,16 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 
+function safeAppUrl(value) {
+  // Only an address on this same app: never another origin, javascript:, or data:.
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text || !text.startsWith('/') || text.startsWith('//')) return '/';
+  try {
+    const u = new URL(text, self.location.origin);
+    return u.origin === self.location.origin ? u.pathname + u.search + u.hash : '/';
+  } catch { return '/'; }
+}
+
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
@@ -52,7 +62,7 @@ self.addEventListener('push', (event) => {
     tag: data.tag || 'cerys',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
-    data: { url: data.url || '/' },
+    data: { url: safeAppUrl(data.url) },
     silent: false,
     requireInteraction: !!data.alarm,
   };
@@ -61,7 +71,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const url = safeAppUrl(event.notification.data && event.notification.data.url);
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of all) {

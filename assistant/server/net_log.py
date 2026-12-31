@@ -14,7 +14,13 @@ from . import cerys_app_link, permissions
 def _row(place: str, purpose: str, sent: int, ok: bool | None, data_class: str = "private") -> None:
     try:
         egress = cerys_app_link.shared("egress")
-        where = egress.destination_from_url(place) if "://" in place else place
+        if "://" in place:
+            try:
+                where = egress.destination_from_url(place)
+            except Exception:
+                where = egress.destination_from_url(place, allow_credentials=True)
+        else:
+            where = place
         if not egress.is_loopback(where):
             egress.try_record(destination=where, purpose=purpose, data_class=data_class, bytes_sent=sent,
                               outcome="unknown" if ok is None else "ok" if ok else "error", actor="cerys")
@@ -36,7 +42,10 @@ def command(text: str, cwd: str | os.PathLike, code: int) -> None:
     """A shell command of hers has run: a row for each program in it that goes online (scripts/net_words.py). The exit code is the whole
     line's, so anything but 0 is "unknown"."""
     try:
-        for name in permissions.net_words.programs(text, cwd):
+        names = permissions.net_words.programs(text, cwd)
+        if not names and permissions.net_words.looks_online(text):
+            names = ["unknown"]
+        for name in names:
             _row(f"process:{name}", "cerys.command", 0, None if code else True)
     except Exception:  # noqa: BLE001 - instrumentation
         pass

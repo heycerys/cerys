@@ -32,7 +32,7 @@ import model_live  # noqa: E402
 import runners  # noqa: E402
 
 GIB = 2 ** 30
-CARD = {"cards": [{"name": "Card", "total": 16 * GIB, "used": GIB}], "vram": 16 * GIB, "ram": 64 * GIB, "ram_used": 8 * GIB}
+CARD = {"cards": [{"name": "Card", "total": 16 * GIB, "used": 0}], "vram": 16 * GIB, "used": 0, "ram": 64 * GIB, "ram_used": 8 * GIB}
 NO_CARD = {"cards": [], "vram": 0, "ram": 16 * GIB, "ram_used": GIB}
 SECRET = "my dentist is called Zebulon"
 results: list[bool] = []
@@ -191,6 +191,7 @@ class Ollama(Web):
 class Llama(Web):
     """Her llama.cpp service behind its door: it answers only while the fake systemd says that the service runs."""
     vision = False
+    template = "{% if enable_thinking %}"
 
     class H(Handler):
         def up(self) -> dict | None:
@@ -215,7 +216,7 @@ class Llama(Web):
             if self.path == "/v1/models":
                 return self.send({"data": [{"id": env["LLAMA_ARG_ALIAS"], "owned_by": "llamacpp", "meta": {"size": 5 * GIB}}]})
             self.send({"default_generation_settings": {"n_ctx": int(env["LLAMA_ARG_CTX_SIZE"])}, "is_sleeping": self.server.sleeping,
-                       "modalities": {"vision": self.server.vision}, "chat_template": "{% if enable_thinking %}"})
+                       "modalities": {"vision": self.server.vision}, "chat_template": self.server.template})
 
         def do_POST(self):
             env = self.up()
@@ -273,7 +274,7 @@ def world() -> tuple:
     os.environ["PATH"] = f"{bin_}:{os.environ['PATH']}"
     exe = TMP / "llama" / "llama-server"
     exe.parent.mkdir()
-    exe.write_bytes(b"#!/bin/sh\necho '--jinja --offline --no-webui --sleep-idle-seconds N'\nexit 0\n\0llama\0qwen3\0")
+    exe.write_bytes(b"#!/bin/sh\necho '--jinja --offline --no-webui --sleep-idle-seconds N --reasoning-preserve'\nexit 0\n\0llama\0qwen3\0")
     exe.chmod(0o755)
     ollama, llama, strata = Ollama(), Llama(), Strata(("127.0.0.1", 0), Strata.H)
     threading.Thread(target=strata.serve_forever, daemon=True).start()
@@ -300,6 +301,21 @@ def fitting() -> None:
     check(fit(5, context_length=40960) == ("card", 40960), "no more than the model can do")
     check(mf.fit(5 * GIB, {}, CARD)["word"] == "card" and mf.fit(0, {}, CARD)["word"] == "unknown", "no numbers: a rough share; no size: no claim")
     check(8 * GIB < mf.biggest_on_card(CARD) < 14 * GIB and mf.biggest_on_card(NO_CARD) == 0, "and how big one may be")
+    full = {"cards": [{"name": "Card", "total": 16 * GIB, "used": int(14.8 * GIB)}], "vram": 16 * GIB, "used": int(14.8 * GIB),
+            "ram": 64 * GIB, "ram_used": 8 * GIB}
+    check(mf.fit(9 * GIB, shape, full)["word"] != "card", "used VRAM is subtracted: a 9 GiB model must not claim the card", mf.fit(9 * GIB, shape, full))
+    check(mf.biggest_on_card(full) == 0, "and no big model is advertised for a nearly full card", mf.biggest_on_card(full))
+    tight = {"cards": [{"name": "Card", "total": 16 * GIB, "used": 16 * GIB - 600 * 2 ** 20}], "vram": 16 * GIB,
+             "used": 16 * GIB - 600 * 2 ** 20, "ram": 64 * GIB, "ram_used": 8 * GIB}
+    check(mf.fit(5 * GIB, shape, tight)["word"] != "card", "with under ROOM_MIB free the card is refused", mf.fit(5 * GIB, shape, tight))
+    nearly_full = {"cards": [{"name": "Card", "total": 16 * GIB, "used": int(15.3 * GIB)}], "vram": 16 * GIB,
+                   "used": int(15.3 * GIB), "ram": 64 * GIB, "ram_used": 8 * GIB}
+    ok, why = mf.admission(nearly_full, reserve_mib=512)
+    check(not ok and "free" in why and "graphics card" in why, "engine admission refuses when used VRAM leaves too little room", (ok, why))
+    ok, why = mf.admission(full, reserve_mib=4352)
+    check(not ok and "vram_reserve_mib" in why, "and respects vram_reserve_mib", (ok, why))
+    ok, why = mf.admission({"cards": [], "vram": 0, "ram": 16 * GIB, "ram_used": 0}, reserve_mib=512)
+    check(ok, "no card information doesn't block a machine without one", (ok, why))
     drm = TMP / "drm" / "card1" / "device"
     tm.put(drm / "mem_info_vram_total", str(16 * GIB))
     tm.put(drm / "mem_info_vram_used", str(GIB))
@@ -434,6 +450,23 @@ def one_click(ollama: Ollama, llama: Llama, strata: Strata) -> None:
     check(not am.active()["tools"] and not am.active()["prompted"] and "only talks" in got["tested"], "one that can't only talks, and that is said", got)
 
 
+def first_use_thinking(ollama: Ollama) -> None:
+    """A thinking-capable model's first test must exercise thinking, not send reasoning_effort none to every question."""
+    e = em.load_settings()
+    ollama.add("thinky:8b", 5 * GIB, caps=("completion", "tools", "thinking"))
+    ollama.seen.clear()
+    em.switch(e, "thinky:8b", quiet)
+    sent = [b for _m, p, b, _a in ollama.seen if p.endswith("/chat/completions")]
+    check(bool(sent) and all(b.get("reasoning_effort") == "medium" for b in sent),
+          "the first-use test of a thinking model asks with its thinking level, not off", [b.get("reasoning_effort") for b in sent])
+    check(runners.extras({"thinking": True}, "medium") == {"reasoning_effort": "medium"}
+          and runners.extras({"thinking": True}, "xhigh") == {"reasoning_effort": "high"}
+          and runners.extras({"thinking": True}, "off") == {"reasoning_effort": "none"}
+          and runners.extras({"thinking": False}, "high") == {"reasoning_effort": "none"}
+          and runners.extras({}, "medium") == {"reasoning_effort": "none"},
+          "runner thinking extras: a level only for a thinking model, none otherwise")
+
+
 def llama_cpp(ollama: Ollama, llama: Llama, strata: Strata) -> None:
     e = em.load_settings()
     llama.can = {"only-file": {"tools"}, "shared-model": {"tools"}}
@@ -446,7 +479,8 @@ def llama_cpp(ollama: Ollama, llama: Llama, strata: Strata) -> None:
     key = am.key(entry["id"])
     check(len(key) > 40 and key in text and all(a == f"Bearer {key}" for _m, p, _b, a in llama.seen if "chat" in p), "and every question carries it")
     check("about 80 tokens a second" in got["tested"], "llama.cpp's own speed is used", got["tested"])
-    check(str(TMP / "mine" / "Only-File.gguf") in text and "LLAMA_ARG_CTX_SIZE=65536" in text and "--offline" in text and "--sleep-idle-seconds 1800" in text, "its settings", text)
+    check(str(TMP / "mine" / "Only-File.gguf") in text and "LLAMA_ARG_CTX_SIZE=65536" in text and "--offline" in text and "--sleep-idle-seconds 1800" in text
+          and "--reasoning-preserve" in text, "its settings, including reasoning preservation when the program knows it", text)
     unit = (TMP / "xdg" / "systemd" / "user" / "cerys-llama.service").read_text()
     sock = (TMP / "xdg" / "systemd" / "user" / "cerys-llama.socket").read_text()
     check("PrivateNetwork=yes" in unit and "ProtectHome=read-only" in unit and "--host 127.0.0.1" in unit and f"{em.ROOT}/scripts/engine-start.sh" in unit, "it has no network of its own", unit)
@@ -460,10 +494,25 @@ def llama_cpp(ollama: Ollama, llama: Llama, strata: Strata) -> None:
     check(not (TMP / "bin" / "active").exists(), "really not")
     runners.ready(entry, key)
     check((TMP / "bin" / "active").exists(), "her next answer does")
-    em.switch(em.load_settings(), "Shared-Model", quiet, on="llamacpp")
+    llama.template = "{% if reasoning_effort %}"
+    try:
+        em.switch(em.load_settings(), "Shared-Model", quiet, on="llamacpp")
+    finally:
+        llama.template = "{% if enable_thinking %}"
+    check(am.active()["thinking"] is True, "a template that takes reasoning_effort counts as able to think too", am.active())
     check(am.active()["runner"] == "llamacpp" and "Shared-Model.gguf" in env.read_text() and am.key(am.active()["id"]) == key, "the owner can pick the program", am.active())
     runners.ready(am.get(entry["id"]), key)
     check("Only-File.gguf" in env.read_text(), "one service, and it runs the model that is asked for")
+    put_model(TMP / "mine" / "Plain-File.gguf", "llama", 5 * GIB, **SMALL)
+    llama.can["plain-file"] = {"tools"}
+    llama.template = "{% for m in messages %}{{ m.content }}{% endfor %}"
+    try:
+        em.switch(em.load_settings(), "Plain-File", quiet)
+    finally:
+        llama.template = "{% if enable_thinking %}"
+    check(am.active()["title"] == "Plain-File" and am.active()["thinking"] is False,
+          "a managed service template with no thinking switch is not called thinking-capable", am.active())
+    em.switch(em.load_settings(), "Only-File", quiet, on="llamacpp")
 
     # it doesn't come up
     put_model(TMP / "mine" / "Bad.gguf", "llama", 5 * GIB, **SMALL)
@@ -504,6 +553,13 @@ def own_server() -> None:
     em.switch(em.load_settings(), row["name"], quiet)
     entry = am.active()
     check(entry["base_url"] == mine.url + "/v1" and entry["context"] == 40960 and not runners.of(entry).hers(entry), "and used where it is", entry)
+    mine.template = "{% for m in messages %}{{ m.content }}{% endfor %}"
+    plain, _, _ = lm._with_llamacpp(em.load_settings(), {"name": "server-plain", "title": "mine", "size_bytes": 0, "fit": {"window": 40960}}, mine.url + "/v1", quiet)
+    check(plain["thinking"] is False, "a user-started llama-server is not called thinking-capable without a thinking template", plain)
+    mine.template = "{% if reasoning_effort %}"
+    thinks, _, _ = lm._with_llamacpp(em.load_settings(), {"name": "server-thinks", "title": "mine", "size_bytes": 0, "fit": {"window": 40960}}, mine.url + "/v1", quiet)
+    check(thinks["thinking"] is True, "a user-started llama-server with reasoning_effort in its template is", thinks)
+    mine.template = "{% if enable_thinking %}"
     import model_tools as mt
     check("stop it yourself" in refused(lambda: mt.unload(em.load_settings(), quiet)), "it is the owner's to stop")
     runners.unload(entry)
@@ -602,7 +658,10 @@ def brain(ollama: Ollama, llama: Llama, strata: Strata) -> None:
     text, events, _cid = say("what notes do I have?")
     body = chats(ollama)[0]
     check(text.strip() == "You have three notes." and ran == [("list_notes", {})], "she uses a tool with a model that Ollama runs", (text, ran, events[-1]))
-    check(body["model"].startswith("cerys-shared") and body["reasoning_effort"] == "none" and body["temperature"] == llm.M["temperature"] and len(body["tools"]) > 20, "asked her way", {k: v for k, v in body.items() if k not in ("messages", "tools")})
+    import model_tools as mt
+    why = mt.why(em.load_settings())
+    check(any("reply budget" in f and "window" in f for f in why["facts"]), "/model why surfaces the chosen window and reply budget", why)
+    check(body["model"].startswith("cerys-shared") and body["reasoning_effort"] == "none" and "temperature" not in body and "top_p" not in body and len(body["tools"]) > 20, "asked her way", {k: v for k, v in body.items() if k not in ("messages", "tools")})
     check(not strata.loaded, "her engine gave the card back before it")
     fixed = len(json.dumps(body["messages"])) + len(json.dumps(body["tools"]))
     check(fixed / 3.9 < 65536, "and it all fits")
@@ -712,6 +771,7 @@ def main() -> None:
     finding(e, ollama)
     first_start(e, ollama)
     one_click(ollama, llama, strata)
+    first_use_thinking(ollama)
     llama_cpp(ollama, llama, strata)
     own_server()
     looking_after(ollama, llama)

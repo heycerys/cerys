@@ -10,7 +10,7 @@
 # Cerys herself (her brain and the terminal) is always there. The parts you can choose:
 #   app          the desktop app: planner, agents, editor and more
 #   search       web search through a SearXNG of your own (needs Docker)
-#   voice        her voice (330 MB)
+#   voice        her voice: Kokoro TTS and pinned Whisper speech model (about 800 MB)
 #   think-tank   questions that are researched and argued over
 #   kernel       extra: approvals, the plugin sandbox and the audit trail (compiles for a few minutes; needs gcc)
 #   window       extra: the app as a window of its own instead of in your browser (compiles for a few minutes; needs Rust and WebKitGTK)
@@ -18,8 +18,8 @@
 # Your phone needs no part: it opens a page of her brain. The guide (docs/INSTALL.md) says how.
 #
 # It writes in this folder, ~/.local/share/cerys, ~/.config/cerys, ~/.config/systemd/user, ~/.local/bin and your menu, and nowhere else.
-# It downloads from: PyPI, GitHub, npm, nodejs.org, nim-lang.org and docker.io, only what the chosen parts need.
-# Her first start gets a speech model (460 MB) from Hugging Face. It sends nothing about you.
+# It downloads from: PyPI, GitHub, npm, nodejs.org, nim-lang.org, docker.io, and (only for the voice part) Hugging Face/GitHub pinned models.
+# It sends nothing about you.
 # It never uses sudo without asking; with --yes it doesn't use it at all, unless you add --packages.
 # You can run it again: it does what is missing and leaves the rest.
 set -euo pipefail
@@ -70,6 +70,23 @@ made() {                      # made FILE: it is in the archive, whole, and was 
   here=$(getconf GNU_LIBC_VERSION 2>/dev/null) || return 1
   [ "$arch" = "$(uname -m)" ] && [ "$(printf '%s\n' "$glibc" "${here##* }" | sort -V | head -1)" = "$glibc" ] || return 1
   (cd "$ROOT" && grep -F "  $1" "$MADE" | sha256sum --check --status 2>/dev/null)
+}
+made_dist() {                 # made_dist: every prebuilt page file is listed in ready-made.txt and matches its sum
+  [ -f "$MADE" ] || return 1
+  local arch glibc here; read -r _ _ arch glibc < "$MADE"
+  here=$(getconf GNU_LIBC_VERSION 2>/dev/null) || return 1
+  [ "$arch" = "$(uname -m)" ] && [ "$(printf '%s\n' "$glibc" "${here##* }" | sort -V | head -1)" = "$glibc" ] || return 1
+  [ -n "$(find "$ROOT/apps/cockpit/ui/dist" -type f -print -quit 2>/dev/null)" ] || return 1
+  local listed present
+  listed=$(grep -cF "  apps/cockpit/ui/dist/" "$MADE" 2>/dev/null || true)
+  present=$(find "$ROOT/apps/cockpit/ui/dist" -type f | wc -l)
+  [ "$listed" = "$present" ] || return 1
+  (cd "$ROOT" && grep -F "  apps/cockpit/ui/dist/" "$MADE" | sha256sum --check --status 2>/dev/null)
+}
+install_hooks() {
+  if [ -d "$ROOT/.git" ] && [ -d "$ROOT/assistant/.githooks" ] && have git; then
+    git -C "$ROOT" config core.hooksPath assistant/.githooks 2>/dev/null && ok "her hooks: secrets and private strings are checked before a commit"
+  fi
 }
 starts() { made "$1" && "$ROOT/$1" --version >/dev/null 2>&1; }
 KERNEL=cerys-kernel/bin/cerysd WINDOW=apps/cockpit/src-tauri/target/release/cerys-cockpit
@@ -211,7 +228,8 @@ wrapper() {                   # wrapper NAME LINE...: a small command in ~/.loca
 # -- the parts -------------------------------------------------------------------------------------------------
 do_brain() {
   step "Her brain"
-  quietly "her Python and its packages" "$UV" sync --frozen --managed-python --no-dev --project "$ROOT/assistant"
+  local extra=(); [ -z "${WANT[voice]}" ] || extra+=(--extra voice)
+  quietly "her Python and its packages" "$UV" sync --frozen --managed-python --no-dev ${extra[@]+"${extra[@]}"} --project "$ROOT/assistant"
   local without=(); [ -n "${WANT[search]}" ] || without+=(search); [ -n "${WANT[voice]}" ] || without+=(voice)
   (umask 077; PATH="$ROOT/assistant/.venv/bin:$PATH" ASSISTANT_LOGIN="$LOGIN" WITHOUT="${without[*]:-}" quietly "her access token${WANT[search]:+, web search}${WANT[voice]:+, her voice}" "$ROOT/assistant/scripts/setup_server.sh")
   if [ "$ROOT" != "$HOME/cerys" ]; then sed -i "s|\"~/cerys/assistant/desk/cerys\"|\"$ROOT/assistant/desk/cerys\"|" "$ROOT/assistant/config/settings.toml"; fi
@@ -224,7 +242,11 @@ do_terminal() {
 }
 do_app() {
   step "The app"
-  if [ -f "$ROOT/apps/cockpit/ui/dist/index.html" ] && [ -z "$(find "$ROOT/apps/cockpit/ui/src" -newer "$ROOT/apps/cockpit/ui/dist/index.html" -type f -print -quit)" ]; then
+  if [ -f "$MADE" ] && [ -f "$ROOT/apps/cockpit/ui/dist/index.html" ]; then
+    # In an archive the pages come prebuilt: verify them against ready-made.txt (never trust by timestamp alone).
+    made_dist || die "the prebuilt pages don't match ready-made.txt; this archive is damaged or was changed"
+    ok "its pages are built (checked against the archive list)"
+  elif [ -f "$ROOT/apps/cockpit/ui/dist/index.html" ] && [ -z "$(find "$ROOT/apps/cockpit/ui/src" -newer "$ROOT/apps/cockpit/ui/dist/index.html" -type f -print -quit)" ]; then
     ok "its pages are built"
   else
     get_node
@@ -274,7 +296,7 @@ do_service() {
     systemctl --user restart cerys
     local i
     for i in $(seq 60); do curl -s -o /dev/null --max-time 2 http://127.0.0.1:8190/ && { ok "she is awake, on 127.0.0.1:8190"; return; }; sleep 1; done
-    miss "she doesn't answer yet. The first start downloads a speech model (460 MB). See: systemctl --user status cerys"
+    miss "she doesn't answer yet. Check the installer output above and: systemctl --user status cerys"
   else
     wrapper cerys-brain "cd \"$ROOT/assistant\" && umask 077 && ASSISTANT_DATA_DIR=\"\$HOME/.local/share/cerys/data\" ASSISTANT_WORKSPACE=\"\$HOME/.local/share/cerys/workspace\" CERYS_APP_PEER_DIR=\"\$HOME/.local/share/cerys/peers\" CERYS_DESK_CACHE=\"\$HOME/.cache/cerys\" exec .venv/bin/uvicorn server.app:app --host 127.0.0.1 --port 8190 --proxy-headers --forwarded-allow-ips 127.0.0.1"
     ok "start her with: cerys-brain"
@@ -349,6 +371,7 @@ fi
 
 (umask 077; mkdir -p "$SHARE" "$TOOLS"); chmod 700 "$SHARE"
 step "Getting ready"
+install_hooks
 get_uv; ok "uv $UV_VERSION, for her Pythons"
 do_brain
 do_terminal

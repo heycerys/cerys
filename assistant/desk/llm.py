@@ -28,15 +28,43 @@ import requests
 
 import config
 import net_ledger
-from parsing import extract_tool_calls, detect_degeneration
+import safety
+from parsing import RepeatHold, extract_tool_calls, detect_degeneration, once, wants_repeats, written_calls_quoted
 
 DEFAULT_MODEL = config.parse_model(config.DEFAULT_MODEL)   # ("cerys", her engine's model)
+
+# Local engines and Ollama are loopback: never send their traffic through an environment proxy.
+_LOCAL_HTTP = None
+
+
+def _local_http():
+    global _LOCAL_HTTP
+    factory = getattr(requests, "Session", None)
+    if factory is None:                 # a test stand-in for the requests module
+        return requests
+    if _LOCAL_HTTP is None:
+        _LOCAL_HTTP = factory()
+        _LOCAL_HTTP.trust_env = False
+    return _LOCAL_HTTP
 
 # UI hook: cerys.py replaces this to print provider notices through rich.
 notice = lambda text: print(text)
 
 # Capability cache: {(provider, id): {"tools": bool, "thinking": bool}}
 _caps_cache: dict = {}
+
+
+def _shown_context_limit(data: dict) -> int | None:
+    """The model's own declared context window from /api/show (model_info or details), if it says one."""
+    found = []
+    for section in ("model_info", "details"):
+        info = data.get(section)
+        if not isinstance(info, dict):
+            continue
+        for key, value in info.items():
+            if (key == "context_length" or str(key).endswith(".context_length")) and isinstance(value, int) and value > 0:
+                found.append(value)
+    return max(found) if found else None
 
 
 class LLMError(Exception):
@@ -68,11 +96,15 @@ def capabilities(model: tuple[str, str]) -> dict:
         url = f"{config.load()['ollama_url']}/api/show"
         payload = {"model": mid}
         try:
-            r = requests.post(url, json=payload, timeout=15)
+            r = _local_http().post(url, json=payload, timeout=15)
             r.raise_for_status()
-            model_caps = r.json().get("capabilities", []) or []
+            data = r.json() or {}
+            model_caps = data.get("capabilities", []) or []
             caps["tools"] = "tools" in model_caps
             caps["thinking"] = "thinking" in model_caps
+            limit = _shown_context_limit(data)
+            if limit:
+                caps["context_length"] = limit
             net_ledger.record_url(
                 url, "cerys.llm.capabilities", "internal",
                 bytes_sent=len(json.dumps(payload).encode("utf-8")),
@@ -391,26 +423,26 @@ def _cerys_headers(cfg: dict) -> dict:
     return {"Authorization": f"Bearer {key}"} if key else {}
 
 
-# Her levels -> the Qwen4 template's words (off | low | high | xhigh); "none" switches thinking off.
-CERYS_EFFORT = {"off": "none", "low": "low", "medium": "high", "high": "high", "xhigh": "xhigh"}
+# Her levels -> her engine's words ("none" switches thinking off; the engine maps medium per family).
+CERYS_EFFORT = {"off": "none", "low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh"}
 _engine_checked = [0.0]
 
 
 def _cerys_wake(cfg: dict) -> None:
-    """One big model fits on the GPU: when her engine has unloaded itself (idle), ask Ollama to drop its
-    model before this request wakes it (the brain does the same, server/llm.py ensure_engine). At most every 10 s;
-    never blocks a turn."""
+    """One big model fits on the GPU: when her engine has unloaded itself (idle), ask Ollama to drop its model (the Think
+    Tank's Oracle, or a local runner) before this request wakes her (the brain does the same, server/llm.py ensure_engine).
+    At most every 10 s; never blocks a turn."""
     now = time.monotonic()
     if now - _engine_checked[0] < 10:
         return
     _engine_checked[0] = now
     try:
-        if requests.get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
+        if _local_http().get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
             return
         runners.make_room(api_models.models(), None)
-        old = os.environ.get("CERYS_UNLOAD_OLLAMA_MODEL", "")
+        old = config.brain_unload_model()
         if old:
-            requests.post("http://127.0.0.1:11434/api/generate", json={"model": old, "keep_alive": 0}, timeout=20)
+            _local_http().post("http://127.0.0.1:11434/api/generate", json={"model": old, "keep_alive": 0}, timeout=20)
     except Exception:
         pass
 
@@ -448,57 +480,45 @@ def _parse_error_body(raw: str) -> str:
 # ---------------------------------------------------------------------------
 # Generation options
 # ---------------------------------------------------------------------------
-# Thinking budget per reasoning level: how much room (tokens) the model gets
-# for chain-of-thought + answer. The 35B MoE only activates ~3B params per
-# token, so generous budgets cost little wall-time and buy deep reasoning.
-_NUM_PREDICT = {"off": 4096, "low": 6144, "medium": 8192, "high": 16384}
+def _budgets(caps: dict, think: str = "medium") -> dict:
+    cfg = config.load()
+    return runners.budgets(cfg["num_ctx"], think, bool(caps.get("thinking")),
+                           cfg.get("compact_at", runners.DEFAULT_COMPACT_AT), caps.get("context_length"))
 
 
 def _options_for(caps: dict, think: str = "medium") -> dict:
-    """Ollama sampling profiles.
+    """Generation budgets for Ollama /api/chat.
 
-    Thinking/tool models get the Qwen3-family recipe: temp 0.6, top_p 0.95,
-    top_k 20, NO repeat penalty (it degrades chain-of-thought on quantized
-    Qwen) — a mild presence_penalty handles repetition instead. The thinking
-    budget scales with the /think level.
-
-    Prompt-mode (modified) quants keep the tight profile that keeps them
-    coherent.
+    Sampling is left to the model's own Modelfile/card (P0-2): nothing here
+    forces a Qwen recipe or any other temperature/top_p/top_k. num_ctx is the
+    configured window capped only by the model's declared context limit, and
+    num_predict covers thinking + answer + written tool calls, scaled from the
+    window and kept inside what remains above the compaction trigger. Chosen
+    budgets are shown by /context and /model why.
     """
+    b = _budgets(caps, think)
+    return {"num_ctx": b["num_ctx"], "num_predict": b["num_predict"]}
+
+
+def context_budgets(model: tuple[str, str] | None = None, think: str | None = None) -> dict:
+    """The budgets /context and /model why show: {"num_ctx", "num_predict", "model_limit", "configured_ctx"}."""
     cfg = config.load()
-    num_ctx = cfg["num_ctx"]
-    if caps["tools"]:
-        # Cap the budget so prompt + prediction always fit the context window.
-        # The prompt may legitimately grow to the compaction trigger, so the
-        # prediction budget is what remains above it. Without this a 20k window
-        # could carry an 11k prompt plus a 14k thinking budget, overflow, and
-        # come back empty or context-shifted.
-        try:
-            frac = float(cfg.get("compact_at", 0.55))
-        except (TypeError, ValueError):
-            frac = 0.55
-        frac = min(max(frac, 0.30), 0.95)
-        ceiling = max(1024, num_ctx - int(num_ctx * frac) - 512)
-        budget = (min(_NUM_PREDICT.get(think, 8192), ceiling)
-                  if caps["thinking"] else min(4096, ceiling))
-        return {
-            "num_ctx": num_ctx,
-            "num_predict": budget,
-            "temperature": 0.6,
-            "top_p": 0.95,
-            "top_k": 20,
-            "repeat_penalty": 1.0,
-            "presence_penalty": 0.8,
-        }
-    return {
-        "num_ctx": min(num_ctx, 16384),
-        "num_predict": 2048,
-        "temperature": 0.1,
-        "top_p": 0.8,
-        "top_k": 15,
-        "repeat_penalty": 1.3,
-        "repeat_last_n": 256,
-    }
+    provider, mid = model or _current_model()
+    if think is None:
+        think = model_store.effective_think(mid, cfg.get("think", "high"))
+    if provider == "ollama":
+        b = _budgets(capabilities((provider, mid)), think)
+        return {"num_ctx": b["num_ctx"], "num_predict": b["num_predict"],
+                "model_limit": b["model_limit"], "configured_ctx": b["configured_ctx"]}
+    if provider == "api":
+        entry = api_models.get(mid) or {}
+        limit = entry.get("context") if isinstance(entry.get("context"), int) and entry["context"] > 0 else None
+        ctx = config.num_ctx(cfg)
+        if limit:
+            ctx = min(ctx, limit)
+        return {"num_ctx": ctx, "num_predict": None, "model_limit": limit, "configured_ctx": cfg["num_ctx"]}
+    return {"num_ctx": config.num_ctx(cfg), "num_predict": None,
+            "model_limit": None, "configured_ctx": cfg["num_ctx"]}
 
 
 # ---------------------------------------------------------------------------
@@ -512,9 +532,27 @@ def _options_for(caps: dict, think: str = "medium") -> dict:
 # the base64 data URL is built only while building a provider request, never stored in history.
 
 IMAGE_MAX_READ_BYTES = 25 * 1024 * 1024
+eyes = safety._rule("screen")       # how a model on this computer gets a screenshot: the same as in the brain
+_rereads, _picture = eyes.Rereads(), {"s": 0.0}
 
 
-def _message_images(message: dict, *, data_url: bool = True) -> list[str]:
+def _shots(messages: list[dict]) -> list[tuple]:
+    return [(m.get("role"), m.get("tool_name"), bool(m.get("images"))) for m in messages]
+
+
+def _aiming(messages: list[dict]) -> bool:
+    """She has just got a screenshot: the next step points at something on it, and there chance only does harm (server/llm.py _aiming)."""
+    return bool(messages) and _shots(messages[-1:]) == [("tool", "screenshot", True)]
+
+
+def _smaller(raw: bytes, side: int) -> bytes:
+    try:
+        return eyes.smaller(raw, side)
+    except Exception:  # noqa: BLE001 - then as it is
+        return raw
+
+
+def _message_images(message: dict, *, data_url: bool = True, side: int = 0) -> list[str]:
     refs = message.get("images") or []
     if not refs:
         return []
@@ -539,6 +577,8 @@ def _message_images(message: dict, *, data_url: bool = True) -> list[str]:
             continue
         if not raw or len(raw) > IMAGE_MAX_READ_BYTES:
             continue
+        if side:
+            raw, mime = _smaller(raw, side), "image/jpeg"
         b64 = base64.b64encode(raw).decode("ascii")
         out.append(f"data:{mime};base64,{b64}" if data_url else b64)
     return out
@@ -550,6 +590,8 @@ def _to_ollama(messages: list[dict], system: str) -> list[dict]:
         role = m.get("role")
         if role == "assistant":
             msg = {"role": "assistant", "content": m.get("content", "")}
+            if m.get("reasoning_content"):
+                msg["thinking"] = m["reasoning_content"]
             if m.get("tool_calls"):
                 msg["tool_calls"] = [
                     {"function": {"name": tc["name"], "arguments": tc.get("arguments") or {}}}
@@ -572,11 +614,25 @@ def _to_ollama(messages: list[dict], system: str) -> list[dict]:
     return out
 
 
-def _to_openai(messages: list[dict], system: str) -> list[dict]:
-    out = [{"role": "system", "content": system}]
-    for m in messages:
+def _said_once(messages: list[dict]) -> RepeatHold:
+    """For an answer to these messages: what she writes a second time right away is dropped, unless they asked for it (parsing.py)."""
+    return RepeatHold(on=not wants_repeats(next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")))
+
+
+def _to_openai(messages: list[dict], system: str, here: str = "") -> list[dict]:
+    """here: the model's name when it runs on this computer."""
+    out, twice = [{"role": "system", "content": system}], False
+    over = set(eyes.used_shots(_shots(messages))) if here and _rereads.known(here) else set()
+    for i, m in enumerate(messages):
+        if i in over:
+            m = {**m, "content": str(m.get("content", "")) + eyes.USED, "images": []}
+        if m.get("role") == "user":
+            twice = wants_repeats(m.get("content"))
         if m.get("role") == "assistant":
-            msg = {"role": "assistant", "content": m.get("content", "")}
+            text = m.get("content", "")
+            msg = {"role": "assistant", "content": once(text) if text and not twice else text}
+            if here and m.get("reasoning_content"):
+                msg["reasoning_content"] = m["reasoning_content"]
             if m.get("tool_calls"):
                 msg["tool_calls"] = [
                     {"id": tc.get("id") or f"call_{i}", "type": "function",
@@ -587,7 +643,7 @@ def _to_openai(messages: list[dict], system: str) -> list[dict]:
             out.append(msg)
         elif m.get("role") == "tool":
             content = m.get("content", "")
-            images = _message_images(m)
+            images = _message_images(m, side=eyes.SIDE if here and m.get("tool_name") == "screenshot" else 0)
             if images:
                 content = ([{"type": "text", "text": str(content)}]
                            + [{"type": "image_url", "image_url": {"url": u}} for u in images])
@@ -661,7 +717,7 @@ class _OpenAIToolAccumulator:
 # One LLM turn
 # ---------------------------------------------------------------------------
 def chat(messages: list[dict], system: str, *, model: tuple[str, str] | None = None,
-         think: str = "medium", tools_schema: list | None = None,
+         think: str | None = None, tools_schema: list | None = None,
          tool_names: set[str] | None = None, on_token=None, on_thinking=None,
          should_stop=None) -> dict:
     """One turn. Returns:
@@ -674,6 +730,8 @@ def chat(messages: list[dict], system: str, *, model: tuple[str, str] | None = N
     Raises LLMError when the provider fails (caller may fall back).
     """
     provider, mid = model or _current_model()
+    if think is None:
+        think = model_store.effective_think(mid, config.load().get("think", "high"))
     if provider == "ollama":
         return _chat_ollama(messages, system, mid, think, tools_schema,
                             tool_names, on_token, on_thinking, should_stop=should_stop)
@@ -690,6 +748,22 @@ def _current_model() -> tuple[str, str]:
     return live_model(config.parse_model(config.load()["model"]))
 
 
+def _open_ollama(url: str, payload: dict):
+    """Send /api/chat; an older Ollama that only knows think true/false gets a second try without the level word."""
+    r = _local_http().post(url, json=payload, stream=True, timeout=600)
+    if r.status_code in (400, 422) and isinstance(payload.get("think"), str):
+        detail = _parse_error_body(r.text)
+        close = getattr(r, "close", None)
+        if callable(close):
+            close()
+        else:
+            r.__exit__(None, None, None)
+        if "think" in detail.lower() or not detail:
+            payload = {**payload, "think": True}
+            r = _local_http().post(url, json=payload, stream=True, timeout=600)
+    return r, payload
+
+
 def _chat_ollama(messages, system, mid, think, tools_schema, tool_names,
                  on_token, on_thinking, *, should_stop=None) -> dict:
     cfg = config.load()
@@ -704,12 +778,13 @@ def _chat_ollama(messages, system, mid, think, tools_schema, tool_names,
         "options": options,
         "keep_alive": cfg.get("keep_alive", "30m"),
     }
-    if caps["thinking"] and think != "off":
-        payload["think"] = True
+    if caps["thinking"]:
+        payload["think"] = False if think == "off" else (think if think in ("low", "medium", "high") else True)
     if native:
         payload["tools"] = tools_schema or []
 
     response_text = ""
+    thought_parts: list[str] = []
     raw_tool_calls: list = []
     stopped = False
     thinking_started = False
@@ -721,8 +796,9 @@ def _chat_ollama(messages, system, mid, think, tools_schema, tool_names,
     succeeded = False
 
     try:
-        with requests.post(url, json=payload,
-                            stream=True, timeout=600) as r:
+        r, payload = _open_ollama(url, payload)
+        payload_bytes = len(json.dumps(payload).encode("utf-8"))
+        with r as r:
             # Read the error body while the connection is still open —
             # after the `with` exits, the body is gone.
             if r.status_code >= 400:
@@ -742,6 +818,7 @@ def _chat_ollama(messages, system, mid, think, tools_schema, tool_names,
                 msg = chunk.get("message", {})
 
                 if msg.get("thinking"):
+                    thought_parts.append(str(msg["thinking"]))
                     if not thinking_started:
                         thinking_started = True
                         if on_thinking:
@@ -795,13 +872,18 @@ def _chat_ollama(messages, system, mid, think, tools_schema, tool_names,
         tool_calls = [{"tool": c["name"], "args": c["arguments"]} for c in raw]
     else:
         raw = []
-        tool_calls = extract_tool_calls(response_text, tool_names or set())
+        if written_calls_quoted(messages, response_text, tool_names or ()):
+            tool_calls = []
+        else:
+            tool_calls = extract_tool_calls(response_text, tool_names or set())
         # keep neutral shape for history reconstruction in prompt mode
         raw = [{"name": c["tool"], "arguments": c["args"], "id": f"call_{i}"}
                for i, c in enumerate(tool_calls)]
 
     result = {"content": response_text, "tool_calls": tool_calls, "raw_tool_calls": raw,
               "usage": usage, "model": ("ollama", mid)}
+    if thought := "".join(thought_parts).strip():
+        result["reasoning_content"] = thought
     if stopped:
         result["stopped"] = True
     return result
@@ -814,25 +896,27 @@ def _chat_cerys(messages, system, mid, think, tools_schema, on_token, on_thinkin
     _cerys_wake(cfg)
     payload = {
         "model": mid,
-        "messages": _to_openai(messages, system),
+        "messages": _to_openai(messages, system, mid),
         "stream": True,
-        "temperature": 0.6,
-        "top_p": 0.95,
         "reasoning_effort": CERYS_EFFORT.get(str(think), "high"),
         "stream_options": {"include_usage": True},
     }
+    if _aiming(messages):
+        payload["temperature"] = 0.0
     if tools_schema:
         payload["tools"] = tools_schema
     acc = _OpenAIToolAccumulator()
-    response_text = ""
+    response_text, said = "", _said_once(messages)
+    thought_parts: list[str] = []
     stopped = False
     thinking_started = False
     usage = {"prompt": 0, "eval": 0, "llm_calls": 0}
     payload_bytes = len(json.dumps(payload).encode("utf-8"))
     url = f"{cfg['cerys_url']}/v1/chat/completions"
     succeeded = False
+    t0, first_s = time.monotonic(), None
     try:
-        with requests.post(url, json=payload, headers=_cerys_headers(cfg), stream=True, timeout=900) as r:
+        with _local_http().post(url, json=payload, headers=_cerys_headers(cfg), stream=True, timeout=900) as r:
             if r.status_code >= 400:
                 detail = _parse_error_body(r.text)
                 hint = " (the engine key in ~/.config/cerys/engine.env)" if r.status_code in (401, 403) else ""
@@ -860,18 +944,29 @@ def _chat_cerys(messages, system, mid, think, tools_schema, on_token, on_thinkin
                 if not choices:
                     continue
                 delta = choices[0].get("delta") or {}
+                if first_s is None and any(delta.get(k) for k in ("content", "tool_calls", "reasoning_content", "reasoning")):
+                    first_s = time.monotonic() - t0
                 acc.add(delta.get("tool_calls"))
                 if delta.get("reasoning_content") or delta.get("reasoning"):
+                    thought_parts.append(str(delta.get("reasoning_content") or delta.get("reasoning")))
                     if on_thinking and not thinking_started:
                         thinking_started = True
                         on_thinking()
                     continue
-                token = delta.get("content") or ""
+                token = said.feed(delta.get("content") or "")
                 if token:
                     response_text += token
                     if on_token:
                         on_token(token)
+            if token := said.flush():
+                response_text += token
+                if on_token:
+                    on_token(token)
         succeeded = True
+        if first_s is not None:
+            new = next((bool(m.get("images")) for m in reversed(messages) if m.get("role") != "tool" or m.get("images")), False)
+            sent = any(isinstance(m["content"], list) and m["role"] == "tool" for m in payload["messages"])
+            _picture["s"] = _rereads.step(mid, first_s, new, sent, _picture["s"])
     except requests.ConnectionError as e:
         raise LLMError(f"her engine isn't answering on {cfg['cerys_url']} ({_short_error(e)}); "
                        "check: systemctl --user status cerys-engine")
@@ -885,6 +980,8 @@ def _chat_cerys(messages, system, mid, think, tools_schema, on_token, on_thinkin
     usage["llm_calls"] = 1
     result = {"content": response_text, "tool_calls": tool_calls, "raw_tool_calls": raw,
               "usage": usage, "model": ("cerys", mid)}
+    if thought := "".join(thought_parts).strip():
+        result["reasoning_content"] = thought
     if stopped:
         result["stopped"] = True
     return result
@@ -960,8 +1057,8 @@ def _runner_wake(entry: dict) -> bool:
         if not loaded:
             if config.engine_is_here(cfg) and _engine_config_path(cfg).exists():
                 try:
-                    if requests.get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
-                        requests.post(f"{cfg['cerys_url']}/unload", json={}, headers=_cerys_headers(cfg), timeout=60)
+                    if _local_http().get(f"{cfg['cerys_url']}/health", timeout=3).json().get("loaded"):
+                        _local_http().post(f"{cfg['cerys_url']}/unload", json={}, headers=_cerys_headers(cfg), timeout=60)
                 except (requests.RequestException, ValueError):
                     pass
             runners.make_room(api_models.models(), entry["id"])
@@ -982,19 +1079,22 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
         may_send(ident)
     if not entry["pictures"]:
         messages = [{k: v for k, v in m.items() if k != "images"} for m in messages]
-    payload = {"model": entry["model"], "messages": _to_openai(messages, system), "stream": True}
+    payload = {"model": entry["model"], "messages": _to_openai(messages, system, ident if entry["runner"] else ""), "stream": True}
     if tools_schema and entry["tools"]:
         payload["tools"] = tools_schema
     if entry["usage"]:
         payload["stream_options"] = {"include_usage": True}
     now = None                                       # what a runner here is reading
     if entry["runner"]:
-        payload.update({"temperature": 0.6, "top_p": 0.95, **runners.extras(entry, str(think))})
+        payload.update(runners.extras(entry, str(think)))
+        if _aiming(messages):
+            payload["temperature"] = 0.0
         kept = _runner_wake(entry)
         now = READING.begin(ident, _read_order(payload["messages"], payload.get("tools")), entry["read_tps"], kept)
     body = json.dumps(payload).encode("utf-8")
     secret, title = api_models.key(ident), entry["title"]
-    acc, response_text, stopped, thinking_started, size = _OpenAIToolAccumulator(), "", False, False, 0
+    said = _said_once(messages) if entry["runner"] else RepeatHold(on=False)
+    acc, response_text, thought_parts, stopped, thinking_started, size = _OpenAIToolAccumulator(), "", [], False, False, 0
     usage = {"prompt": 0, "eval": 0, "llm_calls": 1}
     succeeded, t0, first_s, counted, timings = False, time.monotonic(), None, None, None
     session = requests.Session()
@@ -1040,6 +1140,8 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
                 delta = choices[0].get("delta") or {}
                 acc.add(delta.get("tool_calls"))
                 if delta.get("reasoning_content") or delta.get("reasoning"):
+                    if entry["runner"]:
+                        thought_parts.append(str(delta.get("reasoning_content") or delta.get("reasoning")))
                     if on_thinking and not thinking_started:
                         thinking_started = True
                         on_thinking()
@@ -1047,11 +1149,15 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
                     READING.end(now)
                 if first_s is None and delta:
                     first_s = time.monotonic() - t0
-                token = delta.get("content") or ""
+                token = said.feed(delta.get("content") or "")
                 if token:
                     response_text += token
                     if on_token:
                         on_token(token)
+            if token := said.flush():
+                response_text += token
+                if on_token:
+                    on_token(token)
         succeeded, stopped = True, stopped or hung_up()       # a line that was closed can also just end
     except requests.Timeout:
         raise LLMError(f"{title} didn't answer in time", again=False) from None         # the same again would take as long
@@ -1070,9 +1176,12 @@ def _chat_api(messages, system, ident, tools_schema, on_token, on_thinking, *, t
         _count(ident, model_live.counts(counted, timings, first_s, time.monotonic() - t0))
     raw = acc.result()
     if not entry["tools"] and tool_names and not stopped:      # no tool calls of its own: she writes them, and they are read here
-        raw = [{"name": c["tool"], "arguments": c["args"], "id": f"call_{i}"} for i, c in enumerate(extract_tool_calls(response_text, tool_names))]
+        calls = [] if written_calls_quoted(messages, response_text, tool_names) else extract_tool_calls(response_text, tool_names)
+        raw = [{"name": c["tool"], "arguments": c["args"], "id": f"call_{i}"} for i, c in enumerate(calls)]
     result = {"content": response_text, "tool_calls": [{"tool": c["name"], "args": c["arguments"]} for c in raw],
               "raw_tool_calls": raw, "usage": usage, "model": ("api", ident)}
+    if thought := "".join(thought_parts).strip():
+        result["reasoning_content"] = thought
     if stopped:
         result["stopped"] = True
     return result

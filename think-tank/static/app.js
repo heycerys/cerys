@@ -870,7 +870,7 @@
     const persona = idea.persona ? `<span class="badge neutral">${esc(idea.persona)}</span>` : "";
     const scoreText = typeof idea.total_score === "number"
       ? `<span class="idea-score">${idea.total_score.toFixed(1)}<span class="den">/10</span></span>` : "";
-    const rankPrefix = idea.rank ? `<span class="rk">#${idea.rank}</span>` : "";
+    const rankPrefix = idea.rank ? `<span class="rk">#${esc(String(idea.rank))}</span>` : "";
     const fields = [
       ["Problem", idea.problem], ["Who has it", idea.who_has_it], ["Solution", idea.solution],
       ["Software angle", idea.software_angle], ["Why now", idea.why_now],

@@ -47,7 +47,7 @@ thing kept for them. The microphone opens on a tap, never by itself, and Android
 
 Https only, no backups to Google or Samsung, not debuggable, no picture among the recent apps, WebView's usage numbers and Safe Browsing look-ups off,
 nothing from Google Play services. What stays on the phone: her address, and what her page keeps on the iPhone too (token, theme, settings). A photo
-taken for her is a temporary file, deleted at the next one and when the app closes. Location is approximate only.
+taken for her is a temporary file: the widget deletes it as soon as it has been read, and the page deletes it at the next pick or when the app closes. Location is approximate only.
 
 ## Next
 

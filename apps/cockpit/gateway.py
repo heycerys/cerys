@@ -286,6 +286,7 @@ class SessionHost:
         self._busy = threading.Lock()
         self._queue: list[tuple[str, str]] = []
         self._session_until = 0.0
+        self.locked = False
         self.running: RunningFile | None = None    # build_host starts it: only a real cockpit says what it runs
         self._queue_now: list[tuple[str, str]] = []   # priority overrides ("Send now" / "Promote")
         self._queue_lock = threading.Lock()
@@ -443,13 +444,19 @@ class SessionHost:
     def _try_state(self, password: str) -> bool:
         """False for a wrong password; a storage problem raises ValueError."""
         try:
-            state_crypto.unlock_state_key(password)
+            key = state_crypto.unlock_state_key(password)
         except state_crypto.WrongPassword:
             return False
         except (state_crypto.StateCryptoError, OSError):
             raise ValueError("the state key could not be read") from None
         if self.gate is not None and self.gate.check_session(touch=False) is None:
             state_crypto.lock_state()          # Cerys Desktop was locked while this ran
+            return True
+        try:
+            from shared import state_migrate
+            state_migrate.migrate_local(key=key)      # encrypt any existing plaintext stores automatically
+        except Exception:
+            pass
         return True
 
     def start_kernel(self) -> None:
@@ -509,6 +516,7 @@ class SessionHost:
                 self.attachments.prune()
             except (OSError, ValueError):
                 pass
+        self.locked = True
         if self.gate is not None:
             self.gate.lock()
             try:
@@ -1243,6 +1251,8 @@ class SessionHost:
                     return
 
     def cancel(self) -> None:
+        # Stop must also unblock a worker waiting on an approval/prompt card right now.
+        self._abort_pending()
         self.session.cancel()
 
     def next_mode(self) -> str:
@@ -1353,9 +1363,16 @@ class SessionHost:
         with self._pending_lock:
             self._pending[req_id] = (kind, done, box, dict(event))
         self.hub.publish(event)
-        if not done.wait(timeout):
-            with self._pending_lock:
+        done.wait(timeout)
+        with self._pending_lock:
+            entry = self._pending.get(req_id)
+            if entry is not None:
+                # Timeout won the race: remove it and expire it, so a late tap is a harmless no-op.
                 self._pending.pop(req_id, None)
+                expired = True
+            else:
+                expired = not done.is_set()
+        if expired:
             self.hub.publish({"type": kind, "id": req_id, "state": "expired"})
             return None
         return box.get("value")
@@ -1411,27 +1428,28 @@ class SessionHost:
             return None
         return value if isinstance(value, (list, tuple)) else str(value)
 
-    def resolve(self, kind: str, req_id: str, value: Any) -> None:
+    def resolve(self, kind: str, req_id: str, value: Any) -> bool:
         with self._pending_lock:
-            entry = self._pending.pop(req_id, None)
-        if entry is None:
-            raise KeyError("unknown request")
-        pending_kind, done, box, _event = entry
-        if pending_kind != kind:
-            with self._pending_lock:
-                self._pending[req_id] = entry
-            raise ValueError("wrong request kind")
-        box["value"] = value
-        done.set()
+            entry = self._pending.get(req_id)
+            if entry is None:
+                return False                       # expired or already answered: harmless no-op
+            pending_kind, done, box, _event = entry
+            if pending_kind != kind:
+                raise ValueError("wrong request kind")
+            box["value"] = value
+            done.set()
+            self._pending.pop(req_id, None)
+        return True
 
     def _abort_pending(self) -> None:
-        """Unblock hooks waiting on a human when the session locks or closes."""
+        """Unblock hooks waiting on a human when the session locks, closes or is cancelled."""
         with self._pending_lock:
             rows = list(self._pending.items())
             self._pending.clear()
-        for req_id, (kind, done, box, _event) in rows:
-            box["value"] = False if kind == "approval" else ""
-            done.set()
+            for req_id, (kind, done, box, _event) in rows:
+                box["value"] = False if kind == "approval" else ""
+                done.set()
+        for req_id, (kind, _done, _box, _event) in rows:
             try:
                 self.hub.publish({"type": kind, "id": req_id, "state": "expired"})
             except Exception:
@@ -1908,14 +1926,14 @@ def dispatch_command(host: SessionHost, data: dict) -> dict:
         req = str(data.get("id") or "")
         if not req:
             raise ValueError("id required")
-        host.resolve("approval", req, "always" if data.get("always") is True and data.get("allow") is True else data.get("allow") is True)
-        return {"resolved": True}
+        resolved = host.resolve("approval", req, "always" if data.get("always") is True and data.get("allow") is True else data.get("allow") is True)
+        return {"resolved": bool(resolved)}
     if kind == "prompt":
         req = str(data.get("id") or "")
         if not req:
             raise ValueError("id required")
-        host.resolve("prompt", req, str(data.get("value") or ""))
-        return {"resolved": True}
+        resolved = host.resolve("prompt", req, str(data.get("value") or ""))
+        return {"resolved": bool(resolved)}
     if kind == "surfaces":
         return module_surface_view()
     if kind == "editor_info":
@@ -2054,6 +2072,9 @@ def dispatch_command(host: SessionHost, data: dict) -> dict:
 # ---------------------------------------------------------------------------
 # HTTP server
 # ---------------------------------------------------------------------------
+LOCK_WATCH_SECONDS = 15.0
+
+
 class CockpitServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
@@ -2068,6 +2089,8 @@ class CockpitServer(ThreadingHTTPServer):
         self.quiet = quiet
         self.allowed_origins: set[str] = set()
         self._streams = threading.BoundedSemaphore(MAX_STREAMS)
+        self._watch_stop = threading.Event()
+        self._seen_session = False
         super().__init__(address, Handler)
         hostname, port = self.server_address[:2]
         self.allowed_origins = {
@@ -2076,6 +2099,35 @@ class CockpitServer(ThreadingHTTPServer):
         }
         self.allowed_origins.update(str(origin).rstrip("/")
                                     for origin in (dev_origins or []))
+        threading.Thread(target=self._watch_lock, name="cockpit-lock-watch", daemon=True).start()
+
+    def _watch_lock(self) -> None:
+        """Lock the state key and close PTYs when the session expires even with no open SSE stream."""
+        while not self._watch_stop.wait(LOCK_WATCH_SECONDS):
+            try:
+                session = self.gate.check_session(touch=False)
+                if session is not None:
+                    self.host.note_session(session)
+                    self.host.locked = False
+                    self._seen_session = True
+                    continue
+            except Exception:  # unreadable state counts as locked
+                session = None
+            if self._seen_session and not self.host.locked:
+                try:
+                    self.host.lapse()
+                    self.hub.publish({"type": "locked"})
+                except Exception:
+                    pass
+                self.host.locked = True
+            self._seen_session = False
+
+    def server_close(self) -> None:
+        self._watch_stop.set()
+        try:
+            super().server_close()
+        finally:
+            pass
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2184,9 +2236,8 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is not None:
             return origin in self.server.allowed_origins
-        if self._bearer_token():
-            return True
-        # Same-origin POSTs in some browsers omit Origin.
+        # Same-origin POSTs in some browsers omit Origin. A bearer token alone is not proof of a browser
+        # origin: a local service that received the host-scoped cookie can replay it as a header.
         return self.headers.get("Sec-Fetch-Site") == "same-origin"
 
     def _require(self, *, csrf: bool = True):
@@ -2252,9 +2303,11 @@ class Handler(BaseHTTPRequestHandler):
         if session is None:
             self._json(HTTPStatus.UNAUTHORIZED, {"error": "locked"})
             return
-        if self.headers.get("Sec-Fetch-Site") == "cross-site":
+        origin = self.headers.get("Origin")
+        if self.headers.get("Sec-Fetch-Site") == "cross-site" or (origin is not None and origin not in self.server.allowed_origins):
             self._json(HTTPStatus.FORBIDDEN, {"error": "cross-site"})
             return
+        token = session.token
         if not self.server._streams.acquire(blocking=False):
             self._json(HTTPStatus.TOO_MANY_REQUESTS, {"error": "too many streams"})
             return
@@ -2278,14 +2331,19 @@ class Handler(BaseHTTPRequestHandler):
                     event = q.get(timeout=15)
                 except queue.Empty:
                     event = None
-                # Also between events: a busy stream must not outlive the session.
+                # Also between events: a busy stream must not outlive the session, and a stale stream
+                # from an old session must not receive events for a new one.
                 if event is None or time.monotonic() - checked >= 15:
                     checked = time.monotonic()
                     live = self.server.gate.check_session(touch=False)
-                    if live is not None:
+                    if live is not None and hmac.compare_digest(live.token, token):
                         self.server.host.note_session(live)
+                    elif live is not None:
+                        self._sse({"type": "locked"})
+                        break
                     else:
-                        self.server.host.lapse()
+                        if not self.server.host.locked:
+                            self.server.host.lapse()
                         self._sse({"type": "locked"})
                         break
                 if event is None:
@@ -2366,7 +2424,7 @@ class Handler(BaseHTTPRequestHandler):
         state = self.server.host.open_state(password)
         max_age = max(1, int(session.expires_at - time.time()))
         cookie = (f"{COOKIE}={session.token}; HttpOnly; SameSite=Strict; "
-                  f"Path=/; Max-Age={max_age}")
+                  f"Path=/api; Max-Age={max_age}")
         self._json(HTTPStatus.OK, {
             "username": session.username,
             "expires_at": session.expires_at,

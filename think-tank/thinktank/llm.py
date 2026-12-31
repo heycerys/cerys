@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 import httpx
 
-from .config import CERYS_MODEL, cerys_key, get_secret, role_route
+from .config import CERYS_MODEL, cerys_key, get_secret, redact, role_route
 from .utils import clamp_number
 
 JSON_RETRY_PROMPT = (
@@ -212,12 +212,32 @@ class LLMClient:
             follow_redirects=False,              # a redirect would take the whole prompt to an address nobody chose
             headers={"User-Agent": "AI-ThinkTank/0.1"},
         )
+        self._default_http = self._http
+        # Loopback (Cerys's brain, Ollama) must bypass HTTP_PROXY/HTTPS_PROXY environment settings.
+        self._local_http: httpx.Client | None = None
+
+    def _client(self, local: bool = False):
+        if self._http is not self._default_http:     # a test or caller supplied its own client
+            return self._http
+        if not local:
+            return self._http
+        if self._local_http is None:
+            self._local_http = httpx.Client(
+                timeout=httpx.Timeout(300.0, connect=10.0),
+                follow_redirects=False,
+                trust_env=False,
+                headers={"User-Agent": "AI-ThinkTank/0.1"},
+            )
+        return self._local_http
 
     def close(self) -> None:
-        try:
-            self._http.close()
-        except Exception:
-            pass
+        for client in (self._default_http, self._local_http):
+            if client is None:
+                continue
+            try:
+                client.close()
+            except Exception:
+                pass
 
     def route(self, role: str) -> tuple[str, str]:
         if role in self.model_overrides:
@@ -247,13 +267,15 @@ class LLMClient:
         if _looks_like_thinking_model(model):
             payload["think"] = False
 
-        resp = self._http.post(url, json=payload)
+        resp = self._client(local=True).post(url, json=payload)
         if resp.status_code >= 400:
             # Some older Ollama versions reject the `think` field; retry without it.
             if "think" in payload and resp.status_code in (400, 422):
                 payload.pop("think", None)
-                resp = self._http.post(url, json=payload)
+                resp = self._client(local=True).post(url, json=payload)
         if resp.status_code >= 300:
+            if resp.status_code == 404:
+                raise LLMError(f"Ollama doesn't have model '{model}' (not installed). Pull it with `ollama pull {model}` or choose another model in Settings.")
             raise LLMError(self._response_error("Ollama", url, resp))
         try:
             data = resp.json()
@@ -266,7 +288,7 @@ class LLMClient:
         if not content.strip() and message.get("thinking"):
             # Thinking-only reply: retry once with thinking disabled.
             payload["think"] = False
-            resp = self._http.post(url, json=payload)
+            resp = self._client(local=True).post(url, json=payload)
             if resp.status_code < 400:
                 try:
                     data = resp.json()
@@ -288,7 +310,7 @@ class LLMClient:
         if not key:
             raise LLMError(CERYS_NO_KEY)
         return self._call_openai("Cerys's brain", _cerys_base(self.config), key, CERYS_MODEL, messages,
-                                 json_mode, temperature, extra={"reasoning_effort": self.effort, "max_tokens": THINKING_CAP} if self.effort else None)
+                                 json_mode, temperature, extra={"reasoning_effort": self.effort, "max_tokens": THINKING_CAP} if self.effort else None, local=True)
 
     def _call_api(self, provider: str, model: str, messages: list[dict[str, str]],
                   json_mode: bool, temperature: float) -> dict[str, Any]:
@@ -300,7 +322,8 @@ class LLMClient:
         return self._call_openai("API", _api_base(self.config), key, model, messages, json_mode, temperature)
 
     def _call_openai(self, label: str, base: str, key: str, model: str, messages: list[dict[str, str]],
-                     json_mode: bool, temperature: float, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+                     json_mode: bool, temperature: float, extra: dict[str, Any] | None = None,
+                     *, local: bool = False) -> dict[str, Any]:
         url = base + "/chat/completions" if not base.endswith("/chat/completions") else base
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         payload: dict[str, Any] = {
@@ -312,12 +335,13 @@ class LLMClient:
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        client = self._client(local=local)
 
-        resp = self._http.post(url, json=payload, headers=headers)
+        resp = client.post(url, json=payload, headers=headers)
         if resp.status_code in (400, 422) and json_mode and "response_format" in payload:
             # Some compatible servers do not support response_format.
             payload.pop("response_format", None)
-            resp = self._http.post(url, json=payload, headers=headers)
+            resp = client.post(url, json=payload, headers=headers)
         if resp.status_code >= 300:
             raise LLMError(self._response_error(label, url, resp))
         try:
@@ -348,16 +372,16 @@ class LLMClient:
             "completion_tokens": completion_tokens,
         }
 
-    @staticmethod
-    def _response_error(label: str, url: str, resp: httpx.Response) -> str:
+    def _response_error(self, label: str, url: str, resp: httpx.Response) -> str:
+        secrets = getattr(self, "secrets", None)
         if resp.is_redirect:
-            return f"{label} at {url} points to another address ({resp.headers.get('location', '')[:200]}). If that is the right one, set it in Settings."
+            return redact(f"{label} at {url} points to another address ({resp.headers.get('location', '')[:200]}). If that is the right one, set it in Settings.", secrets)
         snippet = ""
         try:
             snippet = resp.text[:300].replace("\n", " ")
         except Exception:
             pass
-        return f"{label} request failed ({resp.status_code}) at {url}: {snippet}"
+        return redact(f"{label} request failed ({resp.status_code}) at {url}: {snippet}", secrets)
 
     def chat(
         self,
@@ -407,7 +431,7 @@ class LLMClient:
                     "latency_s": latency,
                 }
             except (httpx.TimeoutException, httpx.TransportError) as exc:
-                last_error = LLMError(f"{provider} model '{model}' network error: {exc}")
+                last_error = LLMError(redact(f"{provider} model '{model}' network error: {exc}", self.secrets))
                 if attempt == 0 and not thinking:
                     time.sleep(1.0)
                     continue
@@ -432,6 +456,7 @@ class LLMClient:
         purpose: str = "",
         on_delta: Callable[[str], None] | None = None,
         max_tokens: int | None = None,
+        effort: str = "",
     ) -> dict[str, Any]:
         """A plain-text reply, streamed: ``on_delta`` gets each piece as it arrives. ``on_delta`` may raise
         :class:`StreamCut` to end the reply early (the connection is closed, so the model stops); the result then has
@@ -442,6 +467,7 @@ class LLMClient:
             raise LLMError(f"No model configured for role '{role}' (provider: {provider}).")
         self.budget.check()
         temp = self.temperature if temperature is None else float(temperature)
+        used_effort = effort or self.effort
         state: dict[str, Any] = {"parts": [], "prompt_tokens": 0, "completion_tokens": 0, "cut": False}
 
         def deliver(chunk: str) -> None:
@@ -461,8 +487,11 @@ class LLMClient:
                         key = cerys_key(self.config)
                         if not key:
                             raise LLMError(CERYS_NO_KEY)
+                        extra = ({"reasoning_effort": used_effort,
+                                  "max_tokens": max(THINKING_CAP, int(max_tokens or 0))}
+                                 if used_effort else None)
                         self._stream_openai("Cerys's brain", _cerys_base(self.config), key, CERYS_MODEL, messages,
-                                            temp, max_tokens, deliver, state)
+                                            temp, max_tokens, deliver, state, extra=extra, local=True)
                     else:
                         key = get_secret("api_key", self.secrets)
                         if not key:
@@ -478,7 +507,7 @@ class LLMClient:
                     if attempt == 0 and not state["parts"]:
                         time.sleep(1.0)
                         continue
-                    raise LLMError(f"{provider} model '{model}' network error: {exc}") from exc
+                    raise LLMError(redact(f"{provider} model '{model}' network error: {exc}", self.secrets)) from exc
                 except LLMError as exc:
                     transient = any(code in str(exc) for code in ("(502)", "(503)", "(504)", "(500)", "(429)"))
                     if attempt == 0 and transient and not state["parts"]:
@@ -510,7 +539,8 @@ class LLMClient:
 
     def _stream_openai(self, label: str, base: str, key: str, model: str, messages: list[dict[str, str]],
                        temperature: float, max_tokens: int | None, deliver: Callable[[str], None],
-                       state: dict[str, Any]) -> None:
+                       state: dict[str, Any], extra: dict[str, Any] | None = None,
+                       *, local: bool = False) -> None:
         url = base + "/chat/completions" if not base.endswith("/chat/completions") else base
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                    "Accept": "text/event-stream"}
@@ -518,14 +548,18 @@ class LLMClient:
                                    "stream_options": {"include_usage": True}}
         if max_tokens:
             payload["max_tokens"] = int(max_tokens)
+        if extra:
+            payload.update(extra)
+        client = self._client(local=local)
         for attempt in range(2):
-            with self._http.stream("POST", url, json=payload, headers=headers) as resp:
+            with client.stream("POST", url, json=payload, headers=headers) as resp:
                 if resp.status_code in (400, 422) and attempt == 0 and (
-                        "stream_options" in payload or "max_tokens" in payload):
-                    # Some compatible servers reject stream_options or max_tokens: try once without them.
+                        "stream_options" in payload or "max_tokens" in payload or "reasoning_effort" in payload):
+                    # Some compatible servers reject stream_options/max_tokens/reasoning_effort: try once without them.
                     resp.read()
                     payload.pop("stream_options", None)
                     payload.pop("max_tokens", None)
+                    payload.pop("reasoning_effort", None)
                     continue
                 if resp.status_code >= 400:
                     resp.read()
@@ -581,13 +615,15 @@ class LLMClient:
         if _looks_like_thinking_model(model):
             payload["think"] = False
         for attempt in range(2):
-            with self._http.stream("POST", url, json=payload) as resp:
+            with self._client(local=True).stream("POST", url, json=payload) as resp:
                 if resp.status_code in (400, 422) and attempt == 0 and "think" in payload:
                     resp.read()
                     payload.pop("think", None)        # older Ollama versions reject it
                     continue
                 if resp.status_code >= 400:
                     resp.read()
+                    if resp.status_code == 404:
+                        raise LLMError(f"Ollama doesn't have model '{model}' (not installed). Pull it with `ollama pull {model}` or choose another model in Settings.")
                     raise LLMError(self._response_error("Ollama", url, resp))
                 for line in resp.iter_lines():
                     if not line.strip():
@@ -713,11 +749,11 @@ def list_models(config: dict[str, Any], secrets: dict[str, str] | None = None,
             models = sorted({str(item.get("id")) for item in data.get("data", []) if item.get("id")})
             return {"provider": prov, "models": models, "error": ""}
         except Exception as exc:
-            return {"provider": prov, "models": [], "error": f"Could not reach API: {exc}"}
+            return {"provider": prov, "models": [], "error": redact(f"Could not reach API: {exc}", secrets)}
     # Ollama
     url = _ollama_base(config) + "/api/tags"
     try:
-        with httpx.Client(timeout=5.0) as client:
+        with httpx.Client(timeout=5.0, trust_env=False) as client:
             resp = client.get(url)
         if resp.status_code >= 400:
             return {"provider": "ollama", "models": [], "error": f"Ollama returned {resp.status_code}"}
@@ -725,7 +761,7 @@ def list_models(config: dict[str, Any], secrets: dict[str, str] | None = None,
         models = sorted({str(item.get("name")) for item in data.get("models", []) if item.get("name")})
         return {"provider": "ollama", "models": models, "error": ""}
     except Exception as exc:
-        return {"provider": "ollama", "models": [], "error": f"Could not reach Ollama at {_ollama_base(config)}: {exc}"}
+        return {"provider": "ollama", "models": [], "error": redact(f"Could not reach Ollama at {_ollama_base(config)}: {exc}", secrets)}
 
 
 def test_model(config: dict[str, Any], secrets: dict[str, str] | None, *,
@@ -770,7 +806,7 @@ def test_model(config: dict[str, Any], secrets: dict[str, str] | None, *,
             "provider": provider_used,
             "model": model_used,
             "latency_s": round(time.time() - started, 2),
-            "error": str(exc)[:500],
+            "error": redact(str(exc)[:500], secrets),
         }
     finally:
         client.close()
@@ -792,6 +828,13 @@ def check_routes(config: dict[str, Any], secrets: dict[str, str] | None) -> str:
             probe = list_models(config, secrets, provider="ollama")
             if probe.get("error"):
                 return f"Ollama is not reachable: {probe['error']}. Start Ollama or change the provider in Settings."
+            chosen = [route["model"] for route in routes.values() if route["provider"] == "ollama" and route["model"]]
+            installed = [m for m in probe.get("models", []) if m]
+            have = {m.removesuffix(":latest") for m in installed}
+            missing = list(dict.fromkeys(m for m in chosen if m.removesuffix(":latest") not in have))
+            if missing:
+                return (f"These models are not installed in Ollama: {', '.join(missing)}. "
+                        f"Installed: {', '.join(installed) or 'none'}. Pull them or choose another model in Settings.")
         if prov == "cerys":
             probe = list_models(config, secrets, provider="cerys")
             if probe.get("error"):

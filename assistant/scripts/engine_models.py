@@ -99,6 +99,7 @@ def load_settings(path: Path | None = None) -> dict:
     e["strata_data"] = Path(str(e.get("strata_data") or e["strata_root"] / "Strata-data")).expanduser()
     e["key_file"] = str((s.get("model") or {}).get("key_file") or "")
     e["base_url"] = str((s.get("model") or {}).get("base_url") or "")
+    e["thinking"] = (s.get("model") or {}).get("thinking", False)
     e["slots"] = load_slots(e.get("slots") or [])
     return e
 
@@ -154,12 +155,22 @@ def engine_model() -> str | None:
 
 def write_private(path: Path, text: str) -> None:
     """Owner-only from the first byte (no window where the file is readable by others)."""
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
-    os.chmod(path, 0o600)
+    import secrets
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        os.chmod(path, 0o600)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 @contextlib.contextmanager
@@ -494,7 +505,8 @@ def build_run_config(e: dict, tcfg: dict) -> tuple[dict, dict[Path, Path], set[P
         "log": str(pin / "state" / "engine.log"),
         "lib_dirs": [m.path(str(x)) for x in tcfg.get("lib_dirs") or []],
         "drafting": str(tcfg.get("drafting") or "off"),
-        "reasoning_effort": "off",          # requests that don't say otherwise answer without thinking
+        # Requests that don't say otherwise follow the model's own thinking setting, else the settings default.
+        "reasoning_effort": model_store.engine_effort(model_store.effective_think(str(tcfg["model_name"]), e.get("thinking", False))),
     }
     if cfg["tokenizer"] is None:
         del cfg["tokenizer"]
@@ -502,7 +514,7 @@ def build_run_config(e: dict, tcfg: dict) -> tuple[dict, dict[Path, Path], set[P
         del cfg["arch"]
     if tv:
         cfg["vision"] = {"exe": m.path(str(tv["exe"])), "mmproj": m.path(str(tv["mmproj"])),
-                         "model": m.path(str(tv["model"])), "gpu": False,
+                         "model": m.path(str(tv["model"])), "gpu": bool(tv.get("gpu", False)),
                          "max_tokens": int(tv.get("max_tokens") or 300),
                          "threads": int(e.get("vision_threads") or tv.get("threads") or 4)}
     cfg.update(_family_settings(e, tcfg, m))
@@ -528,15 +540,26 @@ RAM_KEEP_GB = 6                      # left free for everything else on this com
 
 def _family_settings(e: dict, tcfg: dict, m: _Mapper) -> dict:
     """What a newer family of models has beside its flags: "family", and settings that begin with its name (nemochonk_dmtp5, the file it
-    drafts with). Its server goes by these and not by the flags, so without them it would start without its draft and its eyes. Their
-    paths are mapped like every other path. "sampling" is the maker's advice, for requests that don't say."""
+    drafts with; nemochonk_plan, a dict the Terminal wrote). Its server goes by these and not by the flags, so without them it would
+    start without its draft, its eyes or its plan. Paths inside scalars, lists and dicts are mapped like every other path. "sampling"
+    is the maker's advice, for requests that don't say."""
     family = str(tcfg.get("family") or "")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,39}", family):
         return {}
+
+    def mapped(value):
+        if isinstance(value, str) and value.startswith(("/", "~")):
+            return m.path(value)
+        if isinstance(value, list):
+            return [mapped(v) for v in value]
+        if isinstance(value, dict):
+            return {k: mapped(v) for k, v in value.items()}
+        return value
+
     out: dict = {"family": family}
     for key, value in tcfg.items():
-        if key.startswith(family + "_") and isinstance(value, (str, int, float)):
-            out[key] = m.path(value) if isinstance(value, str) and value.startswith(("/", "~")) else value
+        if key.startswith(family + "_") and isinstance(value, (str, int, float, bool, list, dict)):
+            out[key] = mapped(value)
     advice = tcfg.get("sampling")
     if isinstance(advice, dict):
         out["sampling"] = {k: v for k, v in advice.items() if k in ("temperature", "top_p", "top_k", "min_p") and type(v) in (int, float)}
@@ -556,6 +579,17 @@ def window_of(cfg: dict) -> int | None:
     return None
 
 
+def _paths_in(value) -> list[Path]:
+    """Every absolute path string in a scalar, list or dict of family settings."""
+    if isinstance(value, str):
+        return [Path(value)] if value.startswith("/") else []
+    if isinstance(value, list):
+        return [p for item in value for p in _paths_in(item)]
+    if isinstance(value, dict):
+        return [p for item in value.values() for p in _paths_in(item)]
+    return []
+
+
 def run_config_paths(cfg: dict) -> list[Path]:
     """Every file her run config names (all must exist before her engine is pointed at it)."""
     paths = [Path(cfg["exe"]), Path(cfg["cwd"])]
@@ -571,7 +605,9 @@ def run_config_paths(cfg: dict) -> list[Path]:
     v = cfg.get("vision") or {}
     paths += [Path(v[k]) for k in ("exe", "mmproj", "model") if v.get(k)]
     if cfg.get("family"):
-        paths += [Path(v) for k, v in cfg.items() if k.startswith(cfg["family"] + "_") and isinstance(v, str) and v.startswith("/")]
+        for key, value in cfg.items():
+            if key.startswith(cfg["family"] + "_"):
+                paths += _paths_in(value)
     return paths
 
 

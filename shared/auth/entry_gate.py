@@ -15,8 +15,10 @@ read the state directory and can call the kernel socket directly.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import ctypes.util
+import fcntl
 import json
 import os
 import secrets
@@ -166,8 +168,10 @@ def runtime_root(root: Path | None = None) -> Path:
 
 
 def _ensure_dir(path: Path) -> None:
+    if path.is_symlink():
+        raise AuthError("auth directory must not be a symlink")
     path.mkdir(parents=True, exist_ok=True, mode=DIR_MODE)
-    st = path.stat()
+    st = path.lstat()
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid():
         raise AuthError("auth directory is not owned by this user")
     if stat.S_IMODE(st.st_mode) != DIR_MODE:
@@ -176,7 +180,9 @@ def _ensure_dir(path: Path) -> None:
 
 
 def _check_owner_file(path: Path) -> None:
-    st = path.stat()
+    st = path.lstat()
+    if stat.S_ISLNK(st.st_mode):
+        raise AuthError(f"auth file is a symlink: {path.name}")
     if st.st_uid != os.getuid():
         raise AuthError("auth file is not owned by this user")
     if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != FILE_MODE:
@@ -406,17 +412,26 @@ class EntryGate:
 
     def _record_failure(self) -> float:
         now = self._clock()
+        _ensure_dir(self.attempts.parent)
+        lock_path = self.attempts.with_name(self.attempts.name + ".lock")
+        lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, FILE_MODE)
         try:
-            data = _read_json(self.attempts)
-        except FileNotFoundError:
-            data = {}
-        failures = int(data.get("failures") or 0) + 1
-        backoff = min(MAX_BACKOFF, 2 ** (failures - 1))
-        _write_json(self.attempts, {
-            "schema": SCHEMA, "failures": failures,
-            "last": now, "locked_until": now + backoff,
-        })
-        return float(backoff)
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            try:
+                data = _read_json(self.attempts)
+            except FileNotFoundError:
+                data = {}
+            failures = int(data.get("failures") or 0) + 1
+            backoff = min(MAX_BACKOFF, 2 ** (failures - 1))
+            _write_json(self.attempts, {
+                "schema": SCHEMA, "failures": failures,
+                "last": now, "locked_until": now + backoff,
+            })
+            return float(backoff)
+        finally:
+            with contextlib.suppress(OSError):
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
 
     def _clear_attempts(self) -> None:
         _remove(self.attempts)

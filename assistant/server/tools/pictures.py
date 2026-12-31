@@ -47,6 +47,8 @@ def _clean(raw: bytes) -> tuple[bytes, int, int]:
 
 
 def show_image(query: str, number: int = 1) -> str:       # not async: it runs in a thread of its own (tools.run)
+    if web.S.get("privacy_filter", True) and (problem := web._privacy_check(str(query or ""))):
+        raise ToolError(f"privacy filter: {problem}")
     try:
         found = rules.find(query, number, _search, _fetch, _clean)
     except rules.NoPicture as e:

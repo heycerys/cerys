@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE.parent))
 import engine_check  # noqa: E402
 import engine_models as em  # noqa: E402
 import fake_elf  # noqa: E402
+import model_store  # noqa: E402
 import setup_engine  # noqa: E402
 
 results: list[bool] = []
@@ -157,11 +158,14 @@ def catalog_and_switching() -> None:
     check(all(p.exists() for p in paths), "everything it names was pinned")
     check(cfg["exe"] == str(PIN / "engine" / ENG / "strata"), "the 35B keeps its own engine", cfg["exe"])
     check(cfg["host"] == "127.0.0.1" and cfg["port"] == 8192 and cfg["strict_model"] and not cfg["api_monitor"]
-          and cfg["lazy_load"] and cfg["idle_unload_s"] == 1800 and cfg["reasoning_effort"] == "off",
+          and cfg["lazy_load"] and cfg["idle_unload_s"] == 1800 and cfg["reasoning_effort"] == "none",
           "her own settings: loopback in its private network, strict name, no monitor, lazy, idle unload")
     i = cfg["args"].index("--vram-reserve-mib")
     check(cfg["args"][i + 1] == "4352", "her vram_reserve_mib overrides the Terminal's", cfg["args"][i + 1])
     check(cfg["vision"]["threads"] == 6 and cfg["arch"] == "qwen4exp_q4_lite", "vision threads and arch")
+    t = json.loads((ROOT / "install" / "strata-m35.json").read_text())
+    t["vision"]["gpu"] = True
+    check(em.build_run_config(e, t)[0]["vision"]["gpu"] is True, "the Terminal's vision gpu setting is kept, not forced off")
     models = PIN / "models" / "m35-model"
     check((models / "trunk.gguf.prepared.json").exists() and not (models / "mmproj.gguf.done").exists()
           and not (models / "M35-GSQ-00001-of-00002.gguf").exists(),
@@ -526,13 +530,14 @@ def new_family(name: str = "glim", engine: bytes | None = None, version: str = N
     put(folder / "engine-component.json", json.dumps({"id": f"strata-{name}", "version": comp.split("-")[0], "entrypoint": f"strata-{name}"}))
     put(folder / f"strata-{name}", engine if engine is not None else fake_elf.elf(), 0o755)
     m = DATA / "models" / name
-    for f in ("w.gguf", "draft.gguf", "eyes.strata"):
+    for f in ("w.gguf", "draft.gguf", "eyes.strata", "plan.bin"):
         put(m / f, f"{name} {f}")
     put(DATA / "packs" / name / "tokenizer" / "tokenizer.json", "{}")
     cfg = {"exe": f"component:strata-{name}", "cwd": str(ctl), "model_name": name, "arch": f"muse-{name}", "family": name, "lib_dirs": [], "gpu": 0,
            "args": ["--model", str(m / "w.gguf"), "--ctx", "131072", "--vision", str(m / "eyes.strata")],
            "tokenizer": str(DATA / "packs" / name / "tokenizer"), "drafting": "off", "shape_title": f"New {name.title()} 30B",
-           f"{name}_draft": str(m / "draft.gguf"), f"{name}_vision_device": "cpu", f"{name}_ram_gib": 1.62, f"{name}_plan": {"words": "x"},
+           f"{name}_draft": str(m / "draft.gguf"), f"{name}_vision_device": "cpu", f"{name}_ram_gib": 1.62,
+           f"{name}_plan": {"words": "x", "file": str(m / "plan.bin")},
            "sampling": {"temperature": 1.0, "top_k": 64, "note": "x"}, "user_secret": "/etc/passwd"}
     put(ROOT / "install" / f"strata-{name}.json", json.dumps(cfg))
     return cfg
@@ -594,9 +599,26 @@ def side_by_side() -> None:
         check(all(HERS in p.parents and p.exists() for p in paths) and cfg["cwd"] == str(HERS / "terminal"), "everything it names is in the new copy", paths)
         check(cfg["exe"] == str(HERS / "engine" / GLIM / "strata-glim"), "with its own engine, whose number isn't Strata's", cfg["exe"])
         check(cfg["family"] == "glim" and cfg["glim_draft"] == str(HERS / "models" / "glim" / "draft.gguf") and cfg["glim_vision_device"] == "cpu"
-              and cfg["glim_ram_gib"] == 1.62 and cfg["sampling"] == {"temperature": 1.0, "top_k": 64}, "the family's own settings come along, mapped", cfg)
-        check("user_secret" not in cfg and "glim_plan" not in cfg, "and nothing else does")
+              and cfg["glim_ram_gib"] == 1.62 and cfg["glim_plan"] == {"words": "x", "file": str(HERS / "models" / "glim" / "plan.bin")}
+              and cfg["sampling"] == {"temperature": 1.0, "top_k": 64}, "the family's own settings come along, mapped, including dict plans", cfg)
+        check("user_secret" not in cfg, "and nothing else does")
+        check((HERS / "models" / "glim" / "plan.bin").exists(), "a path inside a family dict is pinned too")
         check(cfg["vram_reserve_mib"] == 4352, "her room on the card counts for it too")
+        model_store.set_pref("glim", think="low")
+        try:
+            check(em.build_run_config(e, em.her_configs(e)["glim"][1])[0].get("reasoning_effort") == "low",
+                  "the engine's default thinking level follows the model's own preference")
+        finally:
+            model_store.set_pref("glim", think=None)
+        for label, tcfg in (("qwen4", em.her_configs(e)["m35"][1]),
+                            ("glimmer", em.her_configs(e)["glim"][1]),
+                            ("nemochonk", {**em.her_configs(e)["glim"][1], "model_name": "nemo", "family": "nemochonk"})):
+            model_store.set_pref(tcfg["model_name"], think="medium")
+            try:
+                check(em.build_run_config(e, tcfg)[0].get("reasoning_effort") == "medium",
+                      f"{label}: medium stays medium for the engine to map per family")
+            finally:
+                model_store.set_pref(tcfg["model_name"], think=None)
         env = lambda **more: em.build_run_config({**em.load_settings(), **more}, em.her_configs(e)["glim"][1])[0].get("env")  # noqa: E731
         check(env() == {"STRATA_RAM_KEEP_GIB": "6"} and env(ram_keep_gb=10) == {"STRATA_RAM_KEEP_GIB": "10"} and env(ram_keep_gb=0) is None,
               "some memory stays free for the rest of the computer", env())
@@ -675,6 +697,9 @@ def engines_with_network() -> None:
     put(TMP / "engines-to-check" / "fine" / "strata", fake_elf.elf(inside=b"see http:// and the docs"), 0o755)
     put(TMP / "engines-to-check" / "fine" / "libcudart.so.13", fake_elf.elf(uses=("socket",)))
     check(engine_check.findings(TMP / "engines-to-check" / "fine") == [], "one without anything of the kind passes; NVIDIA's libraries are known")
+    put(TMP / "engines-to-check" / "fine" / "serve" / "server.py", "import socket\nsocket.socket()\n")
+    check(engine_check.findings(TMP / "engines-to-check" / "fine") == [],
+          "the check is ELF-only: Python source is left to the unit's PrivateNetwork=yes")
     put(TMP / "engines-to-check" / "fine" / "libhelper.so", fake_elf.elf(uses=("socket",)))
     check(engine_check.findings(TMP / "engines-to-check" / "fine") == ["libhelper.so uses socket()"], "another library beside it isn't")
 

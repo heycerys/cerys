@@ -382,7 +382,7 @@ proc run(config: Config) =
       let verified = trail.verify()
       %*{"ok": verified.ok, "structural_ok": verified.structuralOk,
          "content_verified": verified.contentVerified, "locked": verified.locked,
-         "entries": verified.entries, "error": verified.error}
+         "entries": verified.entries, "torn": verified.torn, "error": verified.error}
 
     of "state.migrateKernel":
       if not params.hasKey("stores") or params["stores"].kind != JArray:

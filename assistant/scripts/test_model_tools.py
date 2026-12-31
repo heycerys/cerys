@@ -126,6 +126,15 @@ def main() -> None:
         st = mt.status(e)
         check(st["answering"] and not st["loaded"] and st["unloads_in_s"] is None, "an unloaded engine has no countdown", st)
         srv.last = time.time() - 600
+        real_hw = model_fit.hardware
+        model_fit.hardware = lambda: {"cards": [{"name": "Card", "total": 16 * mt.GIB, "used": 15 * mt.GIB}],
+                                      "vram": 16 * mt.GIB, "used": 15 * mt.GIB, "ram": 64 * mt.GIB, "ram_used": 8 * mt.GIB}
+        try:
+            said = refused(lambda: mt.load(e, quiet))
+            check("refus" in said.lower() or "not loading" in said.lower(), "engine load refuses when used VRAM is too high", said)
+            check(not srv.loaded, "and the engine model stays unloaded")
+        finally:
+            model_fit.hardware = real_hw
         st = mt.load(e, quiet)
         check(st["loaded"] and abs(st["unloads_in_s"] - 1200) <= 3, "loading loads, and the countdown is what is left of the idle time", st)
         srv.in_flight = 1
@@ -268,6 +277,25 @@ def main() -> None:
         check("isn't answering" in ask({"answering": False}), "engine off")
         check("Nothing looks wrong" in ask(), "nothing wrong")
         check("nearly full" in ask(m={"hardware": {"ram_used": 95, "ram_total": 100}}), "memory nearly full")
+        check(store.effective_think("m35", False) == "low" and store.effective_think("nothing-set", False) == "off"
+              and store.effective_think("nothing-set", True) == "medium",
+              "one thinking resolver: the model's setting, else the settings default")
+        stored = store.pref("m35")["think"]
+        mt.set_pref(e, "m35", think="high")
+        try:
+            high = mt.explain(up, {}, [], None, store.effective_think("m35", False), 20 * mt.GIB)
+            check("thinking: high" in high["answer"] and "thinking: high" in high["facts"],
+                  "/model why reports the level the resolver actually uses")
+        finally:
+            mt.set_pref(e, "m35", think=stored)
+        mt.set_pref(e, "m35", think="medium")
+        try:
+            medium = mt.explain(up, {}, [], None, store.effective_think("m35", False), 20 * mt.GIB)
+            check("thinking: medium" in medium["facts"] and "thinking: high" not in medium["answer"],
+                  "/model why reports medium as medium, with no high warning")
+            check(store.engine_effort("medium") == "medium", "medium reaches the engine unchanged for its family map")
+        finally:
+            mt.set_pref(e, "m35", think=stored)
 
         # the history
         row = {"requests": 1, "read": 1000, "reused": 400, "written": 50, "read_ms": 200, "write_ms": 500}

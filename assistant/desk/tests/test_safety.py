@@ -290,6 +290,78 @@ class SelfEditGrantTest(unittest.TestCase):
                                       {"path": str(Path.home() / ".ssh" / "id_rsa")})[0], "confirm")
 
 
+class FreeSelfEditTest(unittest.TestCase):
+    """In Free, approving the first edit of her own source grants self-edit for the session;
+    deletions, internet actions and the rest of the hard floor still ask."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve() / "proj"
+        self.root.mkdir()
+        self.s = Safety([REPO.parent], trust=True)
+        self.s.selfedit_head = lambda: "abc123"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_first_approval_grants_selfedit_for_the_session(self):
+        args = {"path": str(REPO / "cerys.py"), "content": "x"}
+        verdict, reason = self.s.check("chat", "write_file", args)
+        self.assertEqual(verdict, "confirm")
+        self.assertIn("own source", reason)
+        self.s.yes("write_file", args)
+        self.assertIsNotNone(self.s.selfedit)
+        self.assertEqual(self.s.selfedit["pre_hash"], "abc123")
+        # subsequent edits to her own source are allowed without asking
+        self.assertEqual(self.s.check("chat", "edit_file", {"path": str(REPO / "safety.py")})[0], "allow")
+        self.assertEqual(self.s.check("chat", "write_file", {"path": str(REPO / "cerys.py"), "content": "y"})[0], "allow")
+        self.assertEqual(self.s.check("chat", "run_shell", {"command": f"sed -i s/a/b/ {REPO / 'tools.py'}"})[0], "allow")
+        # revoking asks again
+        self.assertTrue(self.s.revoke_selfedit())
+        self.assertEqual(self.s.check("chat", "edit_file", {"path": str(REPO / "safety.py")})[0], "confirm")
+
+    def test_other_presets_do_not_auto_grant(self):
+        for careful in (False, True):
+            s = Safety([REPO.parent], trust=False)
+            s.careful = careful
+            args = {"path": str(REPO / "cerys.py"), "content": "x"}
+            self.assertEqual(s.check("chat", "write_file", args)[0], "confirm")
+            s.yes("write_file", args)
+            self.assertIsNone(s.selfedit)
+            self.assertEqual(s.check("chat", "write_file", args)[0], "confirm")
+
+    def test_deletions_still_ask_after_grant(self):
+        self.s.grant_selfedit("free mode", "abc")
+        self.assertEqual(self.s.check("chat", "delete_file", {"path": str(REPO / "cerys.py")})[0], "confirm")
+        self.assertEqual(self.s.check("chat", "delete_file", {"path": str(self.root / "a.txt")})[0], "confirm")
+        patch = f"*** Begin Patch\n*** Delete File: {REPO / 'cerys.py'}\n*** End Patch\n"
+        self.assertEqual(self.s.check("chat", "apply_patch", {"patch": patch})[0], "confirm")
+        for cmd in ("rm build/x", "rm -rf build", "rmdir old", "shred -u x", "find . -name '*.tmp' -delete"):
+            self.assertEqual(self.s.check("chat", "run_shell", {"command": cmd})[0], "confirm", cmd)
+        self.assertEqual(self.s.check("chat", "run_python", {"code": "import shutil; shutil.rmtree('build')"})[0], "confirm")
+
+    def test_internet_still_asks_after_grant(self):
+        self.s.grant_selfedit("free mode", "abc")
+        for tool, args in (("web_search", {"query": "x"}), ("web_fetch", {"url": "https://example.com"}),
+                           ("show_image", {"query": "cat"}), ("open_url", {"url": "https://example.com"})):
+            self.assertEqual(self.s.check("chat", tool, args)[0], "confirm", tool)
+        for cmd in ("curl https://example.com", "wget https://example.com/x", "pip install requests",
+                    "git push origin main", "npm install left-pad"):
+            self.assertEqual(self.s.check("chat", "run_shell", {"command": cmd})[0], "confirm", cmd)
+        self.assertEqual(self.s.check("chat", "run_python", {"code": "import requests; requests.get('https://example.com')"})[0], "confirm")
+
+    def test_ordinary_self_edit_work_and_floor_still_run(self):
+        self.s.grant_selfedit("free mode", "abc")
+        for tool, args in (("run_shell", {"command": f"cd {REPO} && venv/bin/python -m unittest discover tests"}),
+                           ("run_shell", {"command": "git status"}),
+                           ("read_file", {"path": str(REPO / "cerys.py")}),
+                           ("write_file", {"path": str(self.root / "notes.txt"), "content": "x"})):
+            self.assertEqual(self.s.check("chat", tool, args)[0], "allow", (tool, args))
+        for cmd in ("shutdown -h now", "reboot", "rm -rf /", "mkfs.ext4 /dev/sdz", "git reset --hard HEAD"):
+            self.assertEqual(self.s.check("chat", "run_shell", {"command": cmd})[0], "confirm", cmd)
+        self.assertEqual(self.s.check("chat", "write_file", {"path": str(Path.home() / ".ssh/id_rsa")})[0], "confirm")
+
+
 class ReadOnlyRootTest(unittest.TestCase):
     """Attachments are readable, never writable or executable."""
 

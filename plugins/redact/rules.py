@@ -5,6 +5,27 @@ logs, exports or model context beyond what is needed.
 """
 import re
 
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+
+
+def _redact_private_keys(text: str) -> str:
+    """Linear scan (a repeated BEGIN without END must not rescan the tail)."""
+    out, pos = [], 0
+    while True:
+        start = _KEY_BEGIN.search(text, pos)
+        if not start:
+            out.append(text[pos:])
+            break
+        end = _KEY_END.search(text, start.end())
+        out.append(text[pos:start.start()])
+        if not end:
+            break
+        out.append("***PRIVATE-KEY-REDACTED***")
+        pos = end.end()
+    return "".join(out)
+
+
 _PATTERNS = [
     (re.compile(r'(?i)("(?:password|passwd|pass|pwd|api[_-]?key|secret|token|bearer)"\s*:\s*)"[^"]*"'),
      r'\1"***REDACTED***"'),
@@ -22,10 +43,6 @@ _PATTERNS = [
      '***GITHUB-TOKEN-REDACTED***'),
     (re.compile(r'\bxox[abprs]-[A-Za-z0-9-]{10,}\b'), '***SLACK-TOKEN-REDACTED***'),
     (re.compile(r'\bAIza[0-9A-Za-z_-]{35}\b'), '***GOOGLE-KEY-REDACTED***'),
-    (re.compile(
-        r'-----BEGIN [A-Z ]*PRIVATE KEY-----.*?'
-        r'-----END [A-Z ]*PRIVATE KEY-----',
-        re.DOTALL), '***PRIVATE-KEY-REDACTED***'),
     (re.compile(r'\b[0-9a-fA-F]{32}\b'), '***MD5-REDACTED***'),
     (re.compile(r'\b[0-9a-fA-F]{40}\b'), '***SHA1-REDACTED***'),
     (re.compile(r'\b[0-9a-fA-F]{64}\b'), '***SHA256-REDACTED***'),
@@ -37,7 +54,7 @@ _PATTERNS = [
 def redact(text: str) -> str:
     if not text:
         return text
-    out = text
+    out = _redact_private_keys(text)
     for pat, repl in _PATTERNS:
         out = pat.sub(repl, out)
     return out

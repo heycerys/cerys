@@ -238,9 +238,17 @@ class SmallThingsTest(Base):
             self.assertTrue(running(line), line)
 
     def test_a_search_that_leaves_for_duckduckgo_says_so(self):
-        with mock.patch.object(web_tools, "_searxng_search", side_effect=web_tools.WebError("down")), mock.patch.object(web_tools, "_ddg_search", return_value="[1] Duck"):
+        # Local-only by default: with SearXNG down, no query reaches DuckDuckGo unless explicitly opted in.
+        with mock.patch.object(web_tools, "_searxng_search", side_effect=web_tools.WebError("down")), \
+             mock.patch.object(web_tools, "_ddg_search", return_value="[1] Duck") as ddg:
+            out = web_tools.web_search("hello there")
+            self.assertIn("Search error", out)
+            ddg.assert_not_called()
+        with mock.patch.object(web_tools, "_searxng_search", side_effect=web_tools.WebError("down")), \
+             mock.patch.object(web_tools, "_ddg_search", return_value="[1] Duck"), \
+             mock.patch.object(web_tools, "_search_cfg", return_value={**web_tools.SEARCH_DEFAULTS, "fallback": "ddg"}):
             self.assertIn("went to DuckDuckGo", web_tools.web_search("hello there"))
-        self.assertEqual(web_tools.web_search("hello there"), "[1] Duck")      # from the cache: nothing left this time
+            self.assertEqual(web_tools.web_search("hello there"), "[1] Duck")      # from the cache: nothing left this time
 
 
 if __name__ == "__main__":

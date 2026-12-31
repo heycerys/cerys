@@ -103,6 +103,28 @@ def set_pref(name: str, **change) -> dict:
     return pref(name)
 
 
+def effective_think(name: str | None, default=False) -> str:
+    """The thinking level a request to this model really uses: its own setting (model_prefs.json), else the global default.
+
+    `default` is settings [model] thinking: a bool (false -> off, true -> medium) or a level name. A saved level always wins."""
+    own = pref(name)["think"] if name else None
+    if own:
+        return own
+    if isinstance(default, str):
+        word = default.strip().lower()
+        if word in THINK:
+            return word
+        if word in ("true", "yes", "on", "1"):
+            return "medium"
+        return "off"
+    return "medium" if default is True else "off"
+
+
+def engine_effort(level: str) -> str:
+    """Her engine's word for a level: 'none' when off, otherwise the level itself (the engine maps medium per family)."""
+    return "none" if str(level).strip().lower() in ("off", "none", "") else str(level).strip().lower()
+
+
 def stamp() -> int:
     """Changes when the settings do, so a running Repl can follow them cheaply."""
     try:

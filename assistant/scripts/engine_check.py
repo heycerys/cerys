@@ -1,12 +1,14 @@
-"""Can an engine use the network? Her engine must not: nothing in it may be able to send what she reads anywhere.
+"""Can an engine's ELF programs and libraries use the network? Her engine must not be able to send what she reads anywhere.
 
-findings(folder) reads every program and library of one engine (ELF files) itself, so it needs no tools on the computer: which
-libraries each of them loads, which functions it takes from outside, and whether there is an address in it. An empty list means that
-there is nothing of the kind. A file that can't be read is a finding too.
+findings(folder) checks every ELF program and library in one engine component folder: which libraries each of them loads, which
+functions it takes from outside, and whether there is an address in it. This check is ELF-only: it deliberately does not scan
+Python source (the Terminal's serve/server.py and its Python runtime live outside these folders), and an empty list means only
+that no scanned ELF file shows network code or an address. A file that can't be read is a finding too.
 
-This runs each time an engine is copied for her (scripts/engine_models.py), on the copy itself. It isn't the only guard: her engine
-also runs in a network of its own with nothing in it (systemd/cerys-engine.service). NVIDIA's three CUDA libraries are left out: they
-are the same in every engine, and they do have sockets, to talk to the driver on this computer. Standard library only.
+This runs each time an engine component is copied for her (scripts/engine_models.py), on the copy itself. It isn't the only guard:
+the primary one is systemd's PrivateNetwork=yes in systemd/cerys-engine.service: the whole engine and Python server run in a network
+namespace with only loopback and no route anywhere. NVIDIA's three CUDA libraries are left out: they are the same in every engine,
+and they do have sockets, to talk to the driver on this computer. Standard library only.
 """
 from __future__ import annotations
 
@@ -69,7 +71,7 @@ def outside(data) -> tuple[list[str], set[str]]:
 
 
 def findings(folder: Path) -> list[str]:
-    """What in this engine could use the network, one line each; [] when there is nothing."""
+    """Network-related findings in the ELF programs and libraries under `folder`, one line each; [] when none of those files shows any."""
     out, programs = [], sorted(p for p in folder.rglob("*") if not NVIDIA.match(p.name) and is_program(p))
     if not programs:
         return ["there is no program in it"]

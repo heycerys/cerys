@@ -131,6 +131,16 @@ class WebSearchTest(WebToolBase):
 
         fake_mod = types.ModuleType("ddgs")
         fake_mod.DDGS = FakeDDGS
+        # Local-first by default: a failed SearXNG stays local and reports the error.
+        with mock.patch.dict(sys.modules, {"ddgs": fake_mod}), \
+             mock.patch.object(web_tools, "_searxng_search", side_effect=web_tools.WebError("down")), \
+             mock.patch.object(web_tools.net_ledger, "record_process") as rec:
+            out = web_tools.web_search("hello", max_results=2)
+        self.assertIn("Search error:", out)
+        self.assertNotIn("Duck", out)
+        self.assertFalse(rec.called)
+        # DuckDuckGo only when explicitly allowed.
+        os.environ["CERYS_WEB_SEARCH_FALLBACK"] = "ddg"
         with mock.patch.dict(sys.modules, {"ddgs": fake_mod}), \
              mock.patch.object(web_tools, "_searxng_search", side_effect=web_tools.WebError("down")), \
              mock.patch.object(web_tools.net_ledger, "record_process") as rec:

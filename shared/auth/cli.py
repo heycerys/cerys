@@ -74,7 +74,7 @@ def set_password(gate: EntryGate, *, with_state: bool = True) -> int:
     return 0
 
 
-def reset(gate: EntryGate, *, yes: bool = False) -> int:
+def reset(gate: EntryGate, *, yes: bool = False, with_state: bool = False) -> int:
     if not yes:
         print("This deletes the local login and any unlock session. "
               "There is no password recovery.", file=sys.stderr)
@@ -83,6 +83,12 @@ def reset(gate: EntryGate, *, yes: bool = False) -> int:
             print("Cancelled.", file=sys.stderr)
             return 1
     gate.reset(confirm=True)
+    if with_state:
+        from . import state_crypto as _state_crypto
+        try:
+            _state_crypto.lock_state()        # never leave the data key unlocked after removing the login
+        except Exception:
+            pass
     print("Local login removed. Set a new one with: cerys-desktop auth set-password")
     return 0
 
@@ -121,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Locked." if closed else "Already locked.")
             return 0
         if args.cmd == "reset":
-            return reset(gate, yes=args.yes)
+            return reset(gate, yes=args.yes, with_state=args.state_root is None)
     except AuthError as exc:
         wait = f" (wait {exc.retry_after:.0f}s)" if exc.retry_after else ""
         print(f"{exc}{wait}", file=sys.stderr)
