@@ -1342,6 +1342,7 @@ def main() -> int:
         shot("api-form")
         press("Test and add", ".api-models")
         driver.wait("!!document.querySelector('[data-api=\"api-demo\"]')", 5)
+        driver.wait("!document.querySelector('#api-key')", 5)
         check(driver.js("return !document.querySelector('#api-key') && !document.body.innerHTML.includes('demo-key')"),
               "an API model is added, and its key is nowhere on the page")
         set_value(f"{slot(3)} select", "api-demo", "change")
