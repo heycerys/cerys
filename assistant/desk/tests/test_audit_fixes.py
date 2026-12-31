@@ -222,11 +222,20 @@ class SmallThingsTest(Base):
         asked = []
 
         def model(name, **kw):
-            asked.append(kw)
+            asked.append((name, kw))
             return "model"
-        with mock.patch.dict(sys.modules, {"sentence_transformers": types.SimpleNamespace(SentenceTransformer=model)}), mock.patch.object(rag, "_embed_model", None):
+        pinned = self.tmp / "all-MiniLM-L6-v2"
+        pins = types.SimpleNamespace(MINILM={"dir": "all-MiniLM-L6-v2"}, cached=lambda pin: pinned)
+        with mock.patch.dict(sys.modules, {"sentence_transformers": types.SimpleNamespace(SentenceTransformer=model)}), \
+             mock.patch.object(rag, "_pins", return_value=pins), mock.patch.object(rag, "_embed_model", None):
             self.assertEqual(rag._get_embed_model(), "model")
-        self.assertEqual(asked, [{"local_files_only": True}])
+        self.assertEqual(asked, [(str(pinned), {"local_files_only": True})])
+
+        with mock.patch.dict(sys.modules, {"sentence_transformers": types.SimpleNamespace(SentenceTransformer=model)}), \
+             mock.patch.object(rag, "_pins", return_value=types.SimpleNamespace(MINILM={"dir": "all-MiniLM-L6-v2"}, cached=lambda pin: None)), \
+             mock.patch.object(rag, "_embed_model", None):
+            with self.assertRaises(rag.RagError):
+                rag._get_embed_model()                 # never downloads on its own
 
     def test_an_editor_with_her_source_open_is_not_a_repl(self):
         def running(line):

@@ -1,6 +1,7 @@
 """/telegram in both Repls (the brain is a stand-in; its side: scripts/test_telegram.py), and the guard on sending after a private read
 (the rule: ../scripts/send_rule.py, tested in scripts/test_send_rule.py)."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,6 +60,11 @@ class SendingTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         (self.root / "notes.md").write_text("x")
+        env = mock.patch.dict(os.environ, {"CERYS_DESK_CONFIG_DIR": str(self.root / "cfg"), "CERYS_CONFIG_DIR": str(self.root / "cerys"),
+                                           "CERYS_PERMISSIONS_FILE": str(self.root / "no-permissions.json"), "CERYS_FREEDOM_FILE": str(self.root / "freedom.json")})
+        env.start()
+        self.addCleanup(env.stop)
+        safety._PERM_CACHE.update(sig=None, source=None)
         self.s = safety.Safety([self.root])                       # trust mode, the default
         self.s.begin_turn("look at my notes")
 
