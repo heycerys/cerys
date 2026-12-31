@@ -115,9 +115,18 @@ def path(name: str | None) -> Path | None:
     return p if p.is_file() and not p.is_symlink() else None
 
 
-def data_url(name: str) -> str | None:
+def data_url(name: str, side: int | None = None) -> str | None:
+    """side: a smaller copy, no longer than that on its long side. Made anew each time, always the same, and kept nowhere."""
     p = path(name)
-    return "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode() if p else None
+    if not p:
+        return None
+    data = p.read_bytes()
+    if side:
+        try:
+            data = clean_tool_image(data, side)
+        except BadImage:
+            pass
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode()
 
 
 def delete(names) -> int:

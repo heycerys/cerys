@@ -20,6 +20,7 @@
 
 #include <errno.h>
 #include <stddef.h>
+#include <string.h>
 
 #include <linux/audit.h>
 #include <linux/filter.h>
@@ -214,11 +215,32 @@ static struct sock_filter filter[] = {
     BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
 };
 
-int sandbox_install_seccomp_baseline(void) {
-    struct sock_fprog program;
+static struct sock_filter signal_filter[] = {
+    DENY(__NR_kill),
+    DENY(__NR_tgkill),
+#ifdef __NR_pidfd_send_signal
+    DENY(__NR_pidfd_send_signal),
+#endif
+};
 
-    program.len = (unsigned short)(sizeof(filter) / sizeof(filter[0]));
-    program.filter = filter;
+int sandbox_install_seccomp_baseline(int deny_signals) {
+    struct sock_fprog program;
+    struct sock_filter combined[sizeof(filter) / sizeof(filter[0]) +
+                                sizeof(signal_filter) / sizeof(signal_filter[0])];
+    size_t base = sizeof(filter) / sizeof(filter[0]) - 1; /* without final ALLOW */
+    size_t count = base;
+
+    memcpy(combined, filter, base * sizeof(filter[0]));
+    if (deny_signals) {
+        size_t extra = sizeof(signal_filter) / sizeof(signal_filter[0]);
+        memcpy(&combined[count], signal_filter, extra * sizeof(filter[0]));
+        count += extra;
+    }
+    combined[count++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K,
+                                                     SECCOMP_RET_ALLOW);
+
+    program.len = (unsigned short)count;
+    program.filter = combined;
 
     /*
      * PR_SET_NO_NEW_PRIVS is already set by the sandbox; setting the filter requires

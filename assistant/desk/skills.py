@@ -1,7 +1,8 @@
 """Her skills at the desk, in both Repls: /skill, /<name of a skill>, and the tools load_skill and save_skill.
 
-The format, the folders and the rules are in ../scripts/skill_store.py, the same as on the phone. Here: their own folder ($CERYS_DESK_CONFIG_DIR/skills in
-tests, otherwise ~/.config/cerys/skills), the project's skills, fetching one from an address they typed, and what the commands say.
+The format, the folders and the rules are in ../scripts/skill_store.py, the same as on the phone. Here: their own folder (~/.config/cerys/skills,
+shared with the phone; CERYS_CONFIG_DIR or the desk config folder's parent in tests), the project's skills, fetching one from an address they typed,
+and what the commands say.
 """
 from __future__ import annotations
 
@@ -10,7 +11,6 @@ import re
 import tempfile
 from pathlib import Path
 
-import config
 import net_ledger
 from safety import Safety, redact
 
@@ -20,7 +20,14 @@ MAX_FETCH = 200_000
 
 
 def user_dir() -> Path:
-    return (config.config_dir() if os.environ.get("CERYS_DESK_CONFIG_DIR") else config.config_dir().parent) / "skills"
+    """The same shared folder as the phone (~/.config/cerys/skills); the test overrides in env point it at their own."""
+    if shared := os.environ.get("CERYS_CONFIG_DIR"):
+        base = Path(shared).expanduser()
+    elif desk := os.environ.get("CERYS_DESK_CONFIG_DIR"):
+        base = Path(desk).expanduser().parent
+    else:
+        base = Path.home() / ".config" / "cerys"
+    return base / "skills"
 
 
 def store(workdir: str = ".") -> "rules.Store":

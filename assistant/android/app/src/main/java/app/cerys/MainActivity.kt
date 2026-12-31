@@ -78,6 +78,7 @@ class MainActivity : Activity() {
             window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
         }
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)       // no picture of a conversation among the recent apps
+        else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)             // older Android: block the recents thumbnail too
 
         root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         door = DoorView(this, ::openHer, ::openTailscale).apply { visibility = View.GONE }
@@ -96,13 +97,14 @@ class MainActivity : Activity() {
         val saved = getPreferences(MODE_PRIVATE).getString("address", null) ?: BuildConfig.ADDRESS
         val address = if (saved.isEmpty()) null else Address.clean(saved)
         if (address == null) door.ask("") else openHer(address)
-        if (state == null) asked(intent)
+        // Only our non-exported TapActivity may set a widget action (never an arbitrary app's intent).
+        pendingWidgetAction?.let { action -> pendingWidgetAction = null; handleWidgetAction(action) }
         Widgets.refresh(this)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        asked(intent)
+        pendingWidgetAction?.let { action -> pendingWidgetAction = null; handleWidgetAction(action) }
     }
 
     override fun onResume() {
@@ -116,16 +118,16 @@ class MainActivity : Activity() {
         if (Her.on) Widgets.refresh(this)
     }
 
-    // ---------------- asked by a widget ----------------
+    // ---------------- asked by a widget (through the non-exported TapActivity only) ----------------
 
-    private fun asked(intent: Intent) {
-        todo = when (intent.action) {
+    fun handleWidgetAction(action: String?) {
+        todo = when (action) {
             TALK -> { stepBack = true; "talk()" }
             CHAT -> "chat()"
             PHOTO_NOW -> { fromWidget = true; pickPhoto(); "chat()" }
             else -> return
         }
-        if (intent.action != TALK) stepBack = false
+        if (action != TALK) stepBack = false
         if (ready) doIt()
     }
 
@@ -367,6 +369,7 @@ class MainActivity : Activity() {
             contentResolver.openInputStream(photo)?.use { it.readBytes() }?.takeIf { it.size < MOST }
         } catch (e: IOException) { null } catch (e: SecurityException) { null }
         val kind = contentResolver.getType(photo)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+        photos().deleteRecursively()                                 // the temporary camera file is gone as soon as it was read
         runOnUiThread {
             if (bytes == null) Toast.makeText(this, "Could not open that photo.", Toast.LENGTH_SHORT).show()
             else { todo = "photo(${JSONObject.quote(kind)}, '${Base64.encodeToString(bytes, Base64.NO_WRAP)}')"; if (ready) doIt() }
@@ -468,5 +471,9 @@ class MainActivity : Activity() {
         @SuppressLint("StaticFieldLeak")
         var current: MainActivity? = null
             private set
+
+        /** Internal handoff from the non-exported TapActivity: never settable by another app. */
+        @Volatile
+        var pendingWidgetAction: String? = null
     }
 }

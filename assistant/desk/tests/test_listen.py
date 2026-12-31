@@ -62,6 +62,16 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(self.ep.utterance, [])
 
 
+class SileroVadThreads(unittest.TestCase):
+    def test_it_runs_on_one_thread(self):
+        """Its default is a pool that spins between the windows: 4 cores, all day, for a listener that waits."""
+        import onnxruntime as ort
+        with mock.patch.object(ort, "InferenceSession") as session:
+            listen.SileroVadStream(Path("/nowhere"))
+        opts = session.call_args.kwargs["sess_options"]
+        self.assertEqual((opts.intra_op_num_threads, opts.inter_op_num_threads), (1, 1))
+
+
 class SileroVad(unittest.TestCase):
     def setUp(self):
         if not (MODELS / "silero_vad.onnx").exists():

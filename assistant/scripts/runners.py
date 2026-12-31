@@ -29,6 +29,12 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 TITLES = {"ollama": "Ollama", "llamacpp": "llama.cpp", "strata": "Strata"}
 NEED_WINDOW = 32768                    # as in model_fit.py
+# Ollama generation budgets (desk/llm.py and model_tools' /model why share these):
+# a share of the effective window for thinking + answer, never above what remains
+# after the prompt may grow to compact_at. No model-specific hard caps.
+MIN_PREDICT = 1024
+PREDICT_SHARE = {"off": 0.0625, "low": 0.09375, "medium": 0.125, "high": 0.25}
+DEFAULT_COMPACT_AT = 0.55
 LLAMA_PORT, LLAMA_INNER_PORT = 8194, 8195
 OWN_SERVERS = (8080, 9931)             # where a llama-server that the owner started listens, by default
 LOAD_S = 1200                          # a big model from a slow disk
@@ -38,6 +44,33 @@ UNIT = "cerys-llama"
 
 class RunnerError(Exception):
     """Safe to show: what went wrong with a runner, in plain words."""
+
+
+def budgets(configured_ctx: int, think: str = "medium", thinking: bool = True,
+            compact_at: float = DEFAULT_COMPACT_AT, model_limit: int | None = None) -> dict:
+    """{"num_ctx", "num_predict", "model_limit", "configured_ctx"} for an Ollama request.
+
+    num_ctx is the configured window capped only by the model's own declared limit.
+    num_predict covers chain-of-thought, tool calls and the answer, scaled from the
+    effective window by /think level and capped so the prompt can still grow to the
+    compaction trigger without overflowing the context window."""
+    try:
+        configured = int(configured_ctx or 0)
+    except (TypeError, ValueError):
+        configured = 0
+    limit = int(model_limit) if isinstance(model_limit, int) and model_limit > 0 else None
+    ctx = min(configured, limit) if configured and limit else (limit or configured or 20480)
+    if ctx <= 0:
+        ctx = 20480
+    try:
+        frac = float(compact_at)
+    except (TypeError, ValueError):
+        frac = DEFAULT_COMPACT_AT
+    frac = min(max(frac, 0.30), 0.95)
+    ceiling = max(MIN_PREDICT, ctx - int(ctx * frac) - 512)
+    share = PREDICT_SHARE.get(str(think), PREDICT_SHARE["medium"]) if thinking else PREDICT_SHARE["medium"]
+    budget = max(512, min(max(MIN_PREDICT, int(ctx * share)), ceiling))
+    return {"num_ctx": ctx, "num_predict": budget, "model_limit": limit, "configured_ctx": configured}
 
 
 def conf_dir() -> Path:
@@ -89,11 +122,20 @@ def _error_text(err: urllib.error.HTTPError) -> str:
 
 def _write_private(path: Path, text: str) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 # ---------- Ollama ----------
@@ -335,6 +377,8 @@ class LlamaCpp:
                 raise RunnerError("that file's name has characters in it that can't be passed on")
         key = self.configured()["key"] or "cerys-llama-" + secrets.token_urlsafe(32)
         flags = [f for f in ("--jinja", "--offline", "--no-webui") if self._knows(f)]
+        if self._knows("--reasoning-preserve"):
+            flags += ["--reasoning-preserve"]                         # keep the model's thinking with its reply in history
         if idle_s > 0 and self._knows("--sleep-idle-seconds"):
             flags += ["--sleep-idle-seconds", str(int(idle_s))]           # gives the card back, as her engine does
         quoted = lambda v: '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'  # noqa: E731
@@ -498,9 +542,10 @@ def ready(entry: dict, key: str = "", say=lambda _line: None) -> None:
 def extras(entry: dict, think: str = "off") -> dict:
     """What goes along with a question to a runner: how long the model thinks. Both know OpenAI's word for it; a level is only sent to a
     model that can think, "none" to every one of them."""
-    if think == "off" or not entry["thinking"]:
+    level = str(think or "off").strip().lower()
+    if level == "off" or not entry.get("thinking"):
         return {"reasoning_effort": "none"}
-    return {"reasoning_effort": {"xhigh": "high"}.get(think, think)}
+    return {"reasoning_effort": {"xhigh": "high", "max": "high"}.get(level, level)}
 
 
 def hold(entry: dict) -> None:

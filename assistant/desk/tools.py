@@ -14,6 +14,7 @@ import select
 import shlex
 import shutil
 import signal
+import importlib.util
 import subprocess
 import sys
 import tempfile
@@ -1064,7 +1065,10 @@ def _glob_check(pattern: str):
     p = pattern.replace("\\", "/")
     if p.startswith("/") or any(part == ".." for part in p.split("/")):
         raise ValueError("glob pattern must be relative (no leading / or ..)")
-    return _glob_to_regex(p), "/" not in p
+    try:
+        return _glob_to_regex(p), "/" not in p
+    except re.error as e:
+        raise ValueError(f"invalid glob pattern ({e})") from None
 
 
 def _load_gitignore(root: Path):
@@ -1116,17 +1120,41 @@ def _grep_display_line(line: str) -> str:
     return "  " + line
 
 
+class _RegexTooSlow(Exception):
+    pass
+
+
 def _grep_python(pattern, p, file_glob, literal, case_sensitive, context, multiline,
                  output_mode, max_lines) -> tuple[list[str] | None, str | None]:
-    """Bounded pure-Python grep fallback (same result lines as ripgrep)."""
+    """Bounded pure-Python grep fallback (same result lines as ripgrep). Uses regex's timeout when present;
+    without it, rejects backtracking-prone constructs instead of risking a hang."""
     flags = 0 if case_sensitive else re.IGNORECASE
     if multiline:
         flags |= re.MULTILINE | re.DOTALL
     expr = re.escape(pattern) if literal else pattern
     try:
-        rx = re.compile(expr, flags)
-    except re.error as e:
+        import regex as _regex
+        rx = _regex.compile(expr, flags)
+        _rx_timeout = 1.0
+    except ImportError:
+        if not literal and re.search(r"\([^()]*[+*?{][^()]*\)[+*?{]|\\[1-9]|\(\?[=!<]", expr):
+            return None, "Error: pattern uses nested repeats/backreferences and needs the regex module; simplify it."
+        try:
+            rx = re.compile(expr, flags)
+        except re.error as e:
+            return None, f"Error: invalid regex {pattern!r} ({e}); set literal=true to search exact text."
+        _rx_timeout = None
+    except Exception as e:
         return None, f"Error: invalid regex {pattern!r} ({e}); set literal=true to search exact text."
+
+    def _search(text: str):
+        try:
+            return rx.search(text, timeout=_rx_timeout) if _rx_timeout is not None else rx.search(text)
+        except TimeoutError:
+            raise _RegexTooSlow() from None
+
+    def _finditer(text: str):
+        return rx.finditer(text, timeout=_rx_timeout) if _rx_timeout is not None else rx.finditer(text)
     glob_rx = None
     glob_base = True
     if file_glob and file_glob != "*":
@@ -1189,20 +1217,20 @@ def _grep_python(pattern, p, file_glob, literal, case_sensitive, context, multil
         text = raw.decode("utf-8", errors="replace")
         rel = _display(fp)
         if output_mode == "files_with_matches":
-            if rx.search(text):
+            if _search(text):
                 out.append(rel)
             continue
         if output_mode == "count":
             hits = 0
             for line in text.splitlines():
-                if rx.search(line):
+                if _search(line):
                     hits += 1
             if hits:
                 out.append(f"{rel}:{hits}")
             continue
         if multiline:
             all_lines = text.splitlines()
-            for m in rx.finditer(text):
+            for m in _finditer(text):
                 if len(out) >= max_lines:
                     break
                 start_idx = text.count("\n", 0, m.start())
@@ -1218,7 +1246,7 @@ def _grep_python(pattern, p, file_glob, literal, case_sensitive, context, multil
         for idx, line in enumerate(lines):
             if len(out) >= max_lines:
                 break
-            if not rx.search(line):
+            if not _search(line):
                 continue
             lo = max(0, idx - context)
             hi = min(len(lines), idx + context + 1)
@@ -1344,8 +1372,11 @@ def grep_files(pattern: str, path: str = ".", file_glob: str = "*",
             else:
                 lines.append(raw)
     else:
-        lines, err = _grep_python(pattern, p, str(file_glob or "*"), literal, case_sensitive,
-                                 context, multiline, mode, max_lines)
+        try:
+            lines, err = _grep_python(pattern, p, str(file_glob or "*"), literal, case_sensitive,
+                                      context, multiline, mode, max_lines)
+        except (TimeoutError, _RegexTooSlow):
+            return "Error: that regular expression takes too long; use a simpler pattern."
         if err:
             return err
 
@@ -1597,8 +1628,14 @@ def _stop_tree(proc: subprocess.Popen) -> None:
 
 def _run_bounded(cmd, cwd: str, *, shell: bool = False, timeout: float | None = None, box=None, fresh: bool = False, online: list[str] | None = None) -> tuple[str, str, int | None]:
     """(stdout, stderr, exit code); the code is None when the time limit stopped it. box: the sandbox it runs in (confined.py), None for outside.
-    online: its programs that go online, for the network log."""
+    online: its programs that go online, for the network log. Output is streamed with a hard cap before buffering."""
     import confined
+    if _bounded is None:
+        spec = importlib.util.spec_from_file_location("cerys_bounded", Path(__file__).resolve().parent.parent / "scripts" / "bounded.py")
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        globals()["_bounded"] = mod
     pipes = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "errors": "replace"}
     if box is None:
         proc, told = subprocess.Popen([confined.SHELL, "-c", cmd] if shell else cmd, cwd=cwd, env=confined.outside_env(), **pipes), -1
@@ -1612,27 +1649,27 @@ def _run_bounded(cmd, cwd: str, *, shell: bool = False, timeout: float | None = 
         finally:
             os.close(tell)
     try:
-        out, err = proc.communicate(timeout=RUN_TIMEOUT_S if timeout is None else timeout)
-        return out, err, proc.returncode
-    except subprocess.TimeoutExpired:
-        _stop_tree(proc)
-        try:
-            out, err = proc.communicate(timeout=2)      # what it had said until then
-        except subprocess.TimeoutExpired:
-            out, err = "", ""
-        return out, err, None
+        out, err, code, truncated = _bounded.collect(proc, RUN_TIMEOUT_S if timeout is None else timeout,
+                                                      cap=512_000, on_exceed=_stop_tree)
+        if truncated:
+            out += "\n[output exceeded 512 KB; the command was stopped]"
+        return out, err, code
     except BaseException:                               # Ctrl+C
         _stop_tree(proc)
         raise
     finally:
         for stream in (proc.stdout, proc.stderr):
-            stream.close()
+            if stream is not None:
+                stream.close()
         if box is not None:
             with os.fdopen(told, "rb") as f:
                 box.told = f.read().decode() if proc.poll() is not None else "up"
-        if online and (box is None or box.told):        # it started
+        if online and (box.told if box is not None else True):        # it started
             import net_ledger
             net_ledger.record_command(online, proc.returncode == 0)
+
+
+_bounded = None
 
 
 def _goes_online(tool: str, cmd, text: str, cwd: str) -> list[str]:
@@ -1640,7 +1677,10 @@ def _goes_online(tool: str, cmd, text: str, cwd: str) -> list[str]:
     import net_ledger
     try:
         words = net_ledger.words()
-        return words.code(text) if tool == "run_python" else words.programs(text, cwd) if tool == "run_shell" else words.file(cmd[1] if cmd[0] in (sys.executable, confined.SHELL) else cmd[0])
+        found = words.code(text) if tool == "run_python" else words.programs(text, cwd) if tool == "run_shell" else words.file(cmd[1] if cmd[0] in (sys.executable, confined.SHELL) else cmd[0])
+        if not found and tool == "run_shell" and words.looks_online(text):
+            found = ["unknown"]
+        return found
     except Exception:  # noqa: BLE001 - only for the log: it never stops a command
         return []
 
@@ -2434,7 +2474,7 @@ _DESKTOP_TOOL_DEFS = {
     },
     "click": {
         "function": desktop_click,
-        "description": "Click the mouse on the desktop (left/right/middle, count 1-5) at x,y from 0 to 1000 across the last screenshot; omit x,y to click where the pointer is.",
+        "description": "Click the mouse on the desktop (left/right/middle, count 1-5) at x,y from 0 to 1000 across the last screenshot; omit x,y to click where the pointer is. The result says when nothing on the screen changed.",
         "parameters": {"button": "(optional) left (default), right or middle",
                        "x": "(optional) 0-1000 across the last screenshot",
                        "y": "(optional) 0-1000 down the last screenshot",
@@ -2454,7 +2494,7 @@ _DESKTOP_TOOL_DEFS = {
     },
     "screenshot": {
         "function": desktop_screenshot,
-        "description": "Take a screenshot (focused monitor by default, monitor name or 'all' overview; optional region='x,y,w,h' 0-1000 zooms into part of one monitor) and SEE it: a cleaned JPEG is attached to the result. Use before clicking/typing and to verify actions.",
+        "description": "Take a screenshot (focused monitor by default, monitor name or 'all' overview; optional region='x,y,w,h' 0-1000 zooms into part of one monitor) and SEE it: a cleaned JPEG is attached to the result. It waits until the page is drawn. Use before clicking; not after open_url/open_app when the result says it has finished loading. Zoom in with region for small print and small targets.",
         "parameters": {"monitor": "(optional) Monitor name, or 'all'; default focused monitor",
                        "region": "(optional) x,y,width,height 0-1000 on one monitor to zoom"},
     },

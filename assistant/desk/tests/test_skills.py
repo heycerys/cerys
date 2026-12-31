@@ -98,6 +98,42 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(loaded["bare"].name, "bare")
         self.assertIn("Just a body", loaded["bare"].description)
 
+    def test_user_dir_is_shared_with_the_phone(self):
+        old_cfg, old_desk = os.environ.get("CERYS_CONFIG_DIR"), os.environ.get("CERYS_DESK_CONFIG_DIR")
+        try:
+            os.environ.pop("CERYS_CONFIG_DIR", None)
+            os.environ["CERYS_DESK_CONFIG_DIR"] = str(Path(self.tmp.name) / "cerys" / "desk")
+            self.assertEqual(skills.user_dir(), Path(self.tmp.name) / "cerys" / "skills")
+        finally:
+            if old_cfg is None:
+                os.environ.pop("CERYS_CONFIG_DIR", None)
+            else:
+                os.environ["CERYS_CONFIG_DIR"] = old_cfg
+            if old_desk is None:
+                os.environ.pop("CERYS_DESK_CONFIG_DIR", None)
+            else:
+                os.environ["CERYS_DESK_CONFIG_DIR"] = old_desk
+
+    def test_own_skill_under_config_folder_loads_and_saves(self):
+        # ~/.config/cerys is a key folder; her own skills inside it still load through the skill store.
+        fake_home = Path(self.tmp.name) / "home"
+        own = fake_home / ".config" / "cerys" / "skills"
+        old_home = os.environ.get("HOME")
+        os.environ["HOME"] = str(fake_home)
+        try:
+            store = skills.rules.Store(own)
+            saved = store.save("imagegen", "Generate a picture locally. For image requests.", "1. Run the generator.")
+            self.assertEqual(saved.name, "imagegen")
+            self.assertIn("imagegen", store.usable("desk"))
+            self.assertIn("Run the generator", store.usable("desk")["imagegen"].instructions)
+            # The rest of that folder is still treated as private; only the store opens its own folder.
+            self.assertIsNone(skills.rules.read(own / "imagegen" / "SKILL.md", "user"))
+        finally:
+            if old_home is None:
+                os.environ.pop("HOME", None)
+            else:
+                os.environ["HOME"] = old_home
+
 
 if __name__ == "__main__":
     unittest.main()

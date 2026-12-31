@@ -91,9 +91,9 @@ proc boundAct(approvals: Approvals, receiptId: string, command: seq[string],
   ## so, except to a command that would run it.
   let plain = resourceFor("")
   if not stdinProvided: return (plain, true)
-  let strict = resourceFor(stdinHash(stdinText))
-  if readsCode(command) or approvals.boundResource(receiptId) != plain: (strict, true)
-  else: (plain, false)
+  # Bind stdin for every receipted act, not only commands whose argv looks like code:
+  # otherwise any approved program can receive undeclared input after approval.
+  (resourceFor(stdinHash(stdinText)), true)
 
 proc auditedCommand(command: seq[string], env: JsonNode): JsonNode =
   ## A command as the audit trail may know it: the program and counts.

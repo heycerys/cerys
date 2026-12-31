@@ -18,9 +18,13 @@ const shimDirectory = currentSourcePath().parentDir
 {.passC: "-I" & shimDirectory.}
 {.compile: "seccomp_shim.c".}
 
-proc installBaseline*(): cint {.
+proc cInstallBaseline(denySignals: cint): cint {.
   importc: "sandbox_install_seccomp_baseline",
   header: "seccomp_shim.h",
   sideEffect.}
+
+proc installBaseline*(denySignals = false): cint =
   ## Install the baseline in the calling process. `0` on success, `-1` with
-  ## `errno` set on failure.
+  ## `errno` set on failure. When Landlock ABI < 6 cannot scope signals, deny
+  ## the signalling syscalls instead.
+  cInstallBaseline(if denySignals: 1 else: 0)

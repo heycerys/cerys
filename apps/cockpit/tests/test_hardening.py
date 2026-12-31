@@ -97,9 +97,9 @@ class Passwords(Sandbox):
 
 class Shared(Sandbox):
     def test_only_an_address_is_loopback(self):
-        for here in ("127.0.0.1:80", "127.9.9.9:80", "localhost:1", "[::1]:443", "0.0.0.0:8080"):
+        for here in ("127.0.0.1:80", "127.9.9.9:80", "localhost:1", "[::1]:443"):
             self.assertTrue(egress.is_loopback(here), here)
-        for away in ("127.example.org:443", "127.0.0.1.example.org:443", "example.org:443", "10.0.0.1:80", "process:x"):
+        for away in ("0.0.0.0:8080", "127.example.org:443", "127.0.0.1.example.org:443", "example.org:443", "10.0.0.1:80", "process:x"):
             self.assertFalse(egress.is_loopback(away), away)
 
     def test_a_damaged_message_does_not_close_the_mailbox(self):
@@ -328,7 +328,8 @@ class ThinkTankLog(Sandbox):
         self.assertEqual(self.rows("ollama", ["research", "judge"], said=[]), set())
 
     def test_a_run_that_may_search_without_asking(self):
-        self.assertEqual(self.rows("ollama", ["research"], ask_first=False), {("thinktank.web", "process:think-tank", "ok")})
+        self.assertEqual(self.rows("ollama", ["research"], ask_first=False),
+                         {("thinktank.web", "process:think-tank", "unknown")})
 
     def test_a_run_that_never_got_to_the_web(self):
         self.assertEqual(self.rows("api", [], "failed"), set())

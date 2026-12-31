@@ -83,7 +83,8 @@ def main():
     client.post(f"/api/pending/{pid}/cancel", headers=headers)
     check("a refused change changes nothing", store.event(event["id"])["updated"] == event["updated"])
     r = client.post(f"/api/pending/{pid}/confirm", headers=headers)
-    check("a refused card can't be confirmed later", r.status_code == 404 and store.event(event["id"])["updated"] == event["updated"])
+    check("a refused card can't be confirmed later", r.status_code == 409 and "cancelled" in r.text
+          and store.event(event["id"])["updated"] == event["updated"], r.text)
 
     pid = run("planner_change", item=item, start="16:00")[3]
     r = confirm(pid)
@@ -114,10 +115,11 @@ def main():
     # nothing leaves the computer unseen after a read
     turn = {}
     run("planner_agenda", turn)
-    for name, args in (("web_search", {"query": "dentist 5 January"}), ("set_reminder", {"text": "Dentist", "when": "in 10 minutes"}),
-                       ("open_url", {"url": "https://example.org/?q=dentist"})):
+    for name, args, held in (("web_search", {"query": "dentist 5 January"}, tools.PRIVATE_READ_HELD),
+                             ("set_reminder", {"text": "Dentist", "when": "in 10 minutes"}, tools.PLANNER_HELD),
+                             ("open_url", {"url": "https://example.org/?q=dentist"}, tools.SEND_HELD)):
         ok, out, _, pid = run(name, turn, **args)
-        check(f"after a read, {name} waits and shows its text", not ok and pid and out == tools.PLANNER_HELD
+        check(f"after a read, {name} waits and shows its text", not ok and pid and out == held
               and next(iter(args.values())) in card(pid)["args"]["_shown"]["question"], out)
     check("no reminder was made", db.count_reminders() == 0)
     ok, _, _, pid = run("fetch_url", turn, url="https://example.org/")

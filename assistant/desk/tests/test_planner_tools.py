@@ -263,7 +263,7 @@ class DirectFileTests(Base):
 
     def test_other_work_is_not_bothered(self):
         for name, args in (("write_file", {"path": "planner/notes.md", "content": "x"}),
-                           ("run_shell", {"command": "ls shared/planner.py"}),
+                           ("run_shell", {"command": f"ls {self.work}/other/planner.py"}),
                            ("run_shell", {"command": f"rm -rf {self.work}/build/planner"}),
                            ("run_shell", {"command": f"ls {safety.planner_dir().parent}"})):
             self.assertEqual(self.safety.check("chat", name, args)[0], "allow", (name, args))

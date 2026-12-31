@@ -43,14 +43,18 @@ RUNTIME = f"/run/user/{UID}"
 HER_CODE = ("desk", "scripts", "server", "config", "web", "skills", "systemd")   # what she runs from: read-only without /selfedit
 
 # -- what is hidden ----------------------------------------------------------------------------------
-KEY_FOLDERS = (".ssh", ".gnupg", ".password-store", ".pki", ".aws", ".azure", ".kube", ".docker", ".mozilla", ".librewolf", ".thunderbird", ".zen", ".tor", ".android",
-               ".config/gh", ".config/glab-cli", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware", ".config/vivaldi", ".config/microsoft-edge", ".config/librewolf",
-               ".config/mozilla", ".config/rclone", ".config/gcloud", ".config/op", ".config/Bitwarden", ".config/1Password", ".config/keepassxc", ".config/discord", ".config/Signal",
-               ".config/Element", ".config/hub", ".local/share/keyrings", ".local/share/kwalletd", ".local/share/torbrowser", ".local/share/TelegramDesktop", ".local/state/cerys-desktop",
-               ".local/share/com.heycerys.app", ".cache/mozilla", ".cache/librewolf", ".cache/chromium")
-KEY_FILES = (".claude.json", ".claude/.credentials.json", ".codex/auth.json", ".gemini/oauth_creds.json", ".local/share/opencode/auth.json", ".git-credentials", ".emulator_console_auth_token",
-             ".config/git/credentials", ".pgpass", ".my.cnf", ".vault-token", ".bash_history", ".zsh_history", ".local/share/fish/fish_history", ".python_history", ".psql_history")
-DEFAULT_NAMES = [".env", ".env.*", "*.key", "*.pem", "*.p12", "*.pfx", "*.kdbx", "*secret*", "*password*", "*credential*", "id_rsa*", "id_ed25519*", "id_ecdsa*", ".netrc", ".npmrc", ".pypirc"]
+def _sensitive_mod():
+    spec = importlib.util.spec_from_file_location("cerys_sensitive", Path(__file__).with_name("sensitive.py"))
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SENSITIVE = _sensitive_mod()
+KEY_FOLDERS = SENSITIVE.KEY_FOLDERS
+KEY_FILES = SENSITIVE.KEY_FILES
+DEFAULT_NAMES = list(SENSITIVE.SECRET_NAME_PATTERNS)
 _WORDS = ("*secret*", "*password*", "*credential*")                    # "cheap_passwords.py" is code, not a password
 _CODE = {".py", ".pyc", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".svelte", ".vue", ".rs", ".go", ".c", ".h", ".cc", ".cpp", ".hpp", ".java", ".kt", ".swift", ".rb", ".php", ".nim", ".zig",
          ".lua", ".sh", ".bash", ".fish", ".zsh", ".css", ".scss", ".html", ".md", ".rst", ".adoc", ".svg", ".png", ".jpg", ".ogg", ".page", ".so", ".o", ".d", ".rlib", ".rmeta", ".map", ".snap", ".1", ".3", ".5",
@@ -88,9 +92,20 @@ libc.prctl(1, 9, 0, 0, 0)
 if libc.prctl(38, 1, 0, 0, 0):
     no("the kernel refused no_new_privs")
 if how == "landlock":
-    attr = struct.pack("=QQQ", 1 << 16, 0, 3)
+    attr = struct.pack("=QQQ", (1 << 16) | (1 << 13), 0, 3)
     fd = libc.syscall(444, attr, len(attr), 0)
-    if fd < 0 or libc.syscall(446, fd, 0):
+    if fd < 0:
+        no("Landlock couldn't close the sockets")
+    # Handling any filesystem right (RESOLVE_UNIX, 1<<16) also denies REFER (1<<13) by default,
+    # so renaming between folders (git commit, mv) needs REFER allowed for the whole file tree.
+    root = os.open("/", os.O_PATH | os.O_CLOEXEC)
+    try:
+        rule = struct.pack("=Qi", 1 << 13, root)
+        if libc.syscall(445, fd, 1, rule, 0):
+            no("Landlock couldn't allow renames between folders")
+    finally:
+        os.close(root)
+    if libc.syscall(446, fd, 0):
         no("Landlock couldn't close the sockets")
     os.close(fd)
 else:
@@ -145,7 +160,7 @@ class SandboxError(RuntimeError):
 def _landlock() -> bool:
     """Can this kernel refuse sockets that were made outside (since 2026)?"""
     libc = ctypes.CDLL(None, use_errno=True)
-    attr = struct.pack("=QQQ", 1 << 16, 0, 3)
+    attr = struct.pack("=QQQ", (1 << 16) | (1 << 13), 0, 3)
     fd = libc.syscall(444, attr, len(attr), 0)
     if fd < 0:
         return False
@@ -210,6 +225,7 @@ def _lists() -> tuple[list[str], list[Path]]:
     if not _conf:
         s = _settings()
         _conf["names"] = [str(n).lower() for n in (s.get("privacy", {}).get("excluded_names") or DEFAULT_NAMES)]
+        SENSITIVE.add_names(_conf["names"])
         _conf["deny"] = [Path(os.path.expanduser(str(p))) for p in s.get("hands", {}).get("deny_paths") or []]
     return _conf["names"], _conf["deny"]
 
@@ -498,7 +514,9 @@ class Box:
             folders |= more
             files |= single
         shown = {str(p.resolve()) for p in self.show}
-        folders = {f for f in folders - shown if os.path.isdir(f) and not any(str(r) == f for r in self.roots)}
+        # Never un-hide a key folder or private app dir just because it was made a working root: a session
+        # that moves into ~/.config/cerys or ~/.config/gh must not expose it.
+        folders = {f for f in folders - shown if os.path.isdir(f)}
         built = tuple(str(HOME / ".cache" / b) + "/" for b in BUILD)
         inside = tuple(f + "/" for f in folders)
         keep = tuple(str(r) + "/" for r in self.roots)
@@ -617,12 +635,12 @@ class Box:
         may = f"Commands can write only in the project ({where}), temp folders and build caches." if where else \
               "She was started in their home folder, which is no project, so commands can write only in temp folders and build caches."
         for line in text.splitlines():
+            if re.search(r"could not lock config file|unable to (?:create|write).*\.git/(?:config|hooks)|\.git/(?:config|hooks).*(?:busy|unwritable|read-only)", line, re.I):
+                return "Commands can't change git's settings or hooks: programs outside would run what they name."
             if re.search(r"read-only file system|EROFS|os error 30\b", line, re.I):
                 about = re.sub(r"^\S+:\s", "", line)                      # without the program's own name in front
                 paths = [p for p in _paths(about) or _paths(line) if not self.may_write(Path(p))]
                 return f"The command was stopped from writing{' to ' + paths[0] if paths else ' outside the project'}. {may}"
-            if re.search(r"could not lock config file|unable to (?:create|write).*\.git/(?:config|hooks)|\.git/(?:config|hooks).*(?:busy|read-only)", line, re.I):
-                return "Commands can't change git's settings or hooks: programs outside would run what they name."
             if re.search(r"denied|EACCES|no such file|ENOENT|cannot access|can't open|cannot open|not found|unable to", line, re.I):
                 for p in _paths(line):
                     if any(p == h or p.startswith(h + "/") for h in self.hidden):
@@ -686,17 +704,22 @@ def agent_box(agent: str, root: Path) -> Box:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2 or argv[0] not in ("run", "job") or "--" not in argv:
+    if not argv or argv[0] not in ("run", "job", "check") or (argv[0] != "check" and "--" not in argv):
         print(__doc__, file=sys.stderr)
         return 2
+    if argv[0] == "check":
+        if why := why_not():
+            print(f"[Sandbox] There is no sandbox on this computer: {why}.", file=sys.stderr, flush=True)
+            return 125
+        return 0
     cut = argv.index("--")
     options, command = argv[1:cut], argv[cut + 1:]
     root = Path(options[options.index("--root") + 1] if "--root" in options else os.getcwd())
     if why := why_not():
-        print(f"[Sandbox] There is no sandbox on this computer: {why}.", file=sys.stderr, flush=True)
-        if argv[0] == "run":
-            return 125
-        os.execvp(command[0], command)                                 # a job runs as it did before there was one, and says so
+        # Fail closed: a coding job must never run outside the sandbox just because bubblewrap/user namespaces
+        # are unavailable on this machine. The owner can still choose [jobs] sandbox = false explicitly.
+        print(f"[Sandbox] There is no sandbox on this computer: {why}. Nothing was started.", file=sys.stderr, flush=True)
+        return 125
     box = agent_box(options[0], root) if argv[0] == "job" else Box([root])
     try:
         proc = box.start(command, root, stdin=subprocess.DEVNULL if argv[0] == "job" else None)

@@ -112,6 +112,31 @@ class RunnerModelTest(unittest.TestCase):
         self.ask(think="high")
         self.assertEqual(self.server.seen[-1]["reasoning_effort"], "none", "a level only goes to a model that can think")
 
+    def test_sampling_comes_from_the_runner_unless_aiming(self):
+        self.use()
+        self.ask(think="high")
+        self.assertNotIn("temperature", self.server.seen[-1])
+        self.assertNotIn("top_p", self.server.seen[-1])
+        with patch.object(llm, "_aiming", return_value=True):
+            self.ask(think="high")
+        self.assertEqual(self.server.seen[-1]["temperature"], 0.0)
+        self.assertNotIn("top_p", self.server.seen[-1])
+
+    def test_reasoning_content_from_a_runner_is_kept_and_sent_back(self):
+        self.use()
+        self.server.replies = [{"reasoning_content": "weighing it", "content": "Hello from here."},
+                               {"content": "Second."}]
+        first = self.ask(think="high")
+        self.assertEqual(first["reasoning_content"], "weighing it")
+        history = [{"role": "user", "content": "hi"},
+                   {"role": "assistant", "content": first["content"], "reasoning_content": first["reasoning_content"]},
+                   {"role": "user", "content": "again"}]
+        llm.chat(history, "system", model=llm.live_model(("cerys", "x")), think="high")
+        sent = self.server.seen[-1]["messages"]
+        self.assertTrue(any(m.get("role") == "assistant" and m.get("reasoning_content") == "weighing it" for m in sent), sent)
+        self.assertEqual(llm._to_openai([{"role": "assistant", "content": "x", "reasoning_content": "why"}], "s", "local")[1]["reasoning_content"], "why")
+        self.assertNotIn("reasoning_content", llm._to_openai([{"role": "assistant", "content": "x", "reasoning_content": "why"}], "s")[1])
+
     def test_written_calls_are_read(self):
         self.use(tools=False, prompted=True)
         self.server.replies = [{"content": f"I look.\n{CALL}"}, {"content": CALL}, {"content": CALL.replace("list_directory", "no_such_tool")}]
@@ -120,6 +145,20 @@ class RunnerModelTest(unittest.TestCase):
         self.assertNotIn("tools", self.server.seen[0])
         self.assertEqual(self.ask()["tool_calls"], [], "only where tools are allowed")
         self.assertEqual(self.ask(tool_names={"list_directory"})["tool_calls"], [])
+
+    def test_a_call_quoted_from_a_page_is_shown_not_run(self):
+        self.use(tools=False, prompted=True)
+        quoted = '```tool\n{"tool": "list_directory", "args": {"path": "/etc"}}\n```'
+        history = [{"role": "user", "content": "read the page"},
+                   {"role": "assistant", "content": "I look."},
+                   {"role": "tool", "content": f"The page says:\n{quoted}", "tool_name": "fetch_url", "tool_call_id": "c1"}]
+        self.server.replies = [{"content": f"The page says:\n{quoted}"}]
+        got = llm.chat(history, "system", model=llm.live_model(("cerys", "x")), think="off", tool_names={"list_directory"})
+        self.assertEqual(got["tool_calls"], [], "tool markup quoted from a tool result is not executed")
+        self.assertIn("list_directory", got["content"])
+        self.server.replies = [{"content": CALL}]
+        got = self.ask(tool_names={"list_directory"})
+        self.assertEqual(got["tool_calls"], [{"tool": "list_directory", "args": {"path": "."}}], "a bare legitimate call still runs")
 
     def test_the_whole_loop_with_written_calls(self):
         self.use(tools=False, prompted=True)

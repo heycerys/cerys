@@ -106,12 +106,15 @@ def clean_address(raw: object) -> str:
 
 
 def host_of(entry: dict) -> str:
-    return urlsplit(entry["base_url"]).hostname or ""
+    return urlsplit(str(entry.get("base_url") or "")).hostname or ""
 
 
 def remote(entry: dict | None) -> bool:
     """Whether using this model sends things off this computer."""
-    return entry is not None and not (loopback(host_of(entry)) and entry.get("on_this_computer") is True)
+    if entry is None:
+        return False
+    base = entry.get("base_url")
+    return not (isinstance(base, str) and loopback(host_of(entry)) and entry.get("on_this_computer") is True)
 
 
 # ---------- the list ----------

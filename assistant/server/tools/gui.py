@@ -82,8 +82,8 @@ _gui_tool(
     "fresh EMPTY workspace (so only the new window is there, never themselves/Cerys Desktop or unrelated windows split beside "
     "it) and opens a new window even if the app is already open. "
     "Pass workspace='current' to stay on the focused workspace, or a workspace number/name (e.g. '3') to use that "
-    "one. It waits for the window and the result says whether one actually appeared and where: believe it, and "
-    "don't open the same program again.",
+    "one. It waits until the window has drawn itself and the result says where it is, or that it crashed: believe it, "
+    "and don't open the same program again.",
     {"type": "object", "properties": {"host": HOST,
                                       "app": {"type": "string", "description": "Program/command line or app name."},
                                       "new_window": {"type": "boolean",
@@ -100,8 +100,9 @@ _gui_tool(
     "open_url",
     "Open a web page on their desktop in their default browser. By default it goes to the closest "
     "fresh EMPTY workspace (a new browser window there, so unrelated tabs/windows aren't in the screenshot); pass "
-    "workspace='current' for a new tab in the open browser, or a workspace number/name. The result says which "
-    "window/workspace it went to.",
+    "workspace='current' for a new tab in the open browser, or a workspace number/name. It waits for the page: the "
+    "result says which window/workspace it went to and that it has finished loading (then you need no screenshot to "
+    "check it), or that it crashed. Put the whole destination in the URL when you can (a search, a place on a map).",
     {"type": "object", "properties": {"host": HOST,
                                       "url": {"type": "string", "description": "http(s) URL."},
                                       "workspace": {"type": "string",
@@ -209,7 +210,7 @@ _gui_tool(
     "at it with x and y from 0 to 1000 across that picture (0,0 top left, 1000,1000 bottom right), not screen "
     "pixels. After a zoomed region screenshot, x and y are across that zoomed picture. Leave x and y out to click "
     "where the pointer already is. For a small target or if a click misses, take a zoomed screenshot region around "
-    "it and click on that picture instead of guessing again.",
+    "it and click on that picture instead of guessing again. The result says when nothing on the screen changed.",
     {"type": "object", "properties": {
         "host": HOST,
         "button": {"type": "string", "enum": ["left", "right", "middle"]},
@@ -242,7 +243,8 @@ _gui_tool(
     "click from an 'all' overview: take the monitor you mean). Pass region='x,y,width,height' (each 0-1000 on the "
     "chosen monitor) to ZOOM into part of the screen for small targets; clicks after that use x/y 0-1000 across the "
     "zoomed picture. Use it to see what is on screen before clicking/typing and to check what happened after an "
-    "action. Also saves the file on their desktop.",
+    "action. It waits until the page is drawn. Small print is hard to read on a whole screen: zoom in with region. Also "
+    "saves the file on their desktop.",
     {"type": "object", "properties": {"host": HOST, "path": {"type": "string"},
                                       "monitor": {"type": "string",
                                                   "description": "Monitor name, or 'all'; default is the focused monitor."},

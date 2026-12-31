@@ -1,6 +1,7 @@
 """Assistant app server. Binds to 127.0.0.1 only; `tailscale serve` fronts it with HTTPS."""
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -11,16 +12,17 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.formparsers import MultiPartException, MultiPartParser, parse_options_header
 
 from . import activity, attachments, db, door, images, job_ask, jobs, library, llm, mailbox, memory, model_history, model_switch, peer_reply, permissions, push, reminders, retention, scheduled, skills, stt, telegram, tts, vad, voice
 from .agents import router as agents_router
 from .cerys_app_api import router as cerys_app_router
 from .model_switch import router as models_router
 from .cerys_app_unlock import phone as cerys_app_phone
-from .config import PRIVACY, ROOT, read_system_prompt, settings, write_system_prompt
+from .config import PRIVACY, ROOT, allow_model_downloads, read_system_prompt, settings, voice_enabled, write_system_prompt
 from .tools import REGISTRY, ToolError, can_confirm, pictures, run_confirmed, web
 from .security import AuthMiddleware, rate_limit
 
@@ -49,6 +51,8 @@ app.add_middleware(AuthMiddleware)
 
 @app.on_event("startup")
 def _preload():
+    if not voice_enabled():
+        return
     stt.preload()
     tts.preload()
     vad.preload()
@@ -314,14 +318,50 @@ async def model_status():
 
 # ---------- voice ----------
 
+class _MemoryMultipartParser(MultiPartParser):
+    """Multipart parsing that never spools an upload to disk (SpooledTemporaryFile max_size=0 = memory only)."""
+    spool_max_size = 0
+
+
+async def _bounded_stream(request: Request, limit: int):
+    seen = 0
+    async for chunk in request.stream():
+        seen += len(chunk)
+        if seen > limit:
+            raise HTTPException(413, "recording too long")
+        yield chunk
+
+
 @app.post("/api/stt", dependencies=[Depends(rate_limit("stt", L["stt_per_min"]))])
-async def speech_to_text(audio: UploadFile, request: Request, conversation_id: int | None = Form(None)):
+async def speech_to_text(request: Request):
+    if not voice_enabled():
+        raise HTTPException(503, "voice isn't installed (installed with --without voice)")
     cap = settings["stt"]["max_upload_mb"] * 1024 * 1024
-    data = await audio.read(cap + 1)
+    content_type, _ = parse_options_header(request.headers.get("content-type") or "")
+    if content_type != b"multipart/form-data":
+        raise HTTPException(400, "expected a multipart recording upload")
+    parser = _MemoryMultipartParser(request.headers, _bounded_stream(request, cap + 65536),
+                                    max_files=1, max_fields=8, max_part_size=65536)
+    try:
+        form = await parser.parse()
+    except MultiPartException as e:
+        raise HTTPException(413 if "exceeded" in str(e).lower() else 400, e.message)
+    audio = form.get("audio")
+    if audio is None or not hasattr(audio, "read"):
+        raise HTTPException(400, "an audio recording is required")
+    try:
+        data = await audio.read(cap + 1)
+    finally:
+        with contextlib.suppress(Exception):
+            await audio.close()
     if len(data) > cap:
         raise HTTPException(413, "recording too long")
     if len(data) < 100:
         raise HTTPException(400, "empty recording")
+    conversation_id = None
+    raw_cid = form.get("conversation_id")
+    if isinstance(raw_cid, str) and raw_cid.strip().isdigit():
+        conversation_id = int(raw_cid.strip())
     src = activity.source(request.headers.get("x-cerys-client"))
     prompt = None
     if conversation_id and db.conversation_exists(conversation_id):
@@ -351,6 +391,8 @@ class TTSIn(BaseModel):
 
 @app.post("/api/tts", dependencies=[Depends(rate_limit("tts", L["tts_per_min"]))])
 async def text_to_speech(body: TTSIn, request: Request):
+    if not voice_enabled():
+        raise HTTPException(503, "voice isn't installed (installed with --without voice)")
     if not tts.available():
         raise HTTPException(503, "TTS model not installed")
     activity.publish({"kind": "speak", "src": activity.source(request.headers.get("x-cerys-client"))})
@@ -365,6 +407,9 @@ async def text_to_speech(body: TTSIn, request: Request):
 
 @app.get("/api/voices")
 async def voices():
+    if not voice_enabled():
+        return {"available": False, "voices": [], "default": settings["tts"]["voice"],
+                "current": "", "chosen": None}
     if not tts.available():
         return {"available": False, "voices": [], "default": settings["tts"]["voice"],
                 "current": tts.current_voice(), "chosen": tts.voice_chosen()}
@@ -380,6 +425,8 @@ class VoiceIn(BaseModel):
 @app.put("/api/voices/current", dependencies=[Depends(rate_limit("voice_set", 30))])
 async def set_voice(body: VoiceIn):
     """Her voice everywhere: the phone's Settings and Cerys Desktop's Brain module are the two places that set it."""
+    if not voice_enabled():
+        raise HTTPException(503, "voice isn't installed (installed with --without voice)")
     if not tts.available():
         raise HTTPException(503, "TTS model not installed")
     try:
@@ -958,6 +1005,9 @@ class ProjectIn(BaseModel):
 
 @app.get("/api/pending")
 def pending_list():
+    # Expired cards disappear from the list (and are marked expired) instead of sitting there until a tap returns 410.
+    cutoff = time.time() - PRIVACY["pending_hours"] * 3600
+    db.expire_pending(cutoff)
     items = []
     for item in db.list_pending("pending", 50):
         try:
@@ -974,8 +1024,12 @@ def pending_list():
 @app.post("/api/pending/{pid}/confirm", dependencies=[Depends(rate_limit("confirm", 30))])
 async def pending_confirm(pid: int):
     item = db.get_pending(pid)
-    if not item or item["status"] != "pending":
+    if not item:
         raise HTTPException(404, "no such pending action")
+    if item["status"] == "expired":
+        raise HTTPException(410, "this request has expired; ask again")
+    if item["status"] != "pending":
+        raise HTTPException(409, f"this action is already {item['status']}")
     if time.time() - item["created"] > PRIVACY["pending_hours"] * 3600:
         db.resolve_pending(pid, "expired")
         raise HTTPException(410, "this request has expired; ask again")
@@ -1011,11 +1065,16 @@ async def pending_confirm(pid: int):
 
 @app.post("/api/pending/{pid}/cancel")
 def pending_cancel(pid: int):
-    if not db.resolve_pending(pid, "cancelled"):
-        if (db.get_pending(pid) or {}).get("status") == "running":
-            raise HTTPException(409, "too late to cancel: it is already running")
+    if db.resolve_pending(pid, "cancelled"):
+        return {"ok": True}
+    item = db.get_pending(pid)
+    if not item:
         raise HTTPException(404, "no such pending action")
-    return {"ok": True}
+    if item["status"] == "running":
+        raise HTTPException(409, "too late to cancel: it is already running")
+    if item["status"] in ("cancelled", "expired"):
+        return {"ok": True, "status": item["status"]}             # idempotent: already gone
+    raise HTTPException(404, "no such pending action")
 
 
 @app.get("/api/jobs/projects")
@@ -1157,7 +1216,26 @@ def _page_policy() -> str:
 @app.get("/")
 def index():
     return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache", "Content-Security-Policy": _page_policy(),
-                                                     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
+                                                     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                                                     "X-Frame-Options": "DENY"})
+
+
+@app.get("/index.html")
+def index_html_alias():
+    # StaticFiles would serve index.html directly without CSP/frame headers; always send it to the protected route.
+    return RedirectResponse("/", status_code=307)
+
+
+@app.middleware("http")
+async def _static_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if str(response.headers.get("content-type") or "").lower().startswith("text/html"):
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Content-Security-Policy", _page_policy())
+        response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 @app.get("/sw.js")

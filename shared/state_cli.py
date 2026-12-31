@@ -42,6 +42,14 @@ def _cmd_init(args: argparse.Namespace) -> int:
     if password != confirm:
         raise state_crypto.StateCryptoError("state passwords do not match")
     path = state_crypto.init_state_key(password, root=root)
+    try:
+        key = state_crypto.unwrap_key(password, state_crypto._read_private(path))
+        from . import state_migrate
+        migrated = state_migrate.migrate_local(key=key)
+        if any(migrated.values()):
+            print(f"existing data encrypted: {json.dumps(migrated, sort_keys=True)}")
+    except Exception as exc:
+        print(f"warning: existing data could not all be encrypted yet ({exc}); it will be retried at unlock", file=sys.stderr)
     print(f"state key created: {path}")
     print("Back it up. There is no recovery without this file and its password.")
     print("The runtime key is not created until `cerys-desktop state unlock`.")
@@ -51,7 +59,14 @@ def _cmd_init(args: argparse.Namespace) -> int:
 def _cmd_unlock(args: argparse.Namespace) -> int:
     root = Path(args.root).expanduser() if args.root else None
     password = _prompt()
-    state_crypto.unlock_state_key(password, root=root)
+    key = state_crypto.unlock_state_key(password, root=root)
+    try:
+        from . import state_migrate
+        migrated = state_migrate.migrate_local(key=key)
+        if any(migrated.values()):
+            print(f"existing data encrypted: {json.dumps(migrated, sort_keys=True)}")
+    except Exception as exc:
+        print(f"warning: existing data could not all be encrypted yet ({exc})", file=sys.stderr)
     print(f"state unlocked: {state_crypto.runtime_key_path(root)}")
     print("The raw key lives only for this session; `cerys-desktop lock` removes it.")
     return 0
@@ -104,8 +119,8 @@ def _cmd_migrate_mailbox(args: argparse.Namespace) -> int:
 
     root = Path(args.root).expanduser() if args.root else None
     if args.rollback:
-        # Rollback restores plaintext; it must work while the state is locked.
-        result = PeerMailbox().rollback()
+        key = _require_unlocked(root)
+        result = PeerMailbox(key=key).rollback()
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if not result["skipped"] else 2
     key = _require_unlocked(root)
@@ -282,9 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("migrate-mailbox",
                        help="encrypt legacy peer-mailbox messages (dry-run default)")
     p.add_argument("--apply", action="store_true",
-                   help="write the encrypted files and keep .plaintext.bak")
+                   help="write the encrypted files (rollback copy stays sealed)")
     p.add_argument("--rollback", action="store_true",
-                   help="restore .plaintext.bak and remove the matching .enc")
+                   help="restore the sealed rollback copy and remove the matching .enc")
     p.set_defaults(func=_cmd_migrate_mailbox)
 
     p = sub.add_parser("migrate-planner",

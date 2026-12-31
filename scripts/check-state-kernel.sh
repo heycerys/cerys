@@ -102,39 +102,46 @@ printf '%s\n%s\n' "$PASSWORD" "$PASSWORD" | \
 printf '%s\n' "$PASSWORD" | \
   ./bin/cerys-desktop state unlock >/dev/null 2>>"$WORK/state.log"
 
-./bin/cerys-desktop state migrate-kernel > "$WORK/dry.json"
-"$PY" - "$WORK/dry.json" <<'PY'
-import json, sys
-data = json.load(open(sys.argv[1]))
-assert data["bus"]["would_migrate"] == 2, data
-assert data["audit"]["would_seal"] >= 3, data
-assert data["approvals"]["would_seal"] == 1, data
-assert data["graph"]["would_seal"] == 1, data
-assert data["bus"]["migrated"] == 0 and data["audit"]["sealed"] == 0, data
-PY
+# Unlock migrates existing plaintext stores automatically; the explicit
+# migrate-kernel commands are therefore dry-run/apply idempotent afterwards.
+if grep -Rq "legacy-secret-value" "$XDG_STATE_HOME/cerys-desktop"; then
+  echo "state kernel: automatic migration left bus plaintext" >&2
+  exit 1
+fi
+if grep -Rq "legacy approval note\|Jane Doe legacy label" "$XDG_STATE_HOME/cerys-desktop"; then
+  echo "state kernel: automatic migration left approval/entity plaintext" >&2
+  exit 1
+fi
+[ -f "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.rollback.sealed" ]
+[ ! -e "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.plaintext.bak" ]
+if grep -q '/legacy' "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.rollback.sealed"; then
+  echo "state kernel: sealed rollback copy leaks plaintext" >&2
+  exit 1
+fi
 
-./bin/cerys-desktop state migrate-kernel --apply > "$WORK/apply.json"
-"$PY" - "$WORK/apply.json" <<'PY'
+./bin/cerys-desktop state migrate-kernel > "$WORK/dry.json"
+"$PY" - "$WORK/dry.json" <<'PYI'
 import json, sys
 data = json.load(open(sys.argv[1]))
-assert data["bus"]["migrated"] == 2, data
-assert data["audit"]["sealed"] >= 3, data
-assert data["approvals"]["sealed"] == 1, data
-assert data["graph"]["sealed"] == 1, data
+assert data["bus"]["would_migrate"] == 0, data
+assert data["audit"]["would_seal"] == 0, data
+assert data["approvals"]["would_seal"] == 0, data
+assert data["graph"]["would_seal"] == 0, data
 for section in ("bus", "audit", "approvals", "graph"):
     assert data[section]["errors"] == [], (section, data)
-PY
+PYI
 
-# The only plaintext left is the deliberate audit migration backup.
-if grep -Rq --exclude='*.plaintext.bak' "legacy-secret-value" "$XDG_STATE_HOME/cerys-desktop"; then
-  echo "state kernel: migrated state still leaks bus plaintext" >&2
-  exit 1
-fi
-if grep -Rq --exclude='*.plaintext.bak' "legacy approval note\|Jane Doe legacy label" "$XDG_STATE_HOME/cerys-desktop"; then
-  echo "state kernel: migrated state still leaks approval/entity plaintext" >&2
-  exit 1
-fi
-[ -f "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.plaintext.bak" ]
+./bin/cerys-desktop state migrate-kernel --apply > "$WORK/apply.json"
+"$PY" - "$WORK/apply.json" <<'PYI'
+import json, sys
+data = json.load(open(sys.argv[1]))
+assert data["bus"]["migrated"] == 0, data
+assert data["audit"]["sealed"] == 0, data
+assert data["approvals"]["sealed"] == 0, data
+assert data["graph"]["sealed"] == 0, data
+for section in ("bus", "audit", "approvals", "graph"):
+    assert data[section]["errors"] == [], (section, data)
+PYI
 
 "$PY" - <<'PY'
 import sys
@@ -198,6 +205,7 @@ for section in ("bus", "audit", "approvals", "graph"):
     assert data[section]["errors"] == [], (section, data)
 PY
 [ ! -e "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.plaintext.bak" ]
+[ ! -e "$XDG_STATE_HOME/cerys-desktop/audit/trail-0001.log.rollback.sealed" ]
 "$PY" - <<'PY'
 import sys
 sys.path.insert(0, "scripts")

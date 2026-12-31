@@ -4,10 +4,12 @@
 ## persistent undo) goes through here: directories 0700, files 0600, whatever
 ## the umask says. Paths matching `sensitive_paths` are never recorded.
 
-import std/[json, os, posix]
+import std/[json, os, posix, sysrand]
 import ../editorcore/agent   # isSensitive (the same rule the agent host uses)
 
 export isSensitive
+
+var O_NOFOLLOW {.importc, header: "<fcntl.h>".}: cint
 
 const
   DirMode* = 0o700
@@ -27,8 +29,16 @@ proc ensurePrivateDir*(path: string) =
 proc writePrivate*(path, text: string) =
   ## Atomically write `text` to `path` as an owner-only file.
   ensurePrivateDir(path.parentDir)
-  let tmp = path & ".tmp"
-  let fd = posix.open(tmp.cstring, O_WRONLY or O_CREAT or O_TRUNC or O_CLOEXEC, Mode(FileMode))
+  var suffix: array[8, byte]
+  if not urandom(suffix):
+    raise newException(IOError, "no system randomness available")
+  const digits = "0123456789abcdef"
+  var tag = ""
+  for b in suffix:
+    tag.add digits[int(b shr 4)]
+    tag.add digits[int(b and 0x0F)]
+  let tmp = path & "." & tag & ".tmp"
+  let fd = posix.open(tmp.cstring, O_WRONLY or O_CREAT or O_EXCL or O_NOFOLLOW or O_CLOEXEC, Mode(FileMode))
   if fd < 0: raiseOSError(osLastError(), tmp)
   try:
     var off = 0
@@ -38,12 +48,15 @@ proc writePrivate*(path, text: string) =
         if errno == EINTR: continue
         raiseOSError(osLastError(), tmp)
       off += n
-    discard fchmod(fd, Mode(FileMode))   # an older tmp file may have had other bits
+    discard fchmod(fd, Mode(FileMode))
+    discard fsync(fd)
   except CatchableError:
     discard posix.close(fd)
     discard tryRemoveFile(tmp)
     raise
-  discard posix.close(fd)
+  if posix.close(fd) < 0:
+    discard tryRemoveFile(tmp)
+    raiseOSError(osLastError(), tmp)
   moveFile(tmp, path)
 
 # -- recent files ---------------------------------------------------------------

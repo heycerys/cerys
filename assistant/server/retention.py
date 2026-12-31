@@ -304,6 +304,66 @@ def prune_screenshots(now: float | None = None) -> int:
     return removed
 
 
+def egress_dir() -> Path:
+    override = os.environ.get("CERYS_APP_EGRESS_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    base = os.environ.get("XDG_STATE_HOME")
+    root = Path(base).expanduser() if base else Path.home() / ".local" / "state"
+    return root / "cerys-desktop" / "egress"
+
+
+def prune_egress(now: float | None = None) -> int:
+    """Drop network-log day files older than 30 days or beyond 60 files (same rule as shared/egress.py)."""
+    directory = egress_dir()
+    if not directory.is_dir() or directory.is_symlink():
+        return 0
+    now = time.time() if now is None else now
+    cutoff = now - 30 * 86400
+    rows: dict[str, list[tuple[float, Path]]] = {"jsonl": [], "missed": []}
+    for path in directory.iterdir():
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            name = path.name
+            if name.endswith(".jsonl") and len(name) == len("2026-01-01.jsonl"):
+                kind, stamp = "jsonl", name[:10]
+            elif name.endswith(".missed") and len(name) == len("2026-01-01.missed"):
+                kind, stamp = "missed", name[:10]
+            else:
+                continue
+            at = time.mktime(time.strptime(stamp, "%Y-%m-%d"))
+        except (OSError, ValueError):
+            continue
+        rows[kind].append((at, path))
+    removed = 0
+    for items in rows.values():
+        items.sort(key=lambda r: r[0], reverse=True)
+        for index, (at, path) in enumerate(items):
+            if index >= 60 or at < cutoff:
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+    return removed
+
+
+def forget_egress() -> int:
+    directory = egress_dir()
+    if not directory.is_dir() or directory.is_symlink():
+        return 0
+    removed = 0
+    for path in directory.iterdir():
+        try:
+            if path.is_file() and not path.is_symlink() and (path.name.endswith(".jsonl") or path.name.endswith(".missed")):
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def forget_screenshots() -> int:
     removed = 0
     for sub in ("screenshots", "remote_shots"):
@@ -337,6 +397,7 @@ def forget_everything() -> dict:
     counts["screenshots"] = forget_screenshots()
     from . import telegram                          # it imports the tools, and they import this
     counts["telegram_paired"] = telegram.forget()    # who they are there; what Telegram itself keeps, only they can delete
+    counts["egress"] = forget_egress()               # the desktop network log (hosts/purposes/timestamps)
     counts["engine_log_bytes"] = trim_engine_log(max_mb=0)
     counts["desk_cache"] = forget_desk()
     log.info("forget everything: removed %s", counts)
@@ -353,6 +414,7 @@ def cleanup(now: float | None = None, vacuum: bool = False) -> dict:
     counts["unreferenced_images"] = images.sweep(db.referenced_images())
     counts["unreferenced_attachments"] = attachments.STORE.sweep(db.referenced_attachments())
     counts["hands_audit"] = hands.prune_audit(now)
+    counts["egress"] = prune_egress(now)
     if PRIVACY["tool_log_days"] > 0:
         counts["task_runs"] = scheduled.forget_runs((time.time() if now is None else now) - PRIVACY["tool_log_days"] * 86400)
     counts["screenshots"] = prune_screenshots(now)

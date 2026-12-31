@@ -252,9 +252,11 @@ def clean_request(body) -> dict:
     elif body.get("tool_choice") not in (None, "none"):
         raise DoorError("tool_choice needs tools")
     t = _number(body, "temperature", 0, 2)
-    out["temperature"] = M["temperature"] if t is None else t
+    if t is not None:
+        out["temperature"] = t
     p = _number(body, "top_p", 0, 1)
-    out["top_p"] = M.get("top_p", 0.95) if p is None else p
+    if p is not None:
+        out["top_p"] = p
     for name in ("presence_penalty", "frequency_penalty"):
         v = _number(body, name, -2, 2)
         if v is not None:
@@ -282,7 +284,7 @@ def clean_request(body) -> dict:
     effort = body.get("reasoning_effort")
     if effort is not None and effort not in EFFORTS:
         raise DoorError("reasoning_effort may be none, low, medium or high")
-    out["reasoning_effort"] = effort or ("none" if not M.get("thinking", False) else "medium")
+    out["reasoning_effort"] = effort if effort is not None else llm.reasoning_for(None).get("reasoning_effort")
     if out["stream"]:
         out["stream_options"] = {"include_usage": True}
     return out

@@ -13,10 +13,10 @@ Thank you for looking. This is a young project with strong opinions about privac
 [docs/INSTALL.md](docs/INSTALL.md) has the parts and what they need. For the tests:
 
 ```bash
-cd assistant && uv sync --frozen                                   # her brain's packages
-uv pip install -r desk/requirements.txt pytest                     # and her desk's
+cd assistant && uv sync --frozen --extra voice                      # her brain's packages, with voice (pinned lock)
+uv pip install --require-hashes -r desk/requirements-test.pinned.txt   # her desk's + test packages, exact with hashes
 (cd ../think-tank && uv sync --frozen)                              # the Think Tank's
-npm --prefix ../apps/cockpit/ui ci && npm --prefix ../apps/cockpit/ui run build
+npm --prefix ../apps/cockpit/ui ci --ignore-scripts && npm --prefix ../apps/cockpit/ui run build
 git config core.hooksPath assistant/.githooks                      # stops secrets and private strings before a commit
 ```
 
@@ -27,7 +27,7 @@ git config core.hooksPath assistant/.githooks                      # stops secre
 | `assistant/` | `assistant/scripts/run_tests.sh`, or one suite: `assistant/scripts/run_tests.sh privacy` |
 | `think-tank/` | `cd think-tank && .venv/bin/python -m unittest discover -s tests` |
 | `apps/cockpit/` | `scripts/check-cockpit.sh` and `scripts/check-cockpit-ui.sh` |
-| `apps/editor/` | `cd apps/editor/editorcore && nimble test` |
+| `apps/editor/` | the editor's Nim packages are pinned by commit in `.github/workflows/checks.yml` (like `scripts/build-release.sh`); with those on `--path`, `cd apps/editor/editorcore && nimble test` |
 | `cerys-kernel/` | `scripts/check-kernel.sh` |
 | `contracts/` | `python3 contracts/generate.py`, then `scripts/check-contracts.sh` |
 | `shared/` | `scripts/check-entry-gate.sh`, `scripts/check-state-crypto.sh`, `scripts/check-workspace.sh` |

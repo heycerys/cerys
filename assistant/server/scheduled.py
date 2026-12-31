@@ -547,11 +547,7 @@ async def _run_ai(task: dict) -> tuple[str, str]:
         "role": "user",
         "content": task["prompt"] + "\n\n[This is a scheduled task running on its own, with no one here to "
                    "answer. Reply with the result only, briefly. You have no tools on this run.]"}]
-    body = {"model": llm.model_name(), "messages": messages, "stream": False,
-            "max_tokens": AI_MAX_TOKENS, "temperature": llm.M["temperature"],
-            "top_p": llm.M.get("top_p", 0.95)}
-    if not llm.M.get("thinking", False):
-        body["reasoning_effort"] = "none"
+    body = {"model": llm.model_name(), "messages": messages, "stream": False, "max_tokens": AI_MAX_TOKENS}
     try:
         await llm.ensure_engine(llm.local_entry())
         resp = await asyncio.wait_for(llm._complete(body, timeout_s=limit + 15), timeout=limit)

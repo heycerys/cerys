@@ -2,7 +2,7 @@
 """Benchmark her model engine on her own workload (docs/ENGINE.md).
 
     .venv/bin/python scripts/bench_engine.py --label mine          # her engine as it runs now (127.0.0.1:8191)
-    .venv/bin/python scripts/bench_engine.py --label ollama \
+    .venv/bin/python scripts/bench_engine.py --label ollama-model \
         --base-url http://127.0.0.1:11434/v1 --model qwen3:14b --no-key --unit ollama.service --system-unit
     .venv/bin/python scripts/bench_engine.py --compare DIR [DIR ...]     # side by side
 
@@ -302,15 +302,15 @@ class Engine:
     def request(self, section: str, messages: list[dict], *, max_tokens: int = 300, temperature: float | None = None,
                 use_tools: bool = True, keep: str = "") -> dict:
         """One streamed request, the way the brain makes it. Returns the record (also kept in self.records)."""
-        M = self.llm.M
         body = {"model": self.model, "messages": messages, "stream": True, "max_tokens": max_tokens,
-                "temperature": M["temperature"] if temperature is None else temperature,
-                "top_p": M.get("top_p", 0.95), "stream_options": {"include_usage": True}}
-        if not M.get("thinking", False):
-            body["reasoning_effort"] = "none"
-        written = self.entry is not None and not self.entry["tools"]
+                "stream_options": {"include_usage": True}}
+        if temperature is not None:
+            body["temperature"] = temperature
         if self.entry:
-            body.update(self.llm.runners.extras(self.entry, "medium" if M.get("thinking", False) else "off"))
+            body.update(self.llm.reasoning_for(self.entry))
+        else:
+            body["reasoning_effort"] = self.llm.model_store.engine_effort(self.llm.resolved_think(None, name=self.model))
+        written = self.entry is not None and not self.entry["tools"]
         if use_tools and written:
             body["messages"] = self.llm.as_written(messages, self.schemas)
         elif use_tools:

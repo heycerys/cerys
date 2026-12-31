@@ -9,6 +9,8 @@ import std/[json, os, posix, strutils, tempfiles, times]
 
 import ./confine, ./linux, ./seccomp
 
+proc closeRange(first, last: cuint, flags: cint): cint {.importc: "close_range", header: "<unistd.h>".}
+
 const
   MaxOutputBytes* = 1_000_000
   OutputTruncatedMarker* = "\n... (sandbox output truncated)\n"
@@ -277,7 +279,7 @@ proc enterNetworkNamespace(): tuple[ok: bool, detail: string] =
   (true, "")
 
 proc childSetup(command: seq[string]; envPairs: seq[(string, string)];
-                limits: SandboxLimits; allowNetwork: bool;
+                limits: SandboxLimits; allowNetwork, allowUnconfinedFiles: bool;
                 stdinFd, stdoutFd, stderrFd: cint; hasStdin: bool;
                 workdir, rules: string) {.noreturn.} =
   discard setsid()
@@ -295,8 +297,9 @@ proc childSetup(command: seq[string]; envPairs: seq[(string, string)];
   discard dup2(stderrFd, 2)
 
   # No inherited descriptors beyond the three standard streams.
-  for fd in 3 .. 1023:
-    discard close(cint(fd))
+  if closeRange(3'u32, high(cuint), 0) != 0:
+    for fd in 3 .. 4095:
+      discard close(cint(fd))
 
   setLimit(RLIMIT_CPU, limits.cpuSeconds, limits.cpuSeconds + 1, "cpu")
   if limits.memoryMb > 0:
@@ -324,15 +327,21 @@ proc childSetup(command: seq[string]; envPairs: seq[(string, string)];
       childWrite("sandbox: network isolation unavailable: " & network.detail & "\n")
       childExit(ExitNetnsUnavailable)
 
-  # Files, signals and abstract sockets. A kernel without Landlock
-  # runs on and the result says so; one that has it must apply it.
-  if applyLandlock(rules.cstring) != 0:
+  # Files, signals and abstract sockets. Fail closed: a kernel without
+  # Landlock refuses the run unless the caller explicitly opted out; a kernel that
+  # fails to apply it exits 125.
+  let abi = landlockAbi()
+  if abi < 1 and not allowUnconfinedFiles:
+    childWrite("sandbox: file confinement unavailable: this kernel has no Landlock (use an explicit opt-out for an unsandboxed run)\n")
+    childExit(ExitSetupFailed)
+  if abi >= 1 and applyLandlock(rules.cstring) != 0:
     childWrite("sandbox: file confinement failed: [Errno " & $errno & "] landlock\n")
     childExit(ExitSetupFailed)
 
   # Mandatory seccomp baseline. Must follow unshare: the filter
-  # denies it. Fail closed — never continue unfiltered.
-  if installBaseline() != 0:
+  # denies it. Fail closed — never continue unfiltered. Landlock ABI < 6 cannot
+  # scope signals, so the baseline denies kill/tgkill/pidfd_send_signal there.
+  if installBaseline(denySignals = abi < 6) != 0:
     childWrite("sandbox: seccomp baseline unavailable: [Errno " & $errno &
                "] prctl(PR_SET_SECCOMP)\n")
     childExit(ExitSetupFailed)
@@ -367,14 +376,14 @@ proc childSetup(command: seq[string]; envPairs: seq[(string, string)];
   childExit(1)
 
 proc childMain(command: seq[string]; envPairs: seq[(string, string)];
-               limits: SandboxLimits; allowNetwork: bool;
+               limits: SandboxLimits; allowNetwork, allowUnconfinedFiles: bool;
                stdinFd, stdoutFd, stderrFd: cint; hasStdin: bool;
                workdir, rules: string) {.noreturn.} =
   ## The child is a copy of the daemon: whatever goes wrong before `exec`, it
   ## must end here and never return into the daemon's own code.
   try:
-    childSetup(command, envPairs, limits, allowNetwork, stdinFd, stdoutFd,
-               stderrFd, hasStdin, workdir, rules)
+    childSetup(command, envPairs, limits, allowNetwork, allowUnconfinedFiles,
+               stdinFd, stdoutFd, stderrFd, hasStdin, workdir, rules)
   except CatchableError, Defect:
     childExit(ExitSetupFailed)
 
@@ -438,7 +447,8 @@ proc start*(command: seq[string];
             allowNetwork = false;
             stdinText = "";
             stdinProvided = false;
-            private: seq[string] = @[]): SandboxProcess =
+            private: seq[string] = @[];
+            allowUnconfinedFiles = false): SandboxProcess =
   ## Start one command under the sandbox and return at once. `private` names folders to
   ## keep from it besides `confine.PrivateHome`.
   let abi = landlockAbi()
@@ -510,7 +520,7 @@ proc start*(command: seq[string];
       discard close(inPipe[1])
     raise newException(SandboxError, "fork failed")
   if pid == 0:
-    childMain(command, envPairs, childLimits, allowNetwork,
+    childMain(command, envPairs, childLimits, allowNetwork, allowUnconfinedFiles,
               inPipe[0], outPipe[1], errPipe[1], stdinProvided, workdir, rules)
 
   ready = true
@@ -655,9 +665,10 @@ proc run*(command: seq[string];
           allowNetwork = false;
           stdinText = "";
           stdinProvided = false;
-          private: seq[string] = @[]): SandboxResult =
+          private: seq[string] = @[];
+          allowUnconfinedFiles = false): SandboxResult =
   ## Run one command under the sandbox and wait for its result.
   let process = start(command, timeout, cwd, env, limits, allowNetwork,
-                      stdinText, stdinProvided, private)
+                      stdinText, stdinProvided, private, allowUnconfinedFiles)
   while not process.pump(50): discard
   process.finished

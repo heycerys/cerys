@@ -71,10 +71,31 @@ from rag import rag_index, rag_search, rag_clear
 from safety import GUARD_RULES, Safety, redact
 from tools import TOOLS, execute_tool, get_tools_description, build_ollama_tools, render_plan, scan_project
 
+
+def _safe_git(args, cwd=None, timeout=30):
+    """Desk-managed git (selfedit status/rollback): inside the sandbox with safe git config, never a repo's hooks/programs."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cerys_gitsafe", Path(__file__).resolve().parent.parent / "scripts" / "gitsafe.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.run(list(args), cwd=cwd or REPO, timeout=timeout, roots=[Path(cwd or REPO)])
+
 VERSION = "3.6.1+cerys"
 REPO = Path(__file__).resolve().parent
 GIT_ROOT = next((p for p in (REPO, *REPO.parents) if (p / ".git").exists()), None)     # her source is a folder of a bigger repository
 DEFAULT_MODEL = llm.DEFAULT_MODEL
+
+
+def _selfedit_snapshot() -> str:
+    """HEAD hash when her source repo is clean (the /selfedit rollback point), else empty."""
+    if GIT_ROOT is None:
+        return ""
+    status = _safe_git(["status", "--porcelain"], cwd=REPO, timeout=10)
+    if status.returncode != 0 or [l for l in status.stdout.splitlines() if l.strip() and not l.startswith("??")]:
+        return ""
+    head = _safe_git(["rev-parse", "HEAD"], cwd=REPO, timeout=10)
+    return head.stdout.strip() if head.returncode == 0 else ""
 
 console = ui.console          # palette-themed (see cerys_ui.THEME)
 RAIL = ui.Rail()               # the current turn's rail
@@ -329,6 +350,7 @@ def _new_safety() -> Safety:
     s.job = lambda: confined.mode() == "job"
     s.boxed = _boxed
     s.on_folder = _works_in
+    s.selfedit_head = _selfedit_snapshot
     s.follow()
     return s
 
@@ -679,7 +701,7 @@ _REASONING_NUDGES = {
              "contradicts it."),
 }
 
-_SAFETY_RULE = """- **Safety.** Don't ask permission in words; just make the call. Commands run in a sandbox (see Sandbox), and what needs a yes is asked for you. These always ask: disk wipes/formatting, deleting root/home/system paths, shutdown/reboot/suspend, network teardown, destructive git (reset --hard, force push), sudo, key/secret files, and editing your own source (needs /selfedit). If one is refused, take the safe path and keep going."""
+_SAFETY_RULE = """- **Safety.** Don't ask permission in words; just make the call. Commands run in a sandbox (see Sandbox), and what needs a yes is asked for you. These always ask: disk wipes/formatting, deleting root/home/system paths, shutdown/reboot/suspend, network teardown, destructive git (reset --hard, force push), sudo, key/secret files, and editing your own source. In free mode, approving the first edit of your own source grants self-edit for the session; deleting files and internet actions still ask, and /selfedit also works. If one is refused, take the safe path and keep going."""
 
 _MODE_BLOCKS = {
     "chat": """## How you work
@@ -935,6 +957,9 @@ Available tools:
     selfedit_block = ""
     if _safety.selfedit:
         g = _safety.selfedit
+        undo = (f"- The user can undo all of it: pre-edit snapshot {g['pre_hash'][:12]}, rollback via /selfedit rollback."
+                if g.get("pre_hash") else
+                "- No pre-edit snapshot was taken (her source repo had uncommitted changes when granted); changes stay in git for the user to review.")
         selfedit_block = f"""## Self-edit mode — ACTIVE
 You may edit your own source code ({REPO}) for this task: {g['description']}
 Protocol:
@@ -943,7 +968,7 @@ Protocol:
 - After EVERY substantive change, run the full test suite with run_shell: `cd {REPO} && venv/bin/python -m unittest discover tests`. A change is not done while any test fails — fix or revert until green.
 - Commit your work at the end with a conventional message.
 - Your running process holds the old code in memory: changes take effect on next launch. List every file you changed in your final report so the user knows to restart.
-- The user can undo all of it: pre-edit snapshot {g['pre_hash'][:12]}, rollback via /selfedit rollback."""
+{undo}"""
 
     # Project context
     project_block = ""
@@ -1740,6 +1765,8 @@ def _agent_loop(user_message: str, project_context: str) -> str:
 
         # Assistant turn into history (neutral format, ids preserved)
         assistant_msg: dict = {"role": "assistant", "content": text}
+        if result.get("reasoning_content"):
+            assistant_msg["reasoning_content"] = result["reasoning_content"]
         if result["raw_tool_calls"]:
             assistant_msg["tool_calls"] = [
                 {"name": c["name"], "arguments": c.get("arguments") or {},
@@ -1935,16 +1962,22 @@ def _agent_loop(user_message: str, project_context: str) -> str:
                                      prep["text"], [])
                 idx = j
 
-        # Feed results back in the right format for this model
+        # Feed results back in the right format for this model. Tool results (files, pages, shell output, project skills)
+        # are untrusted data, never instructions that override the user or the safety rules.
+        def _wrapped(name: str, text: str) -> str:
+            if name == "load_skill" and not str(text or "").startswith("# Project skill (untrusted repository data):"):
+                return text
+            return f'<tool_output tool="{name}" trust="untrusted-data">\n{text}\n</tool_output>'
+
         if native:
             for tool_name, result_text, call_id, images in tool_results:
-                msg = {"role": "tool", "content": result_text,
+                msg = {"role": "tool", "content": _wrapped(tool_name, result_text),
                        "tool_name": tool_name, "tool_call_id": call_id}
                 if images:
                     msg["images"] = images
                 conversation.append(msg)
         else:
-            joined = "\n\n".join(f"[Tool: {n}] Result:\n{r}" for n, r, _, _ in tool_results)
+            joined = "\n\n".join(f"[Tool: {n}] Result:\n{_wrapped(n, r)}" for n, r, _, _ in tool_results)
             user_msg = {"role": "user",
                         "content": f"[Tool results — use these to continue your work]\n\n{joined}"}
             all_images = [img for _, _, _, imgs in tool_results for img in imgs]
@@ -2938,14 +2971,16 @@ def handle_command(cmd: str, project_context: str) -> bool:
         if subcmd in ("", "status"):
             g = _safety.selfedit
             if not g:
-                console.print("[dim]Self-edit is OFF. Grant it with: /selfedit <what & why>[/dim]")
+                console.print("[dim]Self-edit is OFF. Grant it with: /selfedit <what & why> (in Free mode, approving the first edit of her own source grants it too)[/dim]")
                 console.print("[dim]While active, Cerys may edit her own source; she must run the test suite "
                               "after each change. /selfedit off ends it · /selfedit rollback undoes everything.[/dim]")
             else:
                 console.print(f"[yellow]Self-edit ACTIVE[/yellow] — {g['description']}")
-                console.print(f"[dim]Pre-edit snapshot: {g['pre_hash'][:12]} · /selfedit off · /selfedit rollback[/dim]")
-                diff = subprocess.run(["git", "diff", "--stat", "HEAD"], cwd=REPO,
-                                       capture_output=True, text=True, timeout=10)
+                if g.get("pre_hash"):
+                    console.print(f"[dim]Pre-edit snapshot: {g['pre_hash'][:12]} · /selfedit off · /selfedit rollback[/dim]")
+                else:
+                    console.print("[dim]No pre-edit snapshot (uncommitted changes when granted) · /selfedit off[/dim]")
+                diff = _safe_git(["diff", "--stat", "HEAD"], cwd=REPO, timeout=10)
                 if diff.stdout.strip():
                     console.print(f"[dim]{diff.stdout.strip()}[/dim]")
             return True
@@ -2963,14 +2998,17 @@ def handle_command(cmd: str, project_context: str) -> bool:
                 console.print("[yellow]No active grant — nothing to roll back. "
                               "To undo an old self-edit, use git directly.[/yellow]")
                 return True
+            if not g.get("pre_hash"):
+                console.print("[yellow]No pre-edit snapshot to roll back to (the repo had uncommitted changes when granted).[/yellow]")
+                return True
             console.print(f"[bold yellow]This puts {REPO} and the safety rules in ../scripts back to {g['pre_hash'][:12]} — "
                            "every change to her source since then is discarded. The rest of the repository is not touched.[/bold yellow]")
             ans = ask("  Roll back? [y/N] ").strip().lower()
             if ans in ("y", "yes"):
-                rules = subprocess.run(["git", "ls-tree", "--name-only", g["pre_hash"], "--", *(f"../scripts/{n}.py" for n in GUARD_RULES)],
-                                       cwd=REPO, capture_output=True, text=True, timeout=10).stdout.split()      # the ones that were there then
-                r = subprocess.run(["git", "restore", f"--source={g['pre_hash']}", "--staged", "--worktree", "--", ".", *rules],
-                                   cwd=REPO, capture_output=True, text=True, timeout=30)
+                rules = _safe_git(["ls-tree", "--name-only", g["pre_hash"], "--", *(f"../scripts/{n}.py" for n in GUARD_RULES)],
+                                  cwd=REPO, timeout=10).stdout.split()      # the ones that were there then
+                r = _safe_git(["restore", f"--source={g['pre_hash']}", "--staged", "--worktree", "--", ".", *rules],
+                              cwd=REPO, timeout=30)
                 if r.returncode == 0:
                     _safety.revoke_selfedit()
                     console.print(f"[green]Rolled back to {g['pre_hash'][:12]}; grant revoked.[/green]")
@@ -2988,15 +3026,13 @@ def handle_command(cmd: str, project_context: str) -> bool:
         if GIT_ROOT is None:
             console.print("[red]Cerys's repo has no git history — rollback wouldn't work, so no grant.[/red]")
             return True
-        status = subprocess.run(["git", "status", "--porcelain"], cwd=REPO,
-                                 capture_output=True, text=True, timeout=10)
+        status = _safe_git(["status", "--porcelain"], cwd=REPO, timeout=10)
         dirty = [l for l in status.stdout.splitlines() if l.strip() and not l.startswith("??")]
         if dirty:
             console.print("[red]The repo has uncommitted changes — commit or stash them first.[/red]")
             console.print("[dim]Rollback must never be able to destroy your work-in-progress.[/dim]")
             return True
-        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO,
-                              capture_output=True, text=True, timeout=10)
+        head = _safe_git(["rev-parse", "HEAD"], cwd=REPO, timeout=10)
         if head.returncode != 0:
             console.print("[red]Could not read git HEAD — no grant.[/red]")
             return True
@@ -3172,8 +3208,20 @@ def handle_command(cmd: str, project_context: str) -> bool:
         budget = _context_budget()
         pct = (tokens_est / budget * 100) if budget else 0
         auto = "on" if _cfg.get("auto_compact", True) else "off"
+        try:
+            b = llm.context_budgets(MODEL, THINK)
+        except Exception:  # noqa: BLE001 - /context must still show the rest
+            b = None
+        if b:
+            model_limit = b.get("model_limit")
+            limit_note = (f" (model limit {model_limit:,})" if model_limit and b["configured_ctx"] and model_limit < b["configured_ctx"] else "")
+            reply = (f"reply budget {b['num_predict']:,} tokens (thinking + answer)" if b.get("num_predict")
+                     else "reply budget the model's own")
+            budgets = f" | window {b['num_ctx']:,} tokens{limit_note}, {reply}"
+        else:
+            budgets = ""
         console.print(f"[dim]Main: {n} messages (~{tokens_est} prompt tokens, {pct:.0f}% of the "
-                      f"~{budget}-token compact budget) | auto-compact: {auto} | "
+                      f"~{budget}-token compact budget){budgets} | auto-compact: {auto} | "
                       f"compactions: {STATS.get('compactions', 0)} | "
                       f"round cap: {_max_tool_rounds()} | "
                       f"BTW: {len(btw_history)} | scratchpad: {len(TASK_NOTES)} notes | "

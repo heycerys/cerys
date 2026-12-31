@@ -161,6 +161,7 @@ class GatewayTest(unittest.TestCase):
         header = response.getheader("Set-Cookie")
         self.assertIn("HttpOnly", header)
         self.assertIn("SameSite=Strict", header)
+        self.assertIn("Path=/api", header)
         self.assertNotIn(self.PASSWORD, header)
         body = json.loads(raw)
         self.assertEqual(body["username"], "owner")
@@ -188,6 +189,18 @@ class GatewayTest(unittest.TestCase):
             "GET", "/api/status", cookie=cookie, host="evil.example",
         )
         self.assertEqual(response.status, 403, raw)
+
+    def test_bearer_posts_still_need_a_same_origin_or_allowed_origin(self):
+        session = self.gate.verify(self.PASSWORD)
+        rejected, raw = self.request(
+            "POST", "/api/command", {"type": "snapshot"}, bearer=session.token,
+        )
+        self.assertEqual(rejected.status, 403, raw)
+        allowed, raw = self.request(
+            "POST", "/api/command", {"type": "snapshot"}, bearer=session.token,
+            origin=self.origin,
+        )
+        self.assertEqual(allowed.status, 200, raw)
 
     def test_bearer_works_for_non_browser_clients(self):
         session = self.gate.verify(self.PASSWORD)

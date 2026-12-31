@@ -990,6 +990,7 @@ class ThinkTankController:
         self._web = False
         self._searched = False                     # this run got as far as the web
         self._thought = False                      # ... and as far as a model
+        self._llm_logged = False                   # external model row already written at run start
         self._run_io = threading.Lock()
         self._ask_first = True                     # the owner sees each search before it goes out
         self._demo_said: list[str] | None = None
@@ -1062,6 +1063,7 @@ class ThinkTankController:
         if kind not in EVENT_KINDS:
             return
         ev: dict[str, Any] = {"kind": kind}
+        log_web_now = False
         with self._lock:
             live = self._live
             if kind in ("created", "start"):
@@ -1077,6 +1079,7 @@ class ThinkTankController:
                 self._thought = True
                 if stage == "research" and not self._ask_first:       # the owner switched the question off: it searches at once
                     self._searched = True
+                    log_web_now = True
                 self._web_light(stage == "research" and not self._ask_first)
             elif kind == "search_request":
                 live["search_request"] = _search_request(raw)
@@ -1109,6 +1112,9 @@ class ThinkTankController:
                 live["status"] = "failed" if kind == "error" else "busy"
                 ev.update(message=live["error"])
         self._emit(ev)
+        if log_web_now:
+            self._searched = False
+            self._log_egress("thinktank.web", ["process:think-tank"], "unknown")
 
     # -- the network log ----------------------------------------------------
     def _model_hosts(self, routes: list[Any]) -> list[str]:
@@ -1382,6 +1388,10 @@ class ThinkTankController:
         elif proc is not None:
             try:
                 with self._run_io:
+                    if words:
+                        # Log at the approved request, not only at process exit: a crash or stop can't erase the row.
+                        self._log_egress("thinktank.web", ["process:think-tank"], "unknown")
+                        self._searched = False
                     proc.stdin.write(json.dumps({"cmd": "search", "id": request_id, "queries": words}) + "\n")   # type: ignore[union-attr]
                     proc.stdin.flush()                                                                          # type: ignore[union-attr]
             except (OSError, ValueError):
@@ -1404,6 +1414,7 @@ class ThinkTankController:
         except Exception:                          # noqa: BLE001 - an older think-tank
             self._ask_first = False
         self._searched, self._thought, self._run_hosts = False, False, self._hosts(lambda: self.data.routes())
+        self._llm_logged = False
         try:
             self._proc = subprocess.Popen(cmd, cwd=self.data.root, env=_child_env(), stdin=subprocess.PIPE,
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
@@ -1412,6 +1423,11 @@ class ThinkTankController:
             self._live = self._idle()
             raise ValueError(f"the run couldn't start ({type(exc).__name__})") from exc
         proc = self._proc
+        self._llm_logged = bool(self._run_hosts)
+        if self._run_hosts:
+            # A run with an external model route is logged at start (crash/close cannot lose the row).
+            self._log_egress("thinktank.llm", self._run_hosts, "unknown")
+            self._thought = False
         if told is not None:
             try:
                 proc.stdin.write(json.dumps(told) + "\n")          # type: ignore[union-attr]
@@ -1484,8 +1500,9 @@ class ThinkTankController:
         outcome = "ok" if ev["status"] in ("completed", "partial") else "error"
         if searched:
             self._log_egress("thinktank.web", ["process:think-tank"], outcome)
-        if thought:                                # before its first stage a run asked no model
+        if thought and not self._llm_logged:       # before its first stage a run asked no model
             self._log_egress("thinktank.llm", hosts, outcome)
+        self._llm_logged = False
         self._emit(ev)
         if debate:                                 # the owner asked for it: the council takes up the best answers
             try:

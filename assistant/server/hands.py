@@ -24,6 +24,7 @@ talks to the network.
 """
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import json
 import os
@@ -39,6 +40,8 @@ from pathlib import Path
 
 from . import net_log, permissions
 from .config import DATA_DIR, PRIVACY, is_excluded, settings
+
+eyes = permissions._load_rule("screen")       # waiting until the screen shows what she did; the Repls use the same file
 
 
 class HandsError(Exception):
@@ -160,6 +163,8 @@ def private_reason(p: Path) -> str | None:
     for d in H["deny_paths"]:
         if _under(p, _norm(d)):
             return "it is in a private folder"
+    if why := permissions.sensitive.reason(p, allowed=[_norm(d) for d in H["not_private"]]):
+        return why
     if _under(p, HOME) and p != HOME:
         rel = p.relative_to(HOME)
         if rel.parts[0].startswith(".") and not any(_under(rel, Path(a)) for a in H["hidden_allow"]):
@@ -355,6 +360,8 @@ def search(path: str, pattern: str, file_glob: str = "", regex: bool = False, ma
             import regex as engine
             give_up = {"timeout": 1.0}
         except ImportError:              # the laptop's helper has only the standard library, and is a process of its own
+            if re.search(r"\([^()]*[+*?{][^()]*\)[+*?{]|\\[1-9]|\(\?[=!<]", pattern):
+                raise HandsError("that regular expression needs the regex module; use a simpler pattern")
             engine, give_up = re, {}
         try:
             rx = engine.compile(pattern, engine.IGNORECASE)
@@ -709,22 +716,31 @@ def _command_touches_private(command: str, cwd: str = "") -> bool:
     if _CMD_SECRET_RE.search(command):
         return True
     try:
+        base = expand(cwd) if cwd else HOME
+    except HandsError:
+        base = HOME
+    if private_reason(base) is not None:
+        return True
+    if permissions.sensitive.command_touches_private(command, str(base)):
+        return True
+    try:
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    base = expand(cwd) if cwd else HOME
     candidates = [w.strip("'\"(){}[],;<>") for w in words]
     # Paths embedded inside quoted command strings (e.g. python -c ".../etc/...").
     candidates += re.findall(r"(?:~|/)[^\s'\"`;|&)]+", command)
     for tok in candidates:
         if not tok or tok in (".", ".."):
             continue
-        looks_path = ("/" in tok or tok.startswith((".", "~")))
-        if not looks_path:
-            continue
+        low = tok.lower()
+        pathish = ("/" in tok or tok.startswith(("~", ".")) or bool(Path(tok).suffix)
+                   or low.startswith(("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")))
         try:
             p = expand(tok, base)
         except HandsError:
+            continue
+        if not pathish and not p.exists():
             continue
         if private_reason(p) is not None:
             return True
@@ -1073,19 +1089,27 @@ def run_command(command: str, cwd: str = "", confirmed: bool = False, timeout_s:
                     "--expand-environment=no", "--description=Cerys: a command",
                     f"--property=RuntimeMaxSec={timeout}", f"--working-directory={folder}",
                     *[f"--setenv={k}={v}" for k, v in env.items()], "--", *argv]
+    bounded = permissions._load_rule("bounded")
+    def _over(proc):
+        if unit and SYSTEMD_RUN:
+            with contextlib.suppress(Exception):
+                subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, timeout=10)
+        with contextlib.suppress(Exception):
+            proc.kill()
     try:
-        proc = subprocess.run(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                              timeout=timeout + (10 if unit else 0))     # a unit stops itself first (RuntimeMaxSec)
-        code = proc.returncode
-        output = (proc.stdout + proc.stderr).decode("utf-8", errors="replace")
-    except subprocess.TimeoutExpired as e:
+        proc = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except FileNotFoundError:
+        raise HandsError(f"'{shlex.split(command)[0]}' is not installed here")
+    out_b, err_b, code, truncated = bounded.collect(proc, timeout + (10 if unit else 0), cap=256_000, on_exceed=_over)
+    output = (out_b + err_b).decode("utf-8", errors="replace")
+    if truncated:
+        output += "\n[output exceeded 256 KB; the command was stopped]"
+    if code is None:
         if unit and SYSTEMD_RUN:
             subprocess.run(["systemctl", "--user", "stop", unit], capture_output=True, timeout=10)
         code = -1
-        output = ((e.stdout or b"") + (e.stderr or b"")).decode("utf-8", errors="replace")
         output += f"\n[stopped after {timeout} s]"
-    except FileNotFoundError:
-        raise HandsError(f"'{shlex.split(command)[0]}' is not installed here")
     net_log.command(command, folder, code)
     ms = int((time.monotonic() - t0) * 1000)
     return f"$ {command}\n(exit {code}, {ms} ms, in {folder})\n{_clip(output.rstrip()) or '(no output)'}"
@@ -1102,6 +1126,8 @@ def run_command(command: str, cwd: str = "", confirmed: bool = False, timeout_s:
 GUI_WAIT_S = 12.0          # how long open_app/open_url wait for a window to appear
 HANDOFF_GRACE_S = 1.5      # after a launcher exits: how long a new window may still take before we use the open one
 CLOSE_WAIT_S = 3.0         # how long close_window waits for the window to go
+CRASH_WAIT_S = 4.0         # a window that went away: how long its program may take to end, or to show another one
+AGAIN_S = 90               # the same page asked for again within this time: its window comes to the front instead
 COCKPIT_CLASSES = {"cerys-cockpit"}   # Cerys Desktop: the window they talk to her through
 _OPENED: list[dict] = []   # {"address", "app", "t"}: windows she opened or brought up, newest last (memory only)
 _opened_lock = threading.Lock()
@@ -1160,11 +1186,20 @@ def _is_url(target: str) -> bool:
     return bool(re.match(r"(?i)^(https?|mailto|ftp)://", target.strip()))
 
 
-def _spawn_detached(argv: list[str]) -> subprocess.Popen | None:
+def _own_scope(argv: list[str], env: dict[str, str]) -> list[str]:
+    """In a systemd scope of its own (the same process, only its place is another). As a part of cerys.service every window she
+    had opened was closed when the brain was restarted."""
+    if not SYSTEMD_RUN or not shutil.which(argv[0], path=env["PATH"]) or not (Path(env.get("XDG_RUNTIME_DIR", "/nowhere")) / "systemd/private").exists():
+        return argv
+    return [SYSTEMD_RUN, "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--", *argv]
+
+
+def _spawn_detached(argv: list[str], soft: bool = False) -> subprocess.Popen | None:
     """Start a program in their desktop session. Popen with the session env works on any desktop/Hyprland
-    version (Hyprland 0.57 replaced `hyprctl dispatch exec` with Lua dispatchers)."""
+    version (Hyprland 0.57 replaced `hyprctl dispatch exec` with Lua dispatchers). soft: it draws with the processor."""
+    env = _env() | (eyes.without_card() if soft else {})
     try:
-        return subprocess.Popen(argv, cwd=HOME, env=_env(), stdin=subprocess.DEVNULL,
+        return subprocess.Popen(_own_scope(argv, env), cwd=HOME, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     except FileNotFoundError:
         raise HandsError(f"'{argv[0]}' isn't installed here")
@@ -1372,14 +1407,23 @@ def _open_summary(clients: list[dict]) -> str:
     return "Open windows: " + ", ".join(parts) + "."
 
 
-def _remember_opened(c: dict, app: str = "") -> None:
+def _remember_opened(c: dict, app: str = "", url: str = "") -> None:
     addr = str(c.get("address") or "")
     if not addr:
         return
     app = app or _app_name(c)
     with _opened_lock:
         _OPENED[:] = [o for o in _OPENED if o["address"] != addr][-19:]
-        _OPENED.append({"address": addr, "app": app, "t": time.time()})
+        _OPENED.append({"address": addr, "app": app, "t": time.time(), "url": url, "title": c.get("title")})
+
+
+def _open_already(url: str) -> tuple[dict, bool] | None:
+    """The window in which she opened this page a moment ago, and whether it still has the same title. Without this a model that
+    isn't sure whether it worked opens the page again, and again."""
+    with _opened_lock:
+        o = next((o for o in reversed(_OPENED) if o.get("url") == url and time.time() - o["t"] < AGAIN_S), None)
+    c = _client(o["address"]) if o else None
+    return (c, c.get("title") == o["title"]) if c is not None else None
 
 
 def _forget_opened(address: str) -> None:
@@ -2009,8 +2053,57 @@ def _browser_new_window_flag(argv: list[str]) -> bool:
         "brave-browser", "vivaldi-stable", "microsoft-edge"))
 
 
+def _drawn(win: dict, classes: set[str], before: set[str], proc, page: bool) -> tuple[dict | None, str]:
+    """Waits until a new window has drawn itself. A program may put another window in place of its first one (a picture while it
+    starts): then that one counts."""
+    at = [str(win.get("address"))]
+    pid = getattr(proc, "pid", None)
+
+    def window() -> dict | None:
+        clients = _hypr_clients()
+        c = next((c for c in clients if str(c.get("address")) == at[0]), None) or next(
+            (c for c in clients if str(c.get("address")) not in before and (_cls(c) in classes or pid and c.get("pid") == pid)), None)
+        if c is not None:
+            at[0] = str(c.get("address"))
+        return c
+
+    def look() -> tuple[dict | None, str]:
+        return eyes.settle(window, lambda c: _grab(eyes.rect_of(c)), eyes.PAGE_S if page else eyes.APP_S,
+                           eyes.PAGE_STILL_S if page else eyes.STILL_S, eyes.PAGE_MIN_S if page else 0.0, page, work=eyes.Work())
+    now, state = look()
+    deadline = time.monotonic() + CRASH_WAIT_S
+    while state == "gone" and time.monotonic() < deadline and (proc is None or proc.poll() is None):
+        time.sleep(0.2)
+        if window() is not None:
+            now, state = look()
+    return now or win, state
+
+
+def _open_window(argv: list[str], label: str, classes: set[str], existing: list[dict], before: set[str], target: dict | None,
+                 page: bool, soft: bool) -> tuple[dict | None, str, str, str, bool]:
+    """Starts it once. (its window or None, how it got one or why not, what became of it, a note, did it crash?)"""
+    proc = _spawn_detached(argv, soft=True) if soft else _spawn_detached(argv)
+    win, how = _wait_for_window(before, proc, classes, existing)
+    if win is None:
+        return None, how, "", "", False
+    note = ""
+    if target is not None and not target.get("current") and _ws(win) != target.get("name"):
+        try:
+            win = _move_window_to_workspace(win, target["name"])
+            if how == "existing":
+                note = f" (it was already open; moved it to workspace {target['name']})"
+        except HandsError:
+            pass
+    try:
+        win = _focus(win)
+    except HandsError:
+        pass
+    win, state = _drawn(win, classes, before, proc, page)
+    return win, how, state, note, state == "gone" and proc is not None and proc.poll() not in (None, 0)
+
+
 def _launch(argv: list[str], label: str, classes: set[str], reuse: bool, page: str = "",
-            workspace: str = "", target: dict | None = None) -> str:
+            workspace: str = "", target: dict | None = None, url: str = "") -> str:
     """Start argv (or, with reuse on the current workspace, switch to the app's open window) and
     report what really happened on screen. page: the site name when this opens a web page.
     By default the window is created on the closest fresh (empty) workspace."""
@@ -2034,36 +2127,36 @@ def _launch(argv: list[str], label: str, classes: set[str], reuse: bool, page: s
             return (f"{label} was already open on workspace {target['name']}, so I brought it to the front: "
                     f"{_label(c)}, {_workspace_phrase(target, c)}.")
     before = {str(c.get("address")) for c in clients}
-    proc = _spawn_detached(argv)
-    win, how = _wait_for_window(before, proc, classes, existing)
+    free = eyes.card_free_mib()
+    full = free is not None and free < eyes.ROOM_MIB
+    can_soft = not existing and bool(eyes.without_card())      # a copy that is running already opens the window itself
+    soft = can_soft and full and (bool(page) or not classes.isdisjoint(_BROWSERS))
+    for tries in (1, 2):
+        win, how, state, moved_note, crashed = _open_window(argv, label, classes, existing, before, target, bool(page), soft)
+        if not crashed or tries == 2 or soft or not can_soft:
+            break
+        soft = True                 # it crashed: once more, without the graphics card
     if win is None:
         if how != "timeout":
             raise HandsError(f"{label} didn't open: {how}")
         return (f"I started {label}, but no window has shown up after {int(GUI_WAIT_S)} seconds. It may still be "
                 "loading: check the window list in a moment instead of starting it again.")
-    moved_note = ""
-    if target is not None and not target.get("current") and _ws(win) != target.get("name"):
-        try:
-            win = _move_window_to_workspace(win, target["name"])
-            if how == "existing":
-                moved_note = f" (it was already open; moved it to workspace {target['name']})"
-        except HandsError:
-            pass
-    try:
-        win = _focus(win)
-    except HandsError:
-        pass
-    _remember_opened(win, label)
+    if crashed or state == "gone" and full:
+        raise HandsError(eyes.crashed(label, tries, free))
+    if state == "gone":
+        return f"{label} opened, but its window was closed again right away. The program itself didn't report an error."
+    _remember_opened(win, label, url)
+    tail = moved_note + eyes.said(state, soft, eyes.PAGE_S if page else eyes.APP_S)
     where = _workspace_phrase(target, win) if target is not None else f"workspace {_ws(win)}"
     if page and how == "existing" and not moved_note:
         return (f"Opened {page} in a new tab of the {label} window that was already open, now in front: "
-                f"{_label(win)}, {where}.")
+                f"{_label(win)}, {where}.{tail}")
     if page:
-        return f"Opened {page} in {label}, now in front: {_label(win)}, {where}.{moved_note}"
+        return f"Opened {page} in {label}, now in front: {_label(win)}, {where}.{tail}"
     if how == "existing":
         return (f"{label} was already open, so it went to that window, now in front: {_label(win)}, "
-                f"{where}.{moved_note}")
-    return f"{label} is open and in front: {_label(win)}, {where}.{moved_note}"
+                f"{where}.{tail}")
+    return f"{label} is open and in front: {_label(win)}, {where}.{tail}"
 
 
 _BROWSER_ALIASES = frozenset({"browser", "thebrowser", "mybrowser", "webbrowser", "defaultbrowser"})
@@ -2084,7 +2177,9 @@ def app_kind(target: str) -> str:
         words = (target or "").split()
     if words and _runs_as_admin(words, target):
         return "refuse"
-    return "confirm" if permissions.is_hard_floor(target or "") else ""
+    if permissions.is_hard_floor(target or "") or _command_touches_private(target or "") or permissions.freedom.guards_itself(target or ""):
+        return "confirm"
+    return ""
 
 
 def open_app(target: str, new_window: bool = False, workspace: str = "") -> str:
@@ -2149,6 +2244,11 @@ def open_url(url: str, workspace: str = "") -> str:
     url = (url or "").strip()
     if not _is_url(url):
         raise HandsError("only http(s) URLs can be opened here")
+    site = re.sub(r"(?i)^[a-z]+://", "", url).split("/")[0][:60] or "the page"
+    if not workspace and _hyprland_ok() and (found := _open_already(url)):
+        c = _focus(found[0])
+        return (f"{site} is still open from a moment ago, now in front: {_label(c)}, workspace {_ws(c)}.{eyes.said('ready' if found[1] else '')} "
+                "(Not opened a second time; pass workspace='current' if they want one more.)")
     workspace = _consume_workspace_hint(workspace)
     browser = _default_browser()
     if not browser:
@@ -2163,10 +2263,9 @@ def open_url(url: str, workspace: str = "") -> str:
         argv = argv + [url]
     else:
         argv, label, classes = [xdg, url], "the browser", {str(b) for b in _BROWSERS}
-    site = re.sub(r"(?i)^[a-z]+://", "", url).split("/")[0][:60] or "the page"
     ok = False
     try:
-        opened = _launch(argv, label, classes, reuse=False, page=site, workspace=workspace, target=target)
+        opened = _launch(argv, label, classes, reuse=False, page=site, workspace=workspace, target=target, url=url)
         ok = True
         return opened
     finally:
@@ -2193,6 +2292,56 @@ _KEYSYMS = {"Return", "Escape", "Tab", "BackSpace", "Delete", "Up", "Down", "Lef
 
 def _wtype() -> str | None:
     return shutil.which("wtype", path=_env()["PATH"])
+
+
+def _grab(rect: tuple[int, int, int, int] | None, scale: float = 0) -> bytes | None:
+    """A small copy of a part of the screen, for comparing only: it stays in memory (scripts/screen.py)."""
+    try:
+        return eyes.grab(_binary("grim"), rect, _env(), scale or eyes.SCALE) if rect else None
+    except HandsError:
+        return None
+
+
+def _front() -> dict | None:
+    return next((c for c in _hypr_clients() if _is_focused(c)), None) if _hyprland_ok() else None
+
+
+def _is_browser(c: dict | None) -> bool:
+    return bool(c) and _cls(c) in _BROWSERS
+
+
+class _Watch:
+    """What typing, keys or a click did to the window in front: `with _Watch() as w: ...`, then w.said()."""
+    WAIT_S, PAGE_WAIT_S = 1.5, 4.0
+
+    def __enter__(self) -> "_Watch":
+        try:
+            self.front = _front()
+        except HandsError:                   # looking on is no reason to fail
+            self.front = None
+        self.rect = eyes.rect_of(self.front)
+        self.before = _grab(self.rect, 0.5)
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        return None
+
+    def said(self) -> str:
+        """What the action did, checked at once (no settle after every click or key): nothing, or another page or window is there now."""
+        if self.before is None:
+            return ""
+        try:
+            now = _front()
+        except HandsError:
+            return ""
+        if not now:
+            return ""
+        if now.get("address") != self.front.get("address"):
+            return f" {_label(now)} is in front now."
+        if now.get("title") != self.front.get("title"):
+            return f" The window now shows: {_label(now)}."
+        after = _grab(eyes.rect_of(now) or self.rect, 0.5)
+        return " " + eyes.UNCHANGED if after == self.before else ""
 
 
 def _input_target(window: str = "") -> str:
@@ -2229,8 +2378,9 @@ def type_text(text: str, window: str = "") -> str:
     if not wt and not ydotool:
         raise HandsError("typing needs wtype or ydotool installed (sudo pacman -S wtype)")
     where = _input_target(window)
-    _type_raw(text, wt, ydotool)
-    return f"Typed {len(text)} characters into {where}."
+    with _Watch() as watch:
+        _type_raw(text, wt, ydotool)
+    return f"Typed {len(text)} characters into {where}.{watch.said()}"
 
 
 def _type_raw(text: str, wt: str | None, ydotool: str | None = None) -> None:
@@ -2299,15 +2449,16 @@ def press_keys(keys: str, window: str = "") -> str:
         else:
             steps.append(seg)
     where = _input_target(window)
-    for step in steps:
-        if isinstance(step, list):
-            r = _run_gui([wt, *step], timeout=30)
-            if r.returncode != 0:
-                raise HandsError((r.stderr or "wtype failed").strip()[:300])
-        else:
-            _type_raw(step, wt)
+    with _Watch() as watch:
+        for step in steps:
+            if isinstance(step, list):
+                r = _run_gui([wt, *step], timeout=30)
+                if r.returncode != 0:
+                    raise HandsError((r.stderr or "wtype failed").strip()[:300])
+            else:
+                _type_raw(step, wt)
     done = [seg if _is_key(seg) else f"typed {seg!r}" for seg in segments]
-    return f"Pressed {', '.join(done)} in {where}."
+    return f"Pressed {', '.join(done)} in {where}.{watch.said()}"
 
 
 # --- the mouse ----------------------------------------------------------------------------------------
@@ -2502,12 +2653,14 @@ def click(button: str = "left", x=None, y=None, count: int = 1, screen: str = ""
         where = f" at {px},{py} on the screenshot ({label}, desktop pixel {sx},{sy})"
         time.sleep(0.06)        # let the hover/focus update before the button press
     clicks = max(1, min(int(count or 1), 5))
-    for i in range(clicks):
-        r = _run_gui([ydotool, "click", code])
-        if r.returncode != 0:
-            raise HandsError(" ".join((r.stderr or r.stdout or "ydotool click failed").split())[:300])
-        if i + 1 < clicks:
-            time.sleep(0.04)
+    with _Watch() as watch:
+        for i in range(clicks):
+            r = _run_gui([ydotool, "click", code])
+            if r.returncode != 0:
+                raise HandsError(" ".join((r.stderr or r.stdout or "ydotool click failed").split())[:300])
+            if i + 1 < clicks:
+                time.sleep(0.04)
+    changed = watch.said()
     front = ""
     if _hyprland_ok():
         try:
@@ -2516,6 +2669,8 @@ def click(button: str = "left", x=None, y=None, count: int = 1, screen: str = ""
             front = f" {_label(c)} is in front now." if c else ""
         except HandsError:
             front = ""
+    if changed.strip() == eyes.UNCHANGED:
+        front += changed + (" " + eyes.closer(x, y) if where and not region and not _LAST_SHOT.get("region") and label != "all screens" else "")
     return f"Clicked {button}{where}.{front}"
 
 
@@ -2558,6 +2713,16 @@ def _monitors() -> list[dict]:
         return []
 
 
+def _until_drawn(mon: dict | None) -> None:
+    """A picture of a page that is still loading is of no use to her, and she needs seconds to read it: wait for the page."""
+    front = _front()
+    if mon is None or front is None:
+        return
+    page = _is_browser(front)
+    eyes.settle(lambda: _front(), lambda c: _grab(eyes.rect_of(c) or _mon_rect(mon)), _Watch.PAGE_WAIT_S if page else _Watch.WAIT_S,
+                eyes.STILL_S, page=page, fill=page, work=eyes.Work() if page else None)
+
+
 def screenshot(path: str = "", monitor: str = "", region: str = "") -> str:
     """Take a screenshot (default: the focused monitor, or `monitor` by name / 'all'; `region`
     x,y,width,height in 0-1000 zooms into part of one monitor), saved owner-only."""
@@ -2587,6 +2752,7 @@ def screenshot(path: str = "", monitor: str = "", region: str = "") -> str:
         if mon is None:
             raise HandsError("I need a single monitor for a zoomed region, and Hyprland didn't tell me the "
                              "focused monitor; pass its name")
+    _until_drawn(mon)
     r = None
     if mon is not None:
         r = _run_gui([grim, "-o", str(mon.get("name", "")), str(out)], timeout=15)
@@ -2651,9 +2817,15 @@ def screenshot(path: str = "", monitor: str = "", region: str = "") -> str:
 # --- audit log ----------------------------------------------------------------------------------------
 
 def audit(host: str, tool: str, target: str, outcome: str, ms: int = 0) -> None:
-    """One owner-only line per action: when, where, what, how it went. Never file contents or output."""
-    rec = {"t": round(time.time(), 3), "host": host, "tool": tool, "target": str(target)[:400],
-           "outcome": outcome[:200], "ms": ms}
+    """One owner-only line per action: when, where, what, how it went. Never file contents or output; secrets redacted."""
+    try:
+        redactor = permissions._load_rule("redact_rule")
+        target_text = redactor.redact(str(target))
+        outcome_text = redactor.redact(str(outcome))
+    except Exception:
+        target_text, outcome_text = str(target), str(outcome)
+    rec = {"t": round(time.time(), 3), "host": host, "tool": tool, "target": target_text[:400],
+           "outcome": outcome_text[:200], "ms": ms}
     with _audit_lock:
         AUDIT_PATH.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(AUDIT_PATH, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)

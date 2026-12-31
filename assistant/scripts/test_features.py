@@ -788,6 +788,16 @@ def test_jobs() -> None:
     res = asyncio.run(tools.run("start_job", {"project": "demo", "agent": "claude", "prompt": "no"}, None))
     check(client.post(f"/api/pending/{res[3]}/cancel", headers=H).status_code == 200, "cancel a pending action")
     check(db.get_pending(res[3])["status"] == "cancelled", "pending action is cancelled")
+    # an expired card disappears from the list and stays denied; cancelling it again is a no-op
+    old = time.time() - settings["privacy"]["pending_hours"] * 3600 - 5
+    db._q("UPDATE pending_actions SET status='pending', created=? WHERE id=?", (old, res[3]))
+    check(not any(x["id"] == res[3] for x in client.get("/api/pending", headers=H).json()["items"]),
+          "expired pending actions are not listed")
+    r_exp = client.post(f"/api/pending/{res[3]}/confirm", headers=H)
+    check(r_exp.status_code == 410, "an expired card confirms as gone (410)", r_exp.text[:120])
+    r_can = client.post(f"/api/pending/{res[3]}/cancel", headers=H)
+    check(r_can.status_code == 200 and r_can.json().get("status") == "expired",
+          "cancelling an expired card is an idempotent success", r_can.text[:120])
 
     # Cerys as a third agent: private config (same model, no desktop memory/keys), own peer name.
     cfg = (TMP / jobs.CERYS_DESK_SETTINGS).parent        # Cerys: the desk's config

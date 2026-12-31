@@ -1,8 +1,9 @@
 """Speech-to-text with faster-whisper on CPU. iOS uploads audio/mp4 (AAC); ffmpeg decodes it.
 
-Tap-to-talk audio has to be decoded from a seekable file (iOS puts the MP4 index at the end).
-The file is unlinked immediately after it is written and ffmpeg reads it through the still-open
-descriptor, so there is no path on disk for the recording. Voice chat never touches the disk.
+Tap-to-talk audio has to be decoded from a seekable file (iOS puts the MP4 index at the end). On
+Linux it lives in an anonymous memfd (memory only), passed to ffmpeg as /proc/self/fd/N; the upload
+body is parsed in memory too, so the recording is never written to disk. (Only on a non-Linux host
+without memfd does it fall back to a temp file, unlinked immediately.)
 
 Hands-free voice chat also gets context and a small local fixer (the same ideas as Claude Code's
 coding-tuned dictation): the previous exchange and common names are passed as Whisper's initial
@@ -22,13 +23,42 @@ from pathlib import Path
 import numpy as np
 
 from . import net_log
-from .config import ROOT, settings
+from .config import ROOT, allow_model_downloads, settings, voice_enabled
 
 log = logging.getLogger("assistant.stt")
 C = settings["stt"]
 _model = None
 _lock = threading.Lock()
 _transcribe_lock = threading.Lock()     # one transcription at a time (speculative and final share the model)
+
+
+def _pins():
+    spec = importlib.util.spec_from_file_location("server_model_pins", ROOT / "scripts" / "model_pins.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _model_path():
+    """Verified pinned model path; downloads only when the owner explicitly allowed it."""
+    pins = _pins()
+    pin = pins.WHISPER
+    if C.get("model") != "small.en":
+        # Other sizes/configs are still allowed from a local verified cache path, never as an unpinned download.
+        raise ValueError(f"speech model {C.get('model')!r} has no pinned manifest; use small.en or a local model folder")
+    path = pins.cached(pin)
+    if path is not None:
+        return path
+    if not allow_model_downloads():
+        raise ValueError("the speech model isn't installed. Run assistant/scripts/setup_server.sh with voice, "
+                         "or set [stt] allow_model_download = true explicitly.")
+    ok = False
+    try:
+        path = pins.fetch(pin)
+        ok = True
+        return path
+    finally:
+        net_log.request("https://huggingface.co", "cerys.model_download", 0, ok, data_class="internal")
 
 
 def _get_model():
@@ -38,48 +68,63 @@ def _get_model():
             from faster_whisper import WhisperModel
             t = time.monotonic()
             opts = dict(device="cpu", compute_type=C["compute_type"], cpu_threads=C["cpu_threads"])
-            try:
-                # Local cache only: no request to huggingface.co on every start.
-                _model = WhisperModel(C["model"], local_files_only=True, **opts)
-            except Exception:
-                log.info("whisper %s is not downloaded yet; fetching it once from Hugging Face", C["model"])
-                ok = False
-                try:
-                    _model = WhisperModel(C["model"], **opts)
-                    ok = True
-                finally:
-                    net_log.request("https://huggingface.co", "cerys.model_download", 0, ok, data_class="internal")
+            path = _model_path()
+            _model = WhisperModel(str(path), local_files_only=True, **opts)
             log.info("whisper %s loaded in %.1fs", C["model"], time.monotonic() - t)
         return _model
 
 
 def preload() -> None:
-    threading.Thread(target=_get_model, daemon=True).start()
+    if not voice_enabled():
+        return
+    def load():
+        try:
+            _get_model()
+        except Exception as exc:  # noqa: BLE001 - a missing/opted-out model must not crash startup
+            log.info("speech model not preloaded: %s", exc)
+    threading.Thread(target=load, daemon=True).start()
 
 
 def _decode(data: bytes) -> np.ndarray:
     # MP4 from iOS keeps its index at the end, so ffmpeg needs a seekable file, not a pipe.
-    # The file is unlinked before ffmpeg opens it: it is then reachable only through this
-    # process's descriptor (/proc/self/fd/N), not by any path on disk.
-    fd, path = tempfile.mkstemp(prefix="assistant-", suffix=".audio")
-    try:
-        with os.fdopen(fd, "wb", closefd=False) as f:
-            f.write(data)
-            f.flush()
-        os.unlink(path)
-        src, pass_fds = f"/proc/self/fd/{fd}", (fd,)
-        if not os.path.exists(src):          # non-Linux fallback: read the file normally
-            src, pass_fds = path, ()
-        proc = subprocess.run(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", src,
-             "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
-            capture_output=True, timeout=60, pass_fds=pass_fds)
-    finally:
-        os.close(fd)
+    # On Linux: an anonymous memfd holds the bytes in memory only; ffmpeg reads it through
+    # /proc/self/fd/N. Never a path on disk (and no unlinked temp blocks left behind).
+    path = None
+    if hasattr(os, "memfd_create"):
+        fd = os.memfd_create("cerys-audio", 0)
         try:
+            view = memoryview(data)
+            while view:
+                written = os.write(fd, view)
+                view = view[written:]
+            os.lseek(fd, 0, os.SEEK_SET)
+            src, pass_fds = f"/proc/self/fd/{fd}", (fd,)
+            if not os.path.exists(src):
+                raise OSError("no /proc/self/fd")
+            proc = subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", src,
+                 "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                capture_output=True, timeout=60, pass_fds=pass_fds)
+        finally:
+            os.close(fd)
+    else:
+        # Non-Linux fallback only (the app's supported host is Linux).
+        fd, path = tempfile.mkstemp(prefix="assistant-", suffix=".audio")
+        try:
+            with os.fdopen(fd, "wb", closefd=False) as f:
+                f.write(data)
+                f.flush()
             os.unlink(path)
-        except FileNotFoundError:
-            pass
+            proc = subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path,
+                 "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                capture_output=True, timeout=60)
+        finally:
+            os.close(fd)
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
     if proc.returncode != 0:
         raise ValueError("could not decode audio: " + proc.stderr.decode()[-200:])
     return np.frombuffer(proc.stdout, dtype=np.float32)

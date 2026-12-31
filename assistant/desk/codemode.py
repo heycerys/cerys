@@ -69,8 +69,73 @@ class _Validator(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+class _BoundOps(ast.NodeTransformer):
+    """Replace unbounded operators with checked helpers (runs after validation)."""
+    _NAMES = {ast.Pow: "_cerys_pow", ast.LShift: "_cerys_lshift", ast.RShift: "_cerys_rshift", ast.Mult: "_cerys_mult"}
+
+    def visit_BinOp(self, node):
+        self.generic_visit(node)
+        name = self._NAMES.get(type(node.op))
+        if not name:
+            return node
+        call = ast.Call(func=ast.Name(id=name, ctx=ast.Load()), args=[node.left, node.right], keywords=[])
+        return ast.copy_location(call, node)
+
+
 def _validate_tree(tree) -> None:
     _Validator().visit(tree)
+    tree.body = [_BoundOps().visit(stmt) for stmt in tree.body]
+    ast.fix_missing_locations(tree)
+
+
+_BIT_CAP = 8192
+_SEQ_CAP = 200_000
+
+
+def _cerys_pow(a, b):
+    if isinstance(a, int) and isinstance(b, int):
+        if b >= 0 and abs(a) > 1 and b * max(1, abs(a).bit_length()) > _BIT_CAP:
+            raise OverflowError("exponent too large in execute")
+        if b < 0 and not a:
+            raise ZeroDivisionError("0 cannot be raised to a negative power")
+        return a ** b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        if abs(b) > 10_000:
+            raise OverflowError("exponent too large in execute")
+        return a ** b
+    raise TypeError("unsupported operands for **")
+
+
+def _cerys_lshift(a, b):
+    if not isinstance(a, int) or not isinstance(b, int) or b < 0:
+        raise TypeError("shift needs non-negative integers")
+    if b > _BIT_CAP or abs(a).bit_length() + b > _BIT_CAP:
+        raise OverflowError("shift too large in execute")
+    return a << b
+
+
+def _cerys_rshift(a, b):
+    if not isinstance(a, int) or not isinstance(b, int) or b < 0:
+        raise TypeError("shift needs non-negative integers")
+    if b > _BIT_CAP:
+        raise OverflowError("shift too large in execute")
+    return a >> b
+
+
+def _cerys_mult(a, b):
+    if isinstance(a, int) and isinstance(b, int):
+        if abs(a).bit_length() + abs(b).bit_length() > _BIT_CAP:
+            raise OverflowError("number too large in execute")
+        return a * b
+    if isinstance(a, (str, bytes, list, tuple, dict, set)) and isinstance(b, int):
+        if abs(b) * max(1, len(a)) > _SEQ_CAP:
+            raise OverflowError("repeated value too large in execute")
+        return a * b
+    if isinstance(b, (str, bytes, list, tuple, dict, set)) and isinstance(a, int):
+        if abs(a) * max(1, len(b)) > _SEQ_CAP:
+            raise OverflowError("repeated value too large in execute")
+        return b * a
+    return a * b
 
 
 def _safe_range(*args):
@@ -185,6 +250,10 @@ def run(code: str, invoke, parallel_safe=None) -> str:
         "range": _safe_range,
         "to_json": _to_json_action,
         "from_json": lambda text: json.loads(text),
+        "_cerys_pow": _cerys_pow,
+        "_cerys_lshift": _cerys_lshift,
+        "_cerys_rshift": _cerys_rshift,
+        "_cerys_mult": _cerys_mult,
     }
     env = {
         "__builtins__": safe_builtins,

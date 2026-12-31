@@ -3,7 +3,9 @@
 # has to compile them. It needs Docker and the internet, and sends nothing.
 #   scripts/build-release.sh FOLDER        the archive and its checksum, in that folder
 # It is built in Ubuntu 22.04, the oldest system with WebKitGTK 4.1; what is newer can run it. Each tool is one exact version, checked by its sum.
-# The same commit gives the same archive, bit for bit: build it yourself and compare. Her voice and the sound decoder aren't in it (docs/LICENCES.md).
+# The source, Node, Rust and Nim are pinned; apt packages in the build image are not version-pinned yet, so the same commit is
+# reproducible only while the Ubuntu mirrors serve the same package versions. An SBOM of the apt packages is written beside the archive.
+# Her voice and the sound decoder aren't in it (docs/LICENCES.md).
 # It leaves a Docker image (cerys-build) and a volume with downloads (cerys-build-cache); both can be deleted.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -12,7 +14,7 @@ cd "$(dirname "$0")/.."
 mkdir -p "$1"; OUT=$(cd "$1" && pwd)
 VERSION=$(sed -n 's/^VERSION = "\([0-9][0-9A-Za-z.-]*\)"$/\1/p' shared/version.py); [ -n "$VERSION" ]
 EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}
-[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || echo "build: this folder has changes that aren't committed; they go into the archive too" >&2
+[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || { echo "build: this folder has changes that aren't committed; commit them first (the archive is built from HEAD)" >&2; exit 1; }
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/cerys-build.XXXXXX"); trap 'rm -rf "${WORK:?}"' EXIT
 eval "$(grep -E '^(NODE|NIM)_(VERSION|SHA_x86_64)=[0-9a-f.]+$' install.sh)"          # the same ones the installer uses
 
@@ -41,7 +43,7 @@ IMAGE=cerys-build:$(sha256sum < "$WORK/Dockerfile" | cut -c1-12)
 docker image inspect "$IMAGE" >/dev/null 2>&1 || { echo "build: the tools (once, a few minutes)"; docker build --progress=plain -t "$IMAGE" - < "$WORK/Dockerfile" > "$WORK/image.txt" 2>&1 || { grep -v '^#[0-9]* sha256\|^$' "$WORK/image.txt" | tail -40 >&2; exit 1; }; }
 
 NAME=cerys-desktop-$VERSION
-mkdir -p "$WORK/in/$NAME"; git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$WORK/in/$NAME"
+mkdir -p "$WORK/in/$NAME"; git archive --format=tar HEAD | tar -xf - -C "$WORK/in/$NAME"
 cat > "$WORK/in/build.sh" <<'B'
 set -euo pipefail
 export CARGO_HOME=/cache/cargo npm_config_cache=/cache/npm npm_config_update_notifier=false SOURCE_DATE_EPOCH=$EPOCH
@@ -51,7 +53,7 @@ all() { local bad=0 p; for p in "$@"; do wait "$p" || bad=1; done; [ $bad = 0 ];
 NIM_PACKAGES=(/opt/nim-packages/*/src); NIM_PACKAGES=("${NIM_PACKAGES[@]/#/--path:}")
 nimc() { nim c -d:release --hints:off --warnings:off --noNimblePath "${NIM_PACKAGES[@]}" --passL:-s --nimcache:"/tmp/nim-$1" -o:"$2" "$3"; }
 quietly packages-pages npm --prefix $A/ui ci --ignore-scripts --no-audit --no-fund & a=$!
-quietly packages-tauri npm --prefix $A ci --no-audit --no-fund & b=$!
+quietly packages-tauri npm --prefix $A ci --ignore-scripts --no-audit --no-fund & b=$!
 quietly crates cargo fetch --locked --manifest-path $A/src-tauri/Cargo.toml & c=$!
 quietly kernel nimc kernel cerys-kernel/bin/cerysd cerys-kernel/src/cerysd.nim & d=$!
 quietly editor nimc editor apps/editor/editorcore/bin/cerys-edit apps/editor/editorcore/src/editorapp.nim & e=$!
@@ -67,6 +69,8 @@ cd "/pack/$NAME"
 { echo "# $VERSION $(uname -m) $(getconf GNU_LIBC_VERSION | cut -d' ' -f2)"; find "${MADE[@]}" $A/ui/dist -type f | LC_ALL=C sort | xargs -d '\n' sha256sum; } > ready-made.txt
 cd /pack; FILE=$NAME-linux-$(uname -m).tar.xz        # one time for every file: the pages aren't older than what they are made from, and two builds are the same
 LC_ALL=C tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner --mode=u+rwX,go+rX,go-w -cf - "$NAME" | xz -6 -T4 > "/out/$FILE"
-cd /out; sha256sum "$FILE" > SHA256SUMS; chown "$OWNER" "$FILE" SHA256SUMS; ls -l "$FILE"; cat SHA256SUMS
+cd /out; sha256sum "$FILE" > SHA256SUMS
+dpkg-query -W -f='${Package}=${Version}\n' | LC_ALL=C sort > SBOM-apt.txt
+chown "$OWNER" "$FILE" SHA256SUMS SBOM-apt.txt; ls -l "$FILE"; cat SHA256SUMS
 B
 docker run --rm -e NAME="$NAME" -e VERSION="$VERSION" -e EPOCH="$EPOCH" -e OWNER="$(id -u):$(id -g)" -v "$WORK/in:/in:ro" -v "$OUT:/out" -v cerys-build-cache:/cache "$IMAGE" bash /in/build.sh

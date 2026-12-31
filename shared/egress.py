@@ -182,12 +182,12 @@ def validate_destination(value: object) -> str:
     return text.lower()
 
 
-def destination_from_url(url: object) -> str:
+def destination_from_url(url: object, *, allow_credentials: bool = False) -> str:
     """The ledger form of a URL: host:port, no path, query or credentials."""
     parts = urlsplit(str(url or ""))
     if parts.scheme.lower() not in ("http", "https"):
         raise EgressError("only http/https URLs have an egress destination")
-    if parts.username or parts.password:
+    if (parts.username or parts.password) and not allow_credentials:
         raise EgressError("URLs with credentials are not ledgerable")
     host = (parts.hostname or "").lower().strip(".")
     if not host:
@@ -205,7 +205,7 @@ def is_loopback(destination: object) -> bool:
         host = text[1:].split("]", 1)[0]
     else:
         host = text.rpartition(":")[0]
-    if host in ("localhost", "0.0.0.0"):
+    if host == "localhost":
         return True
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -348,6 +348,8 @@ def record(
             written += os.write(fd, payload[written:])
     finally:
         os.close(fd)
+    if key is not None:
+        seal_legacy(key, root=directory)
     _prune_if_needed(directory)
     return row
 
@@ -395,13 +397,52 @@ def _ledger_files(directory: Path, pattern: re.Pattern = _DAY_RE,
     return rows
 
 
-def _prune_if_needed(directory: Path) -> None:
+def _prune_if_needed(directory: Path) -> None:  # noqa: F811
+    cutoff = _now() - timedelta(days=MAX_DAYS)
     for pattern in (_DAY_RE, _MISSED_RE):
-        for _, path in _ledger_files(directory, pattern)[MAX_FILES:]:
+        for index, (moment, path) in enumerate(_ledger_files(directory, pattern)):
+            if index >= MAX_FILES or moment < cutoff:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+
+
+def seal_legacy(key: bytes, *, root: Path | str | None = None) -> int:
+    """Seal any plaintext legacy rows in place when the state key is unlocked. Returns files rewritten."""
+    directory = Path(root).expanduser() if root is not None else ledger_dir()
+    rewritten = 0
+    for _moment, path in _ledger_files(directory):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            raw = path.read_bytes()
+        except OSError:
+            continue
+        lines = raw.splitlines()
+        if not lines or all(line.startswith(SEALED_PREFIX.encode()) for line in lines if line.strip()):
+            continue
+        out = bytearray()
+        for line in lines:
+            if not line.strip():
+                continue
+            out += (line if line.startswith(SEALED_PREFIX.encode()) else _seal_line(key, line)) + b"\n"
+        tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}-{secrets.token_hex(4)}")
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(out)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
+            os.chmod(path, 0o600)
+            rewritten += 1
+        except OSError:
             try:
-                path.unlink()
+                tmp.unlink()
             except OSError:
                 pass
+    return rewritten
 
 
 def prune(*, days: int = MAX_DAYS, keep: int = MAX_FILES,
@@ -478,6 +519,8 @@ def read_events(*, days: int = 14, limit: int = 500,
             raise EgressError("data class is invalid") from exc
     directory = Path(root).expanduser() if root is not None else ledger_dir()
     key, locked = _seal_state()
+    if key is not None:
+        seal_legacy(key, root=directory)
     rows: list[dict[str, Any]] = []
     for _, path in _ledger_files(directory)[:days]:
         try:
@@ -496,6 +539,8 @@ def read_events(*, days: int = 14, limit: int = 500,
                             "egress ledger is encrypted and no state key is available")
                     payload = json.loads(_open_line(key, line).decode("utf-8"))
                 else:
+                    if locked:
+                        continue            # legacy plaintext rows stay hidden while the ledger is encrypted+locked
                     payload = json.loads(line)
             except EgressError:
                 raise

@@ -33,8 +33,18 @@ class CoreWidget : AppWidgetProvider() {
 class TapActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if (MainActivity.current?.talkFromHome() != true) {
-            startActivity(Intent(this, MainActivity::class.java).setAction(MainActivity.TALK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Non-exported: only our own widgets/notifications reach this trampoline. Signal MainActivity through
+        // the static handoff (not an intent extra), so another app's explicit intent cannot forge an action.
+        val action = intent.action ?: MainActivity.TALK
+        if (action == MainActivity.TALK && MainActivity.current?.talkFromHome() == true) {
+            finish(); return
+        }
+        val live = MainActivity.current
+        if (live != null) {
+            live.handleWidgetAction(action)
+        } else {
+            MainActivity.pendingWidgetAction = action
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         finish()
     }
@@ -139,6 +149,6 @@ object Widgets {
 
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     private fun talk(context: Context) = PendingIntent.getActivity(context, 0, Intent(context, TapActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION), FLAGS)
-    private fun open(context: Context, action: String) = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS)
+    private fun open(context: Context, action: String) = PendingIntent.getActivity(context, action.hashCode(), Intent(context, TapActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION), FLAGS)
     private fun say(context: Context, action: String) = PendingIntent.getService(context, 0, Intent(context, VoiceService::class.java).setAction(action), FLAGS)
 }

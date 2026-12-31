@@ -62,6 +62,9 @@ uncovered endpoint) before spending either and calling the sandbox with
 `allowNetwork = true`. A refusal spends neither the receipt nor a token use, and
 the audit trail records only the receipt id, token ids, `scope_hash` and
 `net_resource` hash — never the raw host, target or argv.
+The declared endpoints, rate and scope are an approval declaration, not a packet
+filter: the run gets a network namespace and the ledger records the declared
+endpoints after it. A determined program is not stopped from reaching another host.
 
 ## Test
 

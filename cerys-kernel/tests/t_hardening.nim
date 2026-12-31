@@ -27,8 +27,8 @@ block:
   let told = getEnv("XDG_RUNTIME_DIR")
   let (sessions, memory, uid) = (dir / "run-user", dir / "shm", $int(getuid()))
   delEnv("XDG_RUNTIME_DIR")
-  check("without a memory folder the key stays in the state folder",
-        runtimeKeyPath(dir / "state", sessions, memory) == dir / "state" / "state.key")
+  check("without a memory folder the key is refused, never written on disk",
+        runtimeKeyPath(dir / "state", sessions, memory) == "")
   createDir(memory)
   check("else it is kept in memory",
         runtimeKeyPath(dir / "state", sessions, memory) == memory / ("cerys-desktop-" & uid) / "state.key")
@@ -79,11 +79,27 @@ a, b = socket.socketpair(); a.send(b"x"); print(b.recv(1).decode())"""],
     createDir(secret)
     writeFile(secret / "key", "topsecret")
     writeFile(dir / "open.txt", "fine")
+    writeFile(secret / "also.txt", "also-private")
+    # Explicit allowlist: an unrelated home/temp file is not readable unless its folder is cwd/granted.
+    let outside = sandbox.run(shell("cat " & dir / "open.txt" & "; cat " & secret / "key"),
+                            allowNetwork = true, limits = limits, private = @[secret])
+    check("a file outside the allowlist can't be read", outside.returncode != 0 and
+          "fine" notin outside.stdout and "topsecret" notin outside.stdout,
+          outside.stdout & outside.stderr)
+    # Its folder as cwd: ordinary files work, the private subfolder stays out.
     let files = sandbox.run(shell("cat " & dir / "open.txt" & "; cat " & secret / "key"),
-                          allowNetwork = true, limits = limits, private = @[secret])
-    check("a private folder can't be read", files.stdout == "fine" and files.returncode != 0,
+                          cwd = dir, allowNetwork = true, limits = limits, private = @[secret])
+    check("cwd is readable but a private folder inside it isn't",
+          files.stdout == "fine" and files.returncode != 0 and "topsecret" notin files.stdout,
           files.stdout & files.stderr)
     check("the result says files are confined", files.filesConfined)
+    # Secret-named files in the app tree are not covered by its read-only rule.
+    let appSecret = dir / "secrets.toml"
+    writeFile(appSecret, "token=should-not-be-readable")
+    let app = sandbox.run(shell("cat " & appSecret), cwd = dir, allowNetwork = true,
+                        limits = limits, private = @[secret])
+    check("secret files in a granted tree stay hidden",
+          "should-not-be-readable" notin app.stdout, app.stdout & app.stderr)
   if landlockAbi() >= 6:
     let victim = startProcess("/bin/sleep", args = ["20"])
     discard sandbox.run(shell("kill -9 " & $victim.processID), allowNetwork = true, limits = limits)
@@ -122,6 +138,9 @@ block:
   refused("a whole line that is no entry is not forgiven", "was changed",
           proc() = discard openAudit(database, home))
   writeFile(newest, whole)
+  refused("a chain shorter than the tip is refused", "shorter or different",
+          proc() = discard openAudit(database, home))
+  removeFile(home / "trail.tip")              # a pre-tip install (or a lost tip): index still guards
   database.exec("DELETE FROM audit")
   log = openAudit(database, home)
   check("an index that lost rows is made again",
@@ -286,8 +305,11 @@ block:
 block:
   let cat = %*["/bin/cat", "/dev/stdin"]
   let ran = go(approved(cat), cat, %*{"stdin_text": "data"})
-  check("undeclared data still runs and is marked",
-        ran{"result"}{"stdout"}.getStr == "data" and not ran["stdin_bound"].getBool, $ran)
+  check("undeclared data is refused even for a program that doesn't look like code",
+        not ran["allowed"].getBool, $ran)
+  let declared = go(approved(cat, %*{"stdin_text": "data"}), cat, %*{"stdin_text": "data"})
+  check("declared input still runs and is bound",
+        declared{"result"}{"stdout"}.getStr == "data" and declared["stdin_bound"].getBool, $declared)
 
 # The audit log knows that, not what.
 block:
@@ -326,10 +348,15 @@ block:
   let gone = approved(%*["/bin/sleep", "1"])
   ask("task.run", %*{"receipt_id": gone["receipt"], "task": gone["task"],
                      "command": ["/bin/sleep", "1"], "subject": "agent:x"}).close()
-  sleep(1400)
-  check("a run whose client left is still recorded",
-        readFile(stateDir / "audit" / "trail-0001.log").strip.splitLines()[^1]
-          .contains("\"program\":\"sleep\""))
+  var recorded = false
+  let until = epochTime() + 6
+  while epochTime() < until:
+    let tail = readFile(stateDir / "audit" / "trail-0001.log").strip
+    if tail.len > 0 and tail.splitLines()[^1].contains("\"program\":\"sleep\""):
+      recorded = true
+      break
+    sleep(50)
+  check("a run whose client left is still recorded", recorded)
 
 # Bad input gets an error, not the daemon.
 discard go(approved(%*["/bin/true"]), %*["/bin/true"],

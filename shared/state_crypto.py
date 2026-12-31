@@ -282,7 +282,9 @@ def key_home(root: Path | str | None = None) -> Path:
             return session / "cerys-desktop"
     except OSError:
         pass
-    return MEMORY / f"cerys-desktop-{os.getuid()}" if MEMORY.is_dir() else state_root()
+    if MEMORY.is_dir():
+        return MEMORY / f"cerys-desktop-{os.getuid()}"
+    raise StateCryptoError("no memory-only folder for the runtime key (/run/user or /dev/shm); refusing to write it on disk")
 
 
 def key_path(root: Path | str | None = None) -> Path:

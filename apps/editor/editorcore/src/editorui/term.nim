@@ -83,6 +83,15 @@ type
 
 const MaxPaste = 64 * 1024 * 1024   ## a paste larger than this is cut (memory guard)
 
+proc sanitizePaste*(text: string): string =
+  ## Clipboard data is text, never terminal control bytes: no ESC, no C0 other than newline/tab.
+  result = newStringOfCap(text.len)
+  for ch in text:
+    let o = ord(ch)
+    if ch == '\x1b' or (o < 0x20 and ch notin {'\n', '\r', '\t'}):
+      continue
+    result.add ch
+
 func keyEv*(k: Key, mods: set[Mod] = {}): Event = Event(kind: evKey, key: k, mods: mods)
 func charEv*(r: Rune, mods: set[Mod] = {}): Event = Event(kind: evKey, key: kChar, ch: r, mods: mods)
 
@@ -217,13 +226,15 @@ proc events*(p: var Parser, flush = false): seq[Event] =
   template b: untyped = p.buf
   while i < b.len:
     if p.inPaste:
-      let e = b.find(PasteEnd, i)
+      # Use the LAST end marker in this buffer: a pasted payload containing ESC[201~ must not end the
+      # paste early and have its tail parsed as editor keys.
+      let e = b.rfind(PasteEnd, i)
       if e < 0:
         if b.len - i > MaxPaste:              # runaway paste: deliver what we have
-          result.add Event(kind: evPaste, text: b[i ..< b.len])
+          result.add Event(kind: evPaste, text: sanitizePaste(b[i ..< b.len]))
           i = b.len
         break                                 # keep collecting the paste
-      result.add Event(kind: evPaste, text: b[i ..< e])
+      result.add Event(kind: evPaste, text: sanitizePaste(b[i ..< e]))
       p.inPaste = false
       i = e + PasteEnd.len
       continue
@@ -324,7 +335,7 @@ proc toKeys*(e: Event): seq[string] =
   ## The key strings the editor understands for one event. Alt+x arrives as
   ## ESC then x, like curses delivers it. Empty: nothing for the editor.
   case e.kind
-  of evPaste: @["\x1b[200~" & e.text]
+  of evPaste: @["\x1b[200~" & sanitizePaste(e.text)]
   of evFocusIn: @["KEY_FOCUS_IN"]
   of evFocusOut: @["KEY_FOCUS_OUT"]
   of evMouse: @[]
@@ -366,7 +377,7 @@ proc keyBytes*(e: Event): string =
   ## The bytes a classic xterm would send for `e` (keys forwarded to a child
   ## program in a pseudo-terminal: the agent panel).
   case e.kind
-  of evPaste: return "\e[200~" & e.text & PasteEnd
+  of evPaste: return "\e[200~" & sanitizePaste(e.text) & PasteEnd
   of evFocusIn: return "\e[I"
   of evFocusOut: return "\e[O"
   of evMouse: return ""

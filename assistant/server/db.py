@@ -175,6 +175,34 @@ def add_message(cid: int, role: str, content: str | None = None, tool_calls=None
         return mid
 
 
+# What she thought before each reply, by message id. Her engine puts a reply's thinking back into the conversation, and finds it
+# by the reply's words and the end of the message before it: with two that look the same ("Done." twice, the same page opened
+# twice) the older one got the newer one's thinking, and then she read the whole conversation again (11 s with Glimmer, 2026-12-30).
+# So it is sent along with its own reply. In memory only, never in the database, and gone with its message.
+MAX_THOUGHTS, MAX_THOUGHT_CHARS = 400, 8000
+_thoughts: dict[int, tuple[int, str]] = {}
+
+
+def keep_thought(cid: int, mid: int, text: str) -> None:
+    with _lock:
+        _thoughts.pop(mid, None)
+        if mid and text and len(text) <= MAX_THOUGHT_CHARS:
+            _thoughts[mid] = (cid, text)
+            while len(_thoughts) > MAX_THOUGHTS:
+                del _thoughts[next(iter(_thoughts))]
+
+
+def thoughts(cid: int) -> dict[int, str]:
+    with _lock:
+        return {mid: text for mid, (c, text) in _thoughts.items() if c == cid}
+
+
+def _drop_thoughts(gone) -> None:
+    """Called with the lock held. `gone(cid, mid)`: is that message deleted?"""
+    for mid in [m for m, (c, _text) in _thoughts.items() if gone(c, m)]:
+        del _thoughts[mid]
+
+
 def take_back(cid: int) -> dict | None:
     """Removes her last answer (everything after their last message, with its pictures and files), so that it can be given again. Their message."""
     with _lock:
@@ -184,6 +212,7 @@ def take_back(cid: int) -> dict | None:
         args = (cid, last["id"])
         photos, files = _images_of("conversation_id=? AND id>?", args), _files_of("conversation_id=? AND id>?", args)
         _conn.execute("DELETE FROM messages WHERE conversation_id=? AND id>?", args)
+        _drop_thoughts(lambda c, mid: c == cid and mid > last["id"])
         _conn.execute("UPDATE pending_actions SET status='cancelled' WHERE conversation_id=? AND status='pending'", (cid,))     # it waited for a yes to that answer
         _conn.commit()
     images.delete(photos)
@@ -376,6 +405,11 @@ def resolve_pending(pid: int, status: str) -> bool:
     return _q("UPDATE pending_actions SET status=? WHERE id=? AND status='pending'", (status, pid)).rowcount > 0
 
 
+def expire_pending(cutoff: float) -> int:
+    """Mark waiting actions older than `cutoff` as expired so they disappear from every list."""
+    return _q("UPDATE pending_actions SET status='expired' WHERE status='pending' AND created < ?", (cutoff,)).rowcount
+
+
 def claim_pending(pid: int) -> bool:
     """The first tap gets it (True), and only that one runs it. Then finish_pending."""
     return resolve_pending(pid, "running")
@@ -435,6 +469,7 @@ def delete_conversation(cid: int) -> bool:
         photos, files = _images_of("conversation_id=?", (cid,)), _files_of("conversation_id=?", (cid,))
         existed = _conn.execute("DELETE FROM conversations WHERE id=?", (cid,)).rowcount > 0
         _conn.execute("DELETE FROM messages WHERE conversation_id=?", (cid,))
+        _drop_thoughts(lambda c, _mid: c == cid)
         _conn.execute("DELETE FROM tool_log WHERE conversation_id=?", (cid,))
         _conn.execute("DELETE FROM reminders WHERE conversation_id=?", (cid,))
         _conn.execute("DELETE FROM pending_actions WHERE conversation_id=?", (cid,))
@@ -451,6 +486,7 @@ def forget_everything() -> dict:
         counts = {t: _conn.execute(f"DELETE FROM {t}").rowcount
                   for t in ("conversations", "messages", "tool_log", "timings", "reminders",
                             "pending_actions", "jobs", "push_subscriptions")}
+        _thoughts.clear()
         _conn.commit()
         _conn.execute("VACUUM")
         _conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -487,6 +523,7 @@ def prune(now: float | None = None, vacuum: bool = False) -> dict:
             files += _files_of("conversation_id=?", (cid,))
             c.execute("DELETE FROM messages WHERE conversation_id=?", (cid,))
             c.execute("DELETE FROM conversations WHERE id=?", (cid,))
+        _drop_thoughts(lambda c, _mid: c in stale)
         counts["conversations"] = len(stale)
         photos += _images_of("conversation_id NOT IN (SELECT id FROM conversations)")
         files += _files_of("conversation_id NOT IN (SELECT id FROM conversations)")

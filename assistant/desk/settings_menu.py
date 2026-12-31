@@ -76,6 +76,7 @@ ELSEWHERE = {
     "model": "/model, for all of Cerys", "cerys_url": "her brain's settings.toml", "cerys_key_file": "her brain's settings.toml",
     "ollama_url": "only for the Oracle, which has a model of its own", "num_ctx": "only for the Oracle, which has a model of its own; /model context for hers", "keep_alive": "only for the Oracle, which has a model of its own",
     "trust": "/settings freedom, which holds for all of Cerys", "permissions": "/permissions shows them; config.json", "lsp": "config.json", "desktop": "config.json",
+    "rag_allow_download": "config.json, off by default (semantic search downloads its pinned model only when explicitly allowed)",
     "web_search.searxng_url": "config.json", "web_search.timeout_s": "config.json", "web_search.cache_ttl_s": "config.json",
     "web_search.fresh_ttl_s": "config.json", "web_search.max_cache_entries": "config.json",
     "web_fetch.timeout_s": "config.json", "web_fetch.max_bytes": "config.json", "web_fetch.max_chars": "config.json", "web_fetch.max_redirects": "config.json",

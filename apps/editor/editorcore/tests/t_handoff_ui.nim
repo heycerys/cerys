@@ -133,6 +133,7 @@ suite "handoff refusals":
   test "a selection is captured but a missing daemon fails closed":
     let (ed, h) = newEditorWith(@["db password=hunter2"])
     writeFile(tmp / "identity.key", repeat("00", 32))
+    setFilePermissions(tmp / "identity.key", {fpUserRead, fpUserWrite})
     let repo = defaultRepo()
     if repo.len > 0: h.repo = repo
     ed.visualRegion = some(Region(kind: rkChar, start: (0, 0), stop: (0, 19)))
@@ -149,6 +150,7 @@ suite "handoff refusals":
   test "y/n are only accepted while prompting, and fail closed without a daemon":
     let (_, h) = newEditorWith(@["x"])
     writeFile(tmp / "identity.key", repeat("00", 32))
+    setFilePermissions(tmp / "identity.key", {fpUserRead, fpUserWrite})
     h.identityPath = tmp / "identity.key"
     h.human = "human:test"
     h.state = hsApproval
@@ -170,6 +172,7 @@ suite "app routing":
   test "the bar is drawn and the prompt owns n/y/Esc":
     let app = newTestApp()
     writeFile(tmp / "app-identity.key", repeat("00", 32))
+    setFilePermissions(tmp / "app-identity.key", {fpUserRead, fpUserWrite})
     app.handoff.identityPath = tmp / "app-identity.key"
     app.handoff.human = "human:test"
     app.handoff.state = hsApproval

@@ -1,5 +1,6 @@
 """Chat + tool-calling loop against an OpenAI-compatible endpoint, streamed as events."""
 import asyncio
+import base64
 import contextlib
 import contextvars
 import difflib
@@ -14,7 +15,7 @@ from typing import AsyncIterator
 
 import httpx
 
-from . import activity, attachments, db, images, memory, skills, tools
+from . import activity, attachments, db, hands, images, memory, skills, tools
 from .config import ROOT, read_light, read_persona, read_system_prompt, settings
 
 log = logging.getLogger("assistant.llm")
@@ -91,7 +92,7 @@ async def ensure_engine(entry: dict | None = None) -> None:
         await _ensure_runner(entry)
         return
     model, mine = E.get("unload_ollama_model"), any(m["runner"] for m in api_models.models())
-    if not (model or mine) or _is_ollama() or time.monotonic() - _engine["checked"] < ENGINE_CHECK_EVERY_S:
+    if not (model or mine or _pictures["ids"]) or _is_ollama() or time.monotonic() - _engine["checked"] < ENGINE_CHECK_EVERY_S:
         return
     _engine["checked"] = time.monotonic()
     try:
@@ -99,6 +100,13 @@ async def ensure_engine(entry: dict | None = None) -> None:
             health = (await c.get(f"{_root()}/health")).json()
             if health.get("loaded"):
                 return
+            try:
+                ok, why = _load("model_fit").admission(reserve_mib=int(E.get("vram_reserve_mib") or 0))
+                if not ok:
+                    log.warning("engine is waking with low graphics memory: %s", why)
+            except Exception:  # noqa: BLE001 - a warning only, never blocks a reply
+                pass
+            _forget_pictures()
             activity.publish({"kind": "engine", "state": "waking"})   # this request loads her model (~10-15 s)
             if mine:
                 await asyncio.to_thread(runners.make_room, api_models.models(), None)
@@ -134,6 +142,33 @@ def local_entry() -> dict | None:
     """The active model, when a runner on this computer has it."""
     entry = api_models.active()
     return entry if entry and entry["runner"] else None
+
+
+def thinking_name(api: dict | None = None) -> str:
+    """The name whose thinking setting counts for this request: the runner's entry, else the engine's model."""
+    if api is not None:
+        return api["id"]
+    entry = local_entry()
+    return entry["id"] if entry else model_name()
+
+
+def resolved_think(api: dict | None = None, override: str | None = None, name: str | None = None) -> str:
+    """Explicit request override -> this model's own setting (model_prefs.json) -> the global settings default."""
+    if override is not None:
+        word = str(override).strip().lower()
+        if word in ("none", "off"):
+            return "off"
+        if word in model_store.THINK:
+            return word
+    return model_store.effective_think(name or thinking_name(api), M.get("thinking", False))
+
+
+def reasoning_for(api: dict | None = None, override: str | None = None, name: str | None = None) -> dict:
+    """The explicit reasoning_effort for her engine or a local runner (never for a model somewhere else)."""
+    level = resolved_think(api, override, name)
+    if api is not None and api.get("runner"):
+        return runners.extras(api, level)
+    return {"reasoning_effort": model_store.engine_effort(level)}
 
 
 def place() -> tuple[str, dict, str, dict | None]:
@@ -264,6 +299,15 @@ REPEATABLE_TOOLS = frozenset({"press_keys", "type_text", "click", "move_cursor",
 REPEAT_RESULT = ("Not run: you already did exactly this twice in this answer and got the same result both times, so a "
                  "third time won't change anything. Use what you have, try a different way, or tell them plainly what's "
                  "blocking you.")
+# "Open Google Maps" was done in a second, and then she took a screenshot to see whether it was: 19 s more, for her model reads
+# pictures on the processor. Asking her not to didn't help. So the first one right after a result that says it is
+# in front gets this instead, and only that one: when she asks again she gets the picture. Not for an API model, which is quick.
+OPENING_TOOLS = frozenset({"open_url", "open_app"})
+_IN_FRONT = re.compile(r"(?s)(?:, now in front: | is open and in front: ).*" + re.escape(hands.eyes.LOADED))
+_LOOK = re.compile(r"\b(?:look|see|show|check|screen|screenshot|picture|read)\b", re.IGNORECASE)      # they ask her to look
+OPENED_RESULT = ("Not taken yet: the result just before this already says that it is open, in front and loaded, and that was the check. "
+                 "If that is all they asked for, confirm it now. If you do need to see what is in the window, call screenshot "
+                 "again and you get the picture.")
 # One answer at a time per conversation; a newer message stops the running one at its next step.
 SUPERSEDED_RESULT = ("Not run: they said something new before this step, so you stopped here. Answer their newest message "
                      "instead.")
@@ -297,7 +341,7 @@ LOCATION_NOTE = ("A message may contain [shared location: latitude, longitude, a
                  "deliberately for that message; use it for questions about where they are (weather, nearby "
                  "places) and don't mention the coordinates unless they ask.")
 VOICE_MARK = "[sent by voice: speech-to-text transcript]"
-VOICE_NOTE = ("Some user messages end with [sent by voice: speech-to-text transcript]. They are still the user's "
+VOICE_NOTE = ("Some user messages carry the mark [sent by voice: speech-to-text transcript]. They are still the user's "
               "own words and requests. Speech recognition can mishear names, apps, file names and technical terms: "
               "infer the intended meaning from the conversation, their memory and context, and carry it out with your "
               "tools the same way as a typed request; do not ask them to repeat something you can reasonably figure "
@@ -306,8 +350,10 @@ VOICE_NOTE = ("Some user messages end with [sent by voice: speech-to-text transc
               "and keep tool use completely silent: never write any text before a tool call or between tool calls, "
               "and never narrate that you are checking, looking, or about to do something. Never talk about whether "
               "you have done it yet: actually check with your tools instead. After a sequence of actions, follow it "
-              "with a check (a screenshot or list_windows after GUI actions, or read the tool result) to see that it "
-              "really worked; one check after the sequence is enough, don't repeat it, and don't keep checking once "
+              "with a check to see that it really worked. The tool result comes first: when it says that the page or app "
+              "is open or in front, that was the check, so confirm right away and take no screenshot. Otherwise use "
+              "list_windows, or a screenshot when you must see what is in the window (reading a picture can take you ten "
+              "seconds or more); one check after the sequence is enough, don't repeat it, and don't keep checking once "
               "the result or check already shows it succeeded. When it is done, confirm very briefly in one short "
               "sentence (or a few words like 'Done.'); if something truly failed, say that just as briefly. Don't "
               "add explanations, extra context or suggestions unless they ask for them. If they ask a question or ask "
@@ -318,8 +364,16 @@ _QUESTION_START = re.compile(
     r"tell\s+me|explain|describe|show\s+me)\b|\?\s*$", re.IGNORECASE)
 
 
+# "Can you open Google Maps and go to London?" is a request, not a question (2026-12-30: it was taken for one, and so she took
+# screenshots of a page that was still empty). Only with a word for doing something, and nothing they want to be told.
+_ASKED_TO_DO = re.compile(r"\b(?:can|could|would|will)\s+you\s+(?:(?:please|just|quickly|maybe|now|also|then)\s+)*(?:open|close|start|launch|go|"
+                          r"play|pause|stop|switch|move|type|press|click|scroll|put|turn|set|mute|unmute|bring|pull|navigate|zoom|minimize|"
+                          r"maximize|resize|copy|paste|delete|make|create|add|remind|send|run|save)\b", re.IGNORECASE)
+_WANTS_TOLD = re.compile(r"\b(?:tell|say|explain|describe|read|show|what|who|where|when|why|how|which|whether|if)\b", re.IGNORECASE)
+
+
 def _is_voice_question(text: str | None) -> bool:
-    return bool(text and _QUESTION_START.search(text))
+    return bool(text and _QUESTION_START.search(text) and not (_ASKED_TO_DO.search(text) and not _WANTS_TOLD.search(text)))
 
 
 def _brief_voice_reply(text: str, limit: int = VOICE_TASK_MAX_CHARS) -> str:
@@ -445,7 +499,7 @@ def _paired(rows: list[dict]) -> list[dict]:
     return out
 
 
-OLD_SCREENSHOT_NOTE = "\n(This earlier picture isn't shown to you again; take a new screenshot to see the screen now.)"
+OLD_SCREENSHOT_NOTE = hands.eyes.USED
 
 
 def _short_file(m: dict) -> dict:
@@ -525,8 +579,74 @@ def _fit(messages: list[dict], entry: dict | None) -> list[dict]:
     return out
 
 
-def _history_for_model(cid: int, channel: str = "") -> list[dict]:
+# The pictures from tools that stand in what her engine has read last, by message id. Her engine can go back only a few hundred
+# tokens (Glimmer): when a picture became a note right after the answer, she read the whole conversation again before the next
+# one, 10 s after every screenshot. So a picture stays as it is while her engine still has it, and becomes a note
+# when everything is read anew anyway: another model, an unloaded one, a restart, or more than KEPT_PICTURES of them.
+KEPT_PICTURES, PICTURES_S = 6, 25 * 60            # her engine unloads after 30 minutes without a question
+_pictures = {"cid": None, "model": None, "at": 0.0, "ids": set()}
+
+
+def _forget_pictures() -> None:
+    _pictures.update(cid=None, ids=set())
+
+
+def _keep_picture(cid: int, mid: int) -> None:
+    if _is_ollama():
+        return
+    if (_pictures["cid"], _pictures["model"]) != (cid, model_name()):
+        _pictures.update(cid=cid, model=model_name(), ids=set())
+    _pictures["ids"].add(mid)
+    _pictures["at"] = time.monotonic()
+
+
+def _kept_pictures(cid: int) -> set[int]:
+    if _pictures["cid"] != cid:
+        return set()
+    if (_pictures["model"] != model_name() or len(_pictures["ids"]) > KEPT_PICTURES
+            or time.monotonic() - _pictures["at"] > PICTURES_S):
+        _forget_pictures()
+        return set()
+    _pictures["at"] = time.monotonic()
+    return _pictures["ids"]
+
+
+# She reads pictures on the processor, about 4 ms for every 14 x 14 pixels: 17 s for a whole screen. A picture that she only shows
+# them ("show me ten spiders") she sees small, in 2 s; they see it as it is.
+SHOWN_SIDE = 448
+
+
+def _picture_for_her(name: str | None, image: str, here: bool) -> str | None:
+    """A tool's picture as she gets it. here: her model runs on this computer."""
+    if here and name == "screenshot" and (file := images.path(image)):
+        return "data:image/jpeg;base64," + base64.b64encode(hands.eyes.smaller(file.read_bytes())).decode()
+    return images.data_url(image, SHOWN_SIDE if here and name == "show_image" else None)
+
+
+_rereads = hands.eyes.Rereads()          # a model that reads a picture again at every step (scripts/screen.py)
+
+
+def _put_away(messages: list[dict]) -> None:
+    """For such a model: the screenshots of this answer that she has acted on become the same note as in a later answer."""
+    if _rereads.known(model_name()):
+        for i in hands.eyes.used_shots([(m["role"], m.get("name"), isinstance(m["content"], list)) for m in messages]):
+            messages[i]["content"] = messages[i]["content"][0]["text"] + OLD_SCREENSHOT_NOTE
+
+
+def _aiming(messages: list[dict]) -> bool:
+    """She has just got a screenshot: what comes next is a place on it, or what stands there. With the 0.6 that is good for talking
+    NemoChonk hit a button 1 time in 4, a quarter of the screen beside it otherwise; with 0 it was 4 in 4."""
+    return bool(messages) and messages[-1]["role"] == "tool" and messages[-1].get("name") == "screenshot" and isinstance(messages[-1]["content"], list)
+
+
+def _runs_here() -> bool:
+    entry = api_models.active()
+    return entry is None or bool(entry["runner"])
+
+
+def _history_for_model(cid: int, channel: str = "", upcoming: bool = False) -> list[dict]:
     """Recent messages within the character budget, starting at a user turn.
+    upcoming: their next message isn't stored yet (a warm-up), so everything here is already the past.
 
     Over budget, whole pages (a quarter of the budget) are dropped from the front, counted from the
     start of the conversation. The cut only moves when the conversation has grown by another page,
@@ -536,8 +656,17 @@ def _history_for_model(cid: int, channel: str = "") -> list[dict]:
     stored = db.get_messages(cid)
     rows = [_short_file(m) for m in _paired(_telegram_rows(stored) if channel == "telegram" else stored)]
     budget = _history_chars(channel)
+    users = [i for i, m in enumerate(rows) if m["role"] == "user"]
+    last_user = len(rows) if upcoming else users[-1] if users else 0
+    kept, here = set() if api_models.active() or _rereads.known(model_name()) else _kept_pictures(cid), _runs_here()
+
+    def is_note(i: int, m: dict) -> bool:
+        """An old picture of a tool: it goes along as a line of text."""
+        return m["role"] == "tool" and bool(m.get("image")) and i < last_user and m.get("id") not in kept
+    # A note counts as nothing: a dozen old pictures took up two thirds of the budget, and the front of the conversation was cut
+    # (and everything read again) every few questions.
     sizes = [len(m["content"] or "") + (len(json.dumps(m["tool_calls"])) if m["tool_calls"] else 0)
-             + (IMAGE_CHARS if m.get("image") else 0) for m in rows]
+             + (IMAGE_CHARS if m.get("image") and not is_note(i, m) else 0) for i, m in enumerate(rows)]
     start, total = 0, sum(sizes)
     if total > budget:
         page = max(1, budget // 4)
@@ -548,31 +677,34 @@ def _history_for_model(cid: int, channel: str = "") -> list[dict]:
             start += 1
     while start < len(rows) and rows[start]["role"] != "user":
         start += 1  # never start with an orphaned assistant reply or tool result
-    users = [i for i, m in enumerate(rows) if m["role"] == "user"]
     if users:
         start = min(start, users[-1])  # always keep the latest user message
-    # Screenshots go back to her only for the request she's working on now (tool results after the latest user
-    # message). Older ones are a short note: re-reading every past screenshot on each new message (her vision encoder
-    # runs on the CPU) made a phone reply take minutes after a long desktop task. Photos you send are always kept.
-    last_user = users[-1] if users else 0
+    # Screenshots go back to her for the request she's working on now (tool results after the latest user message), and
+    # while her engine still has them (_pictures). Older ones are a short note: re-reading every past screenshot on each new
+    # message (her vision encoder runs on the CPU) made a phone reply take minutes after a long desktop task. Photos you send
+    # are always kept.
+    thoughts = {} if api_models.remote(api_models.active()) else db.thoughts(cid)      # engine or a runner here: they never leave this computer
     out = []
-    voice_turn = False
+    voice_turn = twice = False
     for i, m in enumerate(rows[start:], start):
         if m["role"] == "user":
-            voice_turn = bool(m.get("voice"))
+            voice_turn, twice = bool(m.get("voice")), parsing.wants_repeats(m["content"])
         msg = {"role": m["role"], "content": m["content"] or ""}
+        if m["role"] == "assistant" and not twice:
+            msg["content"] = parsing.once(msg["content"])
         if m["role"] == "assistant" and m.get("tool_calls") and voice_turn:
             # Voice turns never narrate before/between tool calls: keep old stored preambles out of the model's
             # history so they can't teach it to ramble again.
             msg["content"] = ""
-        if m["role"] == "tool" and m.get("image") and i < last_user:
+        if is_note(i, m):
             out.append({"role": "tool", "content": msg["content"] + OLD_SCREENSHOT_NOTE,
                         "tool_call_id": m["tool_call_id"], "name": m["name"]})
             continue
-        if m["role"] == "user" and m.get("created"):
-            msg["content"] += "\n\n" + _stamp(m["created"])
+        # The time comes last: her engine tells messages apart by their last 48 characters, and the voice mark is always the same.
         if m["role"] == "user" and m.get("voice"):
             msg["content"] += "\n\n" + VOICE_MARK
+        if m["role"] == "user" and m.get("created"):
+            msg["content"] += "\n\n" + _stamp(m["created"])
         if m["role"] == "user" and m.get("location"):
             try:
                 loc = json.loads(m["location"])
@@ -582,7 +714,7 @@ def _history_for_model(cid: int, channel: str = "") -> list[dict]:
             except (ValueError, KeyError, TypeError):
                 pass  # a malformed stored location just doesn't appear
         if m.get("image"):
-            url = images.data_url(m["image"])
+            url = _picture_for_her(m.get("name"), m["image"], here)
             if url:
                 if m["role"] == "user":   # photo first, then the words, as the model expects
                     msg["content"] = [{"type": "image_url", "image_url": {"url": url}},
@@ -592,6 +724,8 @@ def _history_for_model(cid: int, channel: str = "") -> list[dict]:
                                       {"type": "image_url", "image_url": {"url": url}}]
         if m["tool_calls"]:
             msg["tool_calls"] = m["tool_calls"]
+        if m["role"] == "assistant" and (thought := thoughts.get(m.get("id"))):
+            msg["reasoning_content"] = thought
         if m["role"] == "tool":
             msg["tool_call_id"] = m["tool_call_id"]
             msg["name"] = m["name"]
@@ -639,68 +773,15 @@ class ThinkStripper:
         return rest
 
 
-TOOL_MARKUP = ("<tool_call>", "<function=")
+# Tool markup holds and the quoted-call check live in desk/parsing.py (shared with the Repls).
+MarkupHold = parsing.MarkupHold
+WrittenHold = parsing.WrittenHold
+TOOL_MARKUP = parsing.TOOL_MARKUP
 
 
-class MarkupHold:
-    """Stops passing text on once she starts writing a tool call out as text (<tool_call>, <function=...>), even
-    when the marker is split across chunks, so it's never shown or read aloud. The rest is kept in `held`, and
-    parse_text_calls turns it into a real call."""
-    marks = TOOL_MARKUP
-
-    def __init__(self):
-        self.buf = ""
-        self.held: str | None = None
-
-    def feed(self, text: str) -> str:
-        if self.held is not None:
-            self.held += text
-            return ""
-        self.buf += text
-        hits = [i for i in (self.buf.find(m) for m in self.marks) if i >= 0]
-        if hits:
-            i = min(hits)
-            out, self.held, self.buf = self.buf[:i], self.buf[i:], ""
-            return out
-        keep = 0
-        for m in self.marks:
-            for k in range(1, len(m)):
-                if self.buf.endswith(m[:k]):
-                    keep = max(keep, k)
-        out, self.buf = self.buf[: len(self.buf) - keep], self.buf[len(self.buf) - keep:]
-        return out
-
-    def flush(self) -> str:
-        out, self.buf = self.buf, ""
-        return out
-
-
-class WrittenHold(MarkupHold):
-    """The same for a model that writes its calls because it has none of its own: ```tool blocks too, and an answer that begins with a
-    JSON object or block, as small models do. That one is held to its end, and shown if there is no call in it."""
-
-    def __init__(self):
-        super().__init__()
-        self.lead: str | None = ""                # the beginning, until it is clear what it is
-
-    def feed(self, text: str) -> str:
-        if self.lead is None or self.held is not None:
-            return super().feed(text)
-        self.lead += text
-        head = self.lead.lstrip()
-        if not head or "```".startswith(head) or (head.startswith("```") and "\n" not in head and len(head) < 12):
-            return ""
-        lead, self.lead = self.lead, None
-        if head[0] == "{" or re.match(r"```[ \t]*(?:tool|json)?[ \t]*\n", head):
-            self.held = lead
-            return ""
-        return super().feed(lead)
-
-    def flush(self) -> str:
-        lead, self.lead = self.lead or "", None
-        return lead + super().flush()
-
-    marks = TOOL_MARKUP + ("```tool",)
+def is_quoting(messages: list[dict], held: str, before: str, written: bool = False) -> bool:
+    """Whether tool markup in her answer is a quote from something she read (see desk/parsing.py)."""
+    return parsing.is_quoting(messages, held, before, written, tools.REGISTRY)
 
 
 def as_written(messages: list[dict], schemas: list[dict]) -> list[dict]:
@@ -797,30 +878,6 @@ def parse_text_calls(text: str) -> list[dict]:
              "function": {"name": name, "arguments": json.dumps(args)}} for i, (name, args) in enumerate(found)]
 
 
-_MARKUP = re.compile(r"<\s*/?\s*(?:tool_call\b|function\s*=|parameter\s*=)", re.I)
-
-
-def is_quoting(messages: list[dict], held: str, before: str, written: bool = False) -> bool:
-    """Whether the tool markup in her answer may be something she repeats rather than a call of her own: a page, a file or a message that shows
-    such a call must never get it run by having her read it out. So: any markup in what she was given (or has already quoted), or a call inside a
-    code block or with words after it. With a picture in front of her, whose text can't be checked here, only an answer that is nothing but the
-    call counts as hers. `written`: a model that has to write its calls. It may say something after one, so there only what she was given counts."""
-    pictures = False
-    for m in messages:
-        if m.get("role") == "system":
-            continue
-        content = m.get("content")
-        if isinstance(content, list):
-            pictures = pictures or any(p.get("type") == "image_url" for p in content)
-            content = " ".join(p.get("text", "") for p in content if p.get("type") == "text")
-        if _MARKUP.search(content or "") or written and parsing.looks_like_call(content, tools.REGISTRY):
-            return True
-    if written:
-        return bool(before.count("```") % 2 or pictures and before.strip())
-    after = re.split(r"</\s*(?:tool_call|function)\s*>", held)[-1]
-    return bool(before.count("```") % 2 or re.sub(r"</?tool_call>", "", after).strip() and "</" in held or pictures and before.strip())
-
-
 def _without_pictures(messages: list[dict]) -> list[dict]:
     return [{**m, "content": " ".join(p.get("text", "") for p in m["content"] if p.get("type") == "text")
              + " [a picture was here; this model can't see pictures]"} if isinstance(m.get("content"), list) else m
@@ -828,20 +885,22 @@ def _without_pictures(messages: list[dict]) -> list[dict]:
 
 
 async def _stream_round(client: httpx.AsyncClient, messages: list[dict], use_tools: bool = True, api: dict | None = None):
-    """Yields ('token', text) events, then a final ('round', content, tool_calls). `api`: an API model, not her engine."""
+    """Yields ('token', text) events, then what she thought first ('thought', text; her own engine only), then a final
+    ('round', content, tool_calls). `api`: an API model, not her engine."""
     if api is None:
         url, heads = f"{M['base_url']}/chat/completions", _headers()
         body = {"model": model_name(), "messages": messages, "stream": True,
-                "temperature": M["temperature"], "top_p": M.get("top_p", 0.95)}
-        if not M.get("thinking", False):
-            body["reasoning_effort"] = "none"
+                **reasoning_for(None, name=model_name())}
+        if _aiming(messages):
+            body["temperature"] = 0.0
     else:                                   # only what every such API knows
         url, heads = f"{api['base_url']}/chat/completions", api_models.headers(api)
         messages = _fit(messages, api)
         body = {"model": api["model"], "messages": messages if api["pictures"] else _without_pictures(messages), "stream": True}
         if api["runner"]:                   # on this computer: her own way of answering, and what it counts
-            body |= {"temperature": M["temperature"], "top_p": M.get("top_p", 0.95),
-                     **runners.extras(api, "medium" if M.get("thinking", False) else "off")}
+            body |= reasoning_for(api)
+            if _aiming(messages):
+                body["temperature"] = 0.0
             if api["usage"]:
                 body["stream_options"] = {"include_usage": True}
             if use_tools and api["prompted"] and not api["tools"]:
@@ -928,7 +987,10 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
     stripper = ThinkStripper()
     written = api is not None and api["prompted"] and not api["tools"]
     hold = WrittenHold() if written else MarkupHold()
-    content, calls = [], {}
+    asked = next((m.get("content") for m in reversed(given) if m["role"] == "user"), "")
+    asked = asked if isinstance(asked, str) else " ".join(p.get("text", "") for p in asked or [])
+    said = parsing.RepeatHold(on=(api is None or bool(api["runner"])) and not parsing.wants_repeats(asked))
+    content, calls, thought = [], {}, []
     async with client.stream("POST", url, headers=heads, follow_redirects=False, **send) as r:
         if r.status_code != 200 and api is not None:
             raise RuntimeError(f"{api['title']}: " + api_models.explain(r.status_code, (await r.aread())[:65536],
@@ -952,8 +1014,10 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
             delta = chunk["choices"][0].get("delta", {})
             if first_s is None and (delta.get("content") or delta.get("tool_calls")):
                 first_s = time.monotonic() - t0
+            if (api is None or api.get("runner")) and (delta.get("reasoning_content") or delta.get("reasoning")):
+                thought.append(delta.get("reasoning_content") or delta.get("reasoning"))
             if delta.get("content"):
-                visible = hold.feed(stripper.feed(delta["content"]))
+                visible = said.feed(hold.feed(stripper.feed(delta["content"])))
                 if visible:
                     content.append(visible)
                     yield ("token", visible)
@@ -965,7 +1029,9 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
                 slot["arguments"] += fn.get("arguments") or ""
     if api is not None and api["runner"]:
         await asyncio.to_thread(_count, api["id"], model_live.counts(usage, timings, first_s, time.monotonic() - t0))
-    tail = hold.feed(stripper.flush()) + hold.flush()
+    tail = said.feed(hold.feed(stripper.flush()) + hold.flush()) + said.flush()
+    if said.dropped:
+        log.info("she said the same thing %d times: passed on once", said.dropped + 1)
     if tail:
         content.append(tail)
         yield ("token", tail)
@@ -986,6 +1052,8 @@ async def _read_round(client: httpx.AsyncClient, url: str, heads: dict, body: di
             content.append(hold.held)
             yield ("token", hold.held)
         tool_calls = tool_calls or found
+    if thought := "".join(thought).strip():
+        yield ("thought", thought)
     yield ("round", "".join(content), tool_calls)
 
 
@@ -1133,7 +1201,9 @@ async def _asked_skill(cid: int, user_text: str, turn: dict) -> AsyncIterator[di
 
 
 def _skill_output(text: str) -> str:
-    """A skill is an instruction of their own, not something found: it isn't wrapped as data she must not follow."""
+    """A skill of their own is an instruction; one that came from the project repository stays untrusted data."""
+    if str(text or "").startswith("# Project skill (untrusted repository data):"):
+        return _wrap_tool_output("load_skill", text)
     return f"[System note: this is one of their skills. Follow it for this task.]\n{text}"
 
 
@@ -1275,6 +1345,9 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
             async for ev in _asked_skill(cid, user_text, turn):
                 yield ev
     voice_task = bool(voice and user_text and not _is_voice_question(user_text))
+    if api is None:                  # first, for they decide which pictures her engine still has
+        await _after_warm_up(cid)
+        await ensure_engine()
     messages = [_system_message(channel)] + _history_for_model(cid, channel)
     made = attachments.begin()
     want = attachments.words.read(user_text) if user_text is not None and image is None and not telegram else None
@@ -1286,6 +1359,9 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
             want = None                          # a name that isn't allowed: she tells them, through her own tool's answer
     looked: list[tuple[str, str]] = []           # web results, for the sources under the answer
     file_step = file_done = corrected = False    # its step is on the screen; some tool made a file; she was told that there is none
+    look_first = _runs_here() and bool(user_text) and not _is_voice_question(user_text) and not _LOOK.search(user_text)
+    opened = False                               # the last step opened something, and its result says that it is in front
+    new_picture, picture_s = False, 0.0          # the last step showed her a picture; how long she needed for one (_rereads)
     if api is None or api["runner"]:
         try:
             await ensure_engine(api)
@@ -1314,7 +1390,10 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                     log.info("conversation %s: answer stopped after %d steps, a newer message came in", cid, rounds)
                     break
                 rounds += 1
-                content, tool_calls, dropped = "", [], False
+                content, tool_calls, dropped, thought = "", [], False, ""
+                t_step = time.monotonic()
+                if api is None:
+                    _put_away(messages)
                 stream = _stream_round(client, messages, True, **({"api": api} if api else {}))   # same tool list every round (cache)
                 async for ev in stream:
                     if ev[0] == "reading":
@@ -1324,6 +1403,8 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                             break
                         if ev[1]:
                             yield {"type": "reading", "text": ev[1]["text"]}
+                    elif ev[0] == "thought":
+                        thought = ev[1]
                     elif ev[0] == "token":
                         if first_token_ms is None:
                             first_token_ms = int((time.monotonic() - t0) * 1000)
@@ -1336,6 +1417,11 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                             yield {"type": "token", "text": ev[1]}
                     else:
                         _, content, tool_calls = ev
+                if api is None:
+                    seen_pictures = any(m["role"] == "tool" and isinstance(m["content"], list) for m in messages)
+                    picture_s = _rereads.step(model_name(), time.monotonic() - t_step, new_picture, seen_pictures, picture_s)
+                    new_picture = False
+                thinking = {"reasoning_content": thought} if thought else {}      # goes back with its own reply (db.keep_thought)
                 if dropped:
                     log.info("conversation %s: stopped while she was reading, a newer message came in", cid)
                     break
@@ -1348,9 +1434,9 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                     if user_text and not file_done and not made and attachments.words.claimed(user_text, content):
                         if not corrected:
                             corrected = True     # once more, with the truth in front of her
-                            db.add_message(cid, "assistant", content)
+                            db.keep_thought(cid, db.add_message(cid, "assistant", content), thought)
                             partial = ""
-                            messages += [{"role": "assistant", "content": content}, {"role": "user", "content": NO_FILE_NOTE}]
+                            messages += [{"role": "assistant", "content": content, **thinking}, {"role": "user", "content": NO_FILE_NOTE}]
                             if not voice:
                                 yield {"type": "token", "text": "\n\n"}
                             continue
@@ -1362,14 +1448,14 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                             content = _brief_voice_reply(content)
                         if content:
                             yield {"type": "token", "text": content}
-                    db.add_message(cid, "assistant", content)
+                    db.keep_thought(cid, db.add_message(cid, "assistant", content), thought)
                     final_saved = True
                     break
                 if voice or want:
                     content = ""           # no narration before or between tool calls on voice turns, or while she gathers what goes into a file
-                db.add_message(cid, "assistant", content, tool_calls=tool_calls)
+                db.keep_thought(cid, db.add_message(cid, "assistant", content, tool_calls=tool_calls), thought)
                 partial = ""   # this preamble is in the history already
-                messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
+                messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls, **thinking})
                 if content:
                     yield {"type": "token", "text": " "}
                 out_of_steps = rounds > max_rounds
@@ -1390,9 +1476,12 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                     elif (name not in REPEATABLE_TOOLS and name not in WEB_TOOLS   # web lookups have their own cap
                           and len(before) >= 2 and before[-1] == before[-2]):
                         blocked = REPEAT_RESULT
+                    elif name == "screenshot" and look_first and opened:
+                        blocked, look_first = OPENED_RESULT, False       # once an answer: asked again, she gets the picture
                     if blocked is not None:
                         log.info("tool %s not run: %s", name, {SUPERSEDED_RESULT: "newer message",
                                  STEP_LIMIT_RESULT: "step limit", LIMIT_REACHED: f"web lookup limit ({max_web})",
+                                 OPENED_RESULT: "the step before says that it is open",
                                  REPEAT_RESULT: "same call, same result twice"}[blocked])
                         text = blocked + ("\n" + STEP_LIMIT_NOTE if last_step_note else "")
                         db.add_message(cid, "tool", text, tool_call_id=call["id"], name=name)
@@ -1408,6 +1497,7 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                     call_ms = int((time.monotonic() - t_tool) * 1000)
                     tool_ms += call_ms
                     seen.setdefault(key, []).append(_result_key(result))
+                    opened = ok and name in OPENING_TOOLS and bool(_IN_FRONT.search(str(result)))
                     # No summary here: it can hold search terms or note titles, and the system journal
                     # isn't covered by [privacy] retention. The app's tool log (pruned) has the details.
                     log.info("tool %s ok=%s %dms", name, ok, call_ms)
@@ -1448,12 +1538,15 @@ async def _chat_turn(cid: int, user_text: str | None, image: str | None,
                         imgs = tools.tool_images(name, t_args if isinstance(t_args, dict) else {}, result)
                         if imgs:
                             stored_image = images.save(imgs[0])
-                            url = images.data_url(stored_image)
+                            url = _picture_for_her(name, stored_image, _runs_here())
                             if url:
                                 tool_content = [{"type": "text", "text": wrapped},
                                                 {"type": "image_url", "image_url": {"url": url}}]
                     mid = db.add_message(cid, "tool", wrapped, tool_call_id=call["id"], name=name,
                                          image=stored_image, attachment=file)
+                    new_picture = new_picture or not isinstance(tool_content, str)
+                    if stored_image and mid and api is None and not _rereads.known(model_name()):
+                        _keep_picture(cid, mid)
                     if stored_image and mid:                 # they see what she saw
                         yield {"type": "picture", "image": stored_image, "words": picture_words(name, result), "web": name == "show_image"}
                     if stored_image and not mid:
@@ -1596,12 +1689,14 @@ async def model_status() -> dict:
 # max_tokens=1, so that work happens while the user is still speaking. The prompt is the exact
 # start of the next real request, so Ollama's cache covers it.
 WARM_AGAIN_AFTER_S = 20
+WARM_WAIT_S = 90            # loading her model and reading a long conversation; longer than that, the warm-up hangs
 _warm = {"task": None, "key": None, "at": 0.0}
 
 
 def warm_messages(cid: int) -> list[dict]:
-    """What the next turn's prompt will start with, plus a placeholder user turn."""
-    return [_system_message()] + _history_for_model(cid) + [{"role": "user", "content": "…"}]
+    """What the next turn's prompt will start with, plus a placeholder user turn. The pictures of the last answer are notes here,
+    as they will be then: a warm-up that sent them had ten of them read on the CPU while their question waited (149 s, 2026-12-30)."""
+    return [_system_message()] + _history_for_model(cid, upcoming=True) + [{"role": "user", "content": "…"}]
 
 
 def warm(cid: int | None) -> str:
@@ -1622,15 +1717,30 @@ def warm(cid: int | None) -> str:
     return "started"
 
 
+async def _after_warm_up(cid: int) -> None:
+    """Her engine does one thing at a time. A warm-up of this conversation reads what this question begins with, so it goes first
+    (sent together, it could come between two steps of the answer, and both were read anew). Any other one is dropped."""
+    task = _warm["task"]
+    if task is None or task.done():
+        return
+    if _warm["key"][0] == cid:
+        await asyncio.wait({task}, timeout=WARM_WAIT_S)
+    if not task.done():
+        task.cancel()
+
+
 def _patience(entry: dict) -> float:
     return runners.patience(reading.seconds(reading.LIGHT_TOKENS if is_light(entry) else reading.FULL_TOKENS, entry["read_tps"]))
 
 
 async def _complete(body: dict, timeout_s: float = 180) -> dict:
-    """One answer from the model on this computer (place()), not streamed. Its name and what a runner needs are filled in here."""
+    """One answer from the model on this computer (place()), not streamed. Its name, thinking level and what a runner needs are
+    filled in here; sampling stays the model's own unless the caller named it."""
     base, heads, model, entry = place()
     timeout_s = _patience(entry) if entry and body.get("max_tokens") == 1 else timeout_s      # a warm-up, which may do the long first reading
-    body = {**body, "model": model, **(runners.extras(entry, "medium" if M.get("thinking", False) else "off") if entry else {})}
+    override = body.get("reasoning_effort")
+    body = {k: v for k, v in body.items() if k != "reasoning_effort"}
+    body = {**body, "model": model, **reasoning_for(entry, override=override, name=None if entry else model_name())}
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_s, connect=10), trust_env=False) as client:
         r = await client.post(f"{base}/chat/completions", json=body, headers=heads)
         r.raise_for_status()
@@ -1638,16 +1748,16 @@ async def _complete(body: dict, timeout_s: float = 180) -> dict:
 
 
 async def _do_warm(cid: int) -> None:
-    entry, messages = local_entry(), warm_messages(cid)
+    entry = local_entry()
+    if entry is None:
+        await ensure_engine()                      # before the messages: it decides which pictures her engine still has
+    messages = warm_messages(cid)
     if entry:                                      # exactly what the next question will begin with
         messages = messages if entry["pictures"] else _without_pictures(messages)
         messages = as_written(messages, _schemas(entry)) if entry["prompted"] and not entry["tools"] else messages
-    body = {"model": model_name(), "messages": messages, "stream": False, "max_tokens": 1,
-            "temperature": M["temperature"], "top_p": M.get("top_p", 0.95)}
+    body = {"model": model_name(), "messages": messages, "stream": False, "max_tokens": 1}
     if entry is None or entry["tools"]:
         body["tools"] = _schemas(entry)
-    if not M.get("thinking", False):
-        body["reasoning_effort"] = "none"
     t0 = time.monotonic()
     try:
         await ensure_engine(entry)

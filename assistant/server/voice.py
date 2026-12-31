@@ -46,7 +46,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 
 from . import activity, db, stt
-from .config import settings
+from .config import settings, voice_enabled
 from .security import ALLOWED, TOKEN
 from .vad import Endpointer
 
@@ -108,6 +108,9 @@ def _context_for(cid: int | None) -> str:
 
 async def voice_ws(ws: WebSocket):
     global _active
+    if not voice_enabled():
+        await ws.close(code=1013)
+        return
     login = (ws.headers.get("tailscale-user-login") or "").lower()
     if login not in ALLOWED or not _origin_ok(ws):
         if login in ALLOWED:

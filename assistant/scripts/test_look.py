@@ -76,6 +76,12 @@ fetch('http://{O}/fetch',{{mode:'no-cors'}}).catch(()=>0); new WebSocket('ws://{
 new Worker(URL.createObjectURL(new Blob([`fetch('http://{O}/worker',{{mode:'no-cors'}}).catch(()=>0); new WebSocket('ws://{O}/workersocket')`])));
 const p=new RTCPeerConnection({{iceServers:[{{urls:'stun:{O}'}}]}}); p.createDataChannel('x'); p.createOffer().then(o=>p.setLocalDescription(o)); setTimeout(()=>{{ location.href='http://{O}/away' }}, 300);</script>leak""")
 (site / "files.html").write_text("""<body>start<script>(async()=>{ for (const u of ['/link.txt','/../../private.txt','/%2e%2e/%2e%2e/private.txt','/secret.key','file:///etc/passwd']) { try { const r = await fetch(u); document.body.append(u+'='+r.status+'='+(await r.text()).slice(0,20)+' ') } catch { document.body.append(u+'=no ') } } document.title='read'})()</script>""")
+# A malicious local page must not POST to local services or open a WebSocket to them.
+(site / "csrf.html").write_text(f"""<body><script>
+fetch('http://127.0.0.1:{{port}}/delete',{{method:'POST',body:'x',mode:'no-cors'}}).catch(()=>0);
+fetch('http://127.0.0.1:{{port}}/ok',{{cache:'no-store'}}).catch(()=>0);
+try {{ new WebSocket('ws://127.0.0.1:{{port}}/ws'); }} catch (e) {{}}
+</script>""")
 (site / "art.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><circle cx="20" cy="25" r="20" fill="red"/></svg>')
 (site / "box.html").write_text("<script>alert('hello there'); confirm('sure?')</script>after")
 allow = lambda p: not p.name.endswith(".key")          # noqa: E731
@@ -83,17 +89,29 @@ proj = TMP / "project"
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    posts: list[str] = []
+
     def log_message(self, *_):
         pass
+
+    def do_POST(self):
+        length = int(self.headers.get("content-length") or 0)
+        if length:
+            self.rfile.read(min(length, 4096))
+        Quiet.posts.append(self.path)
+        self.send_response(204)
+        self.end_headers()
 
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: Quiet(*a, directory=str(site)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
+(site / "csrf.html").write_text((site / "csrf.html").read_text().replace("{port}", str(server.server_port)))
 page = lambda t, **k: look.page(str(t), root=proj, allow=allow, **k)        # noqa: E731
 with concurrent.futures.ThreadPoolExecutor(6) as pool:
     jobs = {"plain": pool.submit(page, site / "index.html"), "phone": pool.submit(page, "web/index.html", size="phone", click="Open it", element="#new"), "leak": pool.submit(page, site / "leak.html", wait=1.5),
             "files": pool.submit(page, site / "files.html", wait=0.5), "svg": pool.submit(page, site / "art.svg", dark=True), "box": pool.submit(page, site / "box.html"),
             "server": pool.submit(page, f"localhost:{server.server_port}/index.html", size="700x500", full=True),
+            "csrf": pool.submit(page, site / "csrf.html", wait=0.8),
             "colours": pool.submit(look.terminal, r"printf 'plain \033[1;31mred\033[0m \033[38;2;1;2;3mrgb\033[0m <b>&'; exit 3"),
             "crash": pool.submit(look.terminal, "printf red; kill -SEGV $$"),
             "keys": pool.submit(look.terminal, "sh -c 'read a; echo got $a; sleep 60'", keys="hello, Enter")}
@@ -109,6 +127,8 @@ check(dims(got["server"]["png"])[0] == 700, "a page of a running server, in a si
 check(dims(got["svg"]["png"]) == (1280, 800) and not got["svg"]["errors"], "a drawing")
 check(any("hello there" in e for e in got["box"]["errors"]), "a box the page opens doesn't hold it up", got["box"]["errors"])
 check(hits == [], "nothing reached outside: pictures, styles, frames, fetch, sockets, beacons, workers, WebRTC, leaving the page", hits)
+check(Quiet.posts == [], "a looked-at page can't POST to a local service", Quiet.posts)
+check(any("POST" in r or "WebSocket" in r for r in got["csrf"]["refused"]), "and the refusal is named", got["csrf"]["refused"])
 check("127.0.0.2" in got["leak"]["outside"], "what was wanted from outside is named", got["leak"]["outside"])
 check("Not loaded" in look.words(got["leak"], "leak.html"), "and she reads that it isn't a fault")
 seen = " ".join(got["files"]["refused"])

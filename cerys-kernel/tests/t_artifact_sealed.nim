@@ -86,8 +86,12 @@ check("dry run leaves it plaintext", readFile(plainBlob) == plainContent)
 let applied = migrator.migrateSealed(apply = true)
 check("migration seals one artifact", applied["migrated"].getInt == 1)
 check("migration wrote no errors", applied["errors"].len == 0)
-check("migration keeps a plaintext backup",
-      fileExists(plainBlob & ".plaintext.bak"))
+check("migration keeps a sealed rollback copy",
+      fileExists(plainBlob & ".rollback.sealed"))
+check("migration leaves no plaintext backup",
+      not fileExists(plainBlob & ".plaintext.bak"))
+check("rollback copy hides artifact plaintext",
+      not readFile(plainBlob & ".rollback.sealed").contains(plainContent))
 check("migrated artifact is not plaintext",
       not readFile(plainBlob).contains(plainContent))
 check("migrated artifact still reads", migrator.get(plainId)["content"].getStr == plainContent)
@@ -104,7 +108,8 @@ check("rollback restores one artifact", rolled["restored"].getInt == 1)
 check("rollback has nothing to skip in the legacy store",
       rolled["skipped"].getInt == 0)
 check("rollback removes the sealed bytes", readFile(plainBlob) == plainContent)
-check("rollback removes the backup", not fileExists(plainBlob & ".plaintext.bak"))
+check("rollback removes the sealed backup", not fileExists(plainBlob & ".rollback.sealed"))
+check("rollback removes no legacy plaintext backup", not fileExists(plainBlob & ".plaintext.bak"))
 check("rollback artifact still reads", migrator.get(plainId)["content"].getStr == plainContent)
 let rolledMeta = plainDb.query("SELECT * FROM artifacts WHERE id = ?",
                                [vText(plainId)])[0]

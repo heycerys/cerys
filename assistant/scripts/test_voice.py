@@ -183,12 +183,22 @@ def main() -> None:
 
     # privacy: watch the disk and the logs during the sessions
     def snapshot():
-        # Only files this user owns: the system temp folder also gets other users' files (Docker's root-owned
-        # runc-process* healthcheck files made this check fail now and then).
+        # Only files this user owns, in our own throwaway tree and at the top of the shared temp folder
+        # (never other programs' subfolders such as /tmp/.dotnet or another test's temporary directory).
         out, uid = set(), os.getuid()
-        for root in (DATA_DIR, WORKSPACE, Path(tempfile.gettempdir())):
-            for dirpath, dirnames, filenames in os.walk(root):
-                dirnames[:] = [d for d in dirnames if os.access(os.path.join(dirpath, d), os.R_OK | os.X_OK)]
+        roots = [(DATA_DIR, True), (WORKSPACE, True), (Path(tempfile.gettempdir()), False)]
+        for root, deep in roots:
+            if not root.is_dir():
+                continue
+            if deep:
+                walks = os.walk(root)
+            else:
+                try:
+                    walks = [(str(root), [], [n for n in os.listdir(root) if os.path.isfile(os.path.join(root, n))])]
+                except OSError:
+                    walks = []
+            for dirpath, dirnames, filenames in walks:
+                dirnames[:] = [d for d in dirnames if os.access(os.path.join(dirpath, d), os.R_OK | os.X_OK)] if deep else []
                 for f in filenames:
                     path = os.path.join(dirpath, f)
                     try:

@@ -139,16 +139,17 @@ def _allowed(p: Path) -> Path:
 # ---------- making it ready ----------
 
 def _git(folder: Path, *args: str, timeout: float = 60) -> str:
-    r = subprocess.run(["git", "-C", str(folder), "-c", "commit.gpgsign=false", *args], capture_output=True, text=True, timeout=timeout,
-                       env={**os.environ, "GIT_AUTHOR_NAME": "Cerys", "GIT_AUTHOR_EMAIL": "cerys@localhost", "GIT_COMMITTER_NAME": "Cerys",
-                            "GIT_COMMITTER_EMAIL": "cerys@localhost"})
+    r = jobs._gitsafe().run(["-C", str(folder), "-c", "commit.gpgsign=false", *args], cwd=folder, timeout=timeout,
+                            roots=[folder], env_extra={"GIT_AUTHOR_NAME": "Cerys", "GIT_AUTHOR_EMAIL": "cerys@localhost",
+                                                       "GIT_COMMITTER_NAME": "Cerys", "GIT_COMMITTER_EMAIL": "cerys@localhost"})
     if r.returncode != 0:
         raise ValueError(f"git said no: {(r.stderr or r.stdout).strip()[:200]}")
     return r.stdout.strip()
 
 
 def _has_commit(folder: Path) -> bool:
-    return subprocess.run(["git", "-C", str(folder), "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, timeout=10).returncode == 0
+    return jobs._gitsafe().run(["-C", str(folder), "rev-parse", "--verify", "-q", "HEAD"], cwd=folder, timeout=10,
+                               roots=[folder]).returncode == 0
 
 
 def _first_commit(folder: Path) -> None:

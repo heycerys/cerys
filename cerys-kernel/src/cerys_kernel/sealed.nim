@@ -18,7 +18,8 @@ const
 
 proc runtimeKeyPath*(stateDir: string, sessions = "/run/user", memory = "/dev/shm"): string =
   ## Where the opened key lies: in memory, not on the disk beside the wrapped one.
-  ## The same places as `key_home` in shared/state_crypto.py.
+  ## The same places as `key_home` in shared/state_crypto.py; fail closed (empty path,
+  ## meaning locked) when there is no memory-only folder rather than writing beside the keyfile.
   let runtime = getEnv("XDG_RUNTIME_DIR")
   if runtime.len > 0: return runtime / "cerys-desktop" / "state.key"
   let session = sessions / $int(getuid())
@@ -26,7 +27,7 @@ proc runtimeKeyPath*(stateDir: string, sessions = "/run/user", memory = "/dev/sh
   if lstat(session.cstring, info) == 0 and S_ISDIR(info.st_mode) and info.st_uid == getuid():
     return session / "cerys-desktop" / "state.key"
   if dirExists(memory): return memory / ("cerys-desktop-" & $int(getuid())) / "state.key"
-  stateDir / "state.key"
+  ""
 
 proc activeKey*(stateKeyPath: string): string =
   ## The raw 32-byte session key, or ``""`` when no runtime key exists. A file that

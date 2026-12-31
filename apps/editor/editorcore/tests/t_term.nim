@@ -39,7 +39,7 @@ suite "input parser":
     ("\e[15~\e[24~\e[3;5~", "<F5><F12><C-Delete>"),
     ("\e[1;5P", "<C-F1>"), ("\e[Z", "<S-Tab>"), ("\e[20~", "<F9>"),
     ("\e[I\e[O", "<FocusIn><FocusOut>"),
-    ("\e[200~hello\e[Aworld\e[201~", "<Paste 13>"),
+    ("\e[200~hello\e[Aworld\e[201~", "<Paste 12>"),
     ("x\e[200~\e[201~y", "<x><Paste 0><y>"),
     ("\e[<0;10;5M\e[<0;10;5m", "<Mouse Press 0 9,4><Mouse Release 0 9,4>"),
     ("\e[<32;3;4M\e[<2;1;1M", "<Mouse Drag 0 2,3><Mouse Press 2 0,0>"),
@@ -73,14 +73,19 @@ suite "input parser":
     p.feed("\xac")
     check $p.events()[0] == "<€>"
 
-  test "paste keeps escape bytes and newlines, arrives whole":
+  test "paste drops control bytes, keeps text/newlines, arrives whole":
     var p: Parser
     let body = "line1\nline2\e[Bx\ttab"
     p.feed("\e[200~" & body[0 .. 7])
     check p.events().len == 0
     p.feed(body[8 .. ^1] & "\e[201~")
     let ev = p.events()
-    check ev.len == 1 and ev[0].kind == evPaste and ev[0].text == body
+    check ev.len == 1 and ev[0].kind == evPaste and ev[0].text == "line1\nline2[Bx\ttab"
+    # An embedded end marker cannot end the paste early and become editor keys.
+    var q: Parser
+    q.feed("\e[200~a\e[201~b\e[201~")
+    let both = q.events()
+    check both.len == 1 and both[0].kind == evPaste and both[0].text == "a[201~b"
 
   test "mouse modifiers":
     var p: Parser

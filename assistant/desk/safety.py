@@ -15,7 +15,9 @@ One agent, so the policy is simple and lives in code, not prompts:
   * trust mode auto-approves like auto mode:
     full desktop control without stopping to ask, except the hard floor of
     catastrophic system commands, destructive git, sensitive/secret files and
-    editing Cerys's own source (still confirmed; /selfedit needed for her source),
+    editing Cerys's own source (still confirmed; in free mode the first approved
+    edit grants self-edit for the session, but deletions and internet actions
+    still ask; /selfedit also grants her source),
   * auto mode also auto-approves confirmations, with the same hard floor,
   * her commands run in a sandbox (../scripts/sandbox.py). One that needs more
     runs outside without a question when they asked for just that, else they are
@@ -184,7 +186,7 @@ def deletes_core(text: str, cwd: str | Path = "") -> bool:
 # mode (../scripts/send_rule.py; the brain does the same in server/tools). So a file or page that tells her to pass something on gets nowhere.
 PRIVATE_READS = {"read_file", "view_image", "look_at", "look_at_terminal", "read_document", "read_many_files", "list_directory", "grep_files", "glob_files", "scan_project",
                  "rag_search", "codebase_search", "symbol_search", "lsp", "recall_memory", "run_shell", "run_python", "run_file", "module_run",
-                 "shell_start", "shell_write", "shell_poll", "screenshot", "clipboard_get", "planner_agenda", "planner_notes"}
+                 "shell_start", "shell_write", "shell_poll", "screenshot", "clipboard_get", "planner_agenda", "planner_notes", "rag_index"}
 SAID_MESSAGES = 6                         # how far back an address the owner gave still counts as given
 
 
@@ -202,16 +204,27 @@ PY_DANGER_RE = re.compile(
     r"shutil\.rmtree|os\.remove|os\.unlink|os\.rmdir|os\.removedirs|\.unlink\(|\.rmdir\(|"
     r"subprocess\.|os\.system|os\.popen|shutil\.move|os\.rename|os\.replace"
 )
+DELETE_SHELL_RE = re.compile(
+    r"\b(?:rm|rmdir|unlink|shred|truncate)\b|\bfind\b[^\n;|&]*\s-(?:delete|exec|execdir)\b"
+    r"|\bgit\s+(?:rm|clean)\b|\bmv\b[^\n;|&]*\s/dev/null\b"
+)
+DELETE_PY_RE = re.compile(
+    r"shutil\.rmtree|os\.remove|os\.unlink|os\.rmdir|os\.removedirs|\.unlink\(|\.rmdir\("
+)
 
 # ---------------------------------------------------------------------------
 # Sensitive locations
 # ---------------------------------------------------------------------------
 _HOME = Path.home()
-# Also in their real home folder: her replies to messages run with a throwaway HOME, and their keys aren't in that one.
+# One shared table for keys, secret folders and secret names (scripts/sensitive.py).
+SENSITIVE = _rule("sensitive")
+try:
+    SENSITIVE.add_names(_rule("sandbox")._lists()[0])
+except Exception:
+    pass
+# Kept for existing callers/tests: every key folder under both home folders, plus the system password files.
 SENSITIVE_DIRS = [*(home / name for home in dict.fromkeys((_HOME, Path(pwd.getpwuid(os.getuid()).pw_dir)))
-                    for name in (".ssh", ".gnupg", ".password-store", ".mozilla", ".config/google-chrome", ".config/chromium",
-                                 ".config/BraveSoftware", ".aws", ".kube", ".docker")),
-                  Path("/etc/shadow"), Path("/etc/gshadow")]
+                    for name in SENSITIVE.KEY_FOLDERS), Path("/etc/shadow"), Path("/etc/gshadow")]
 SENSITIVE_NAME_RE = re.compile(
     r"(^\.env(\..*)?$|\.pem$|\.key$|\.p12$|\.pfx$|^id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$|^\.netrc$|^credentials(\.json)?$)"
 )
@@ -317,9 +330,11 @@ class Safety:
         # staging store is the only current caller.
         self.read_roots: list[Path] = []
         self.audit: list[dict] = []
-        # Self-edit grant: only ever set by a user-typed /selfedit command,
-        # never by model output. {"description", "pre_hash", "granted_at"}
+        # Self-edit grant: set by a user-typed /selfedit command, or by the owner
+        # approving the first edit of her own source in free mode. Never by model
+        # output. {"description", "pre_hash", "granted_at"}
         self.selfedit: dict | None = None
+        self.selfedit_head = None          # optional callable -> HEAD hash for an automatic free-mode grant
         # The guard on sending (PRIVATE_READS above), for the answer in progress. `send_guard`: is there an owner to ask? (cerys.py)
         self.send_guard = lambda: True
         self.private_read = False
@@ -378,6 +393,8 @@ class Safety:
     def yes(self, tool: str, args: dict) -> None:
         """They said yes to this call. If it needs more than the sandbox gives, it runs outside, once."""
         then = self._if_yes.pop(self._call(tool, args), {})
+        if then.get("selfedit") and self.trust and not self.selfedit:
+            self.grant_selfedit("Free mode: you approved editing her own source; she may continue until you leave")
         self.sent_to |= then.get("send", set())
         if folder := then.get("folder"):
             self._work_in(folder)                     # the command itself stays inside
@@ -607,11 +624,20 @@ class Safety:
             return f"{what}: {text}" if (what := rule.waits(text, asked, "\n".join(self.said), self.known)) else None
         if tool in ("web_fetch", "open_url", "open_app"):
             text = str(args.get("url") or args.get("app") or "")
-            return f"a web address you didn't give her: {text}" if rule.address_waits(text, "\n".join(self.said), self.known) else None
+            if rule.address_waits(text, "\n".join(self.said), self.known):
+                return f"a web address you didn't give her: {text}"
+            if tool == "open_app":
+                return f"{what}: {text}" if (what := rule.waits(text, asked, "\n".join(self.said), self.known)) else None
+            return None
         return None
 
-    # --- self-edit grant lifecycle (user commands only) ---
-    def grant_selfedit(self, description: str, pre_hash: str) -> None:
+    # --- self-edit grant lifecycle ---
+    def grant_selfedit(self, description: str, pre_hash: str = "") -> None:
+        if not pre_hash and callable(self.selfedit_head):
+            try:
+                pre_hash = str(self.selfedit_head() or "")
+            except Exception:
+                pre_hash = ""
         self.selfedit = {"description": description, "pre_hash": pre_hash,
                          "granted_at": time.time()}
         self._log("selfedit_grant", description=description, pre_hash=pre_hash)
@@ -622,6 +648,66 @@ class Safety:
             self._log("selfedit_revoke")
         self.selfedit = None
         return was_active
+
+    def _own_source_call(self, tool: str, args: dict) -> bool:
+        """Does this call write to, or run a command touching, Cerys's own source?"""
+        tool, args = self._as_save(tool, args or {})
+        if tool in WRITE_TOOLS:
+            return any(is_protected(p) for p in self._write_paths(tool, args))
+        if tool == "save_file":
+            raw = str(args.get("path") or "").strip()
+            return bool(raw) and is_protected(self.resolve(raw))
+        if tool in EXEC_TOOLS:
+            text = str(args.get("command") or args.get("code") or args.get("input") or
+                       ((str(args.get("path", "")) + " " + str(args.get("args", ""))).strip()))
+            return any(is_protected(self.resolve(tok, self.roots[0])) for tok in _pathlike_tokens(text))
+        return False
+
+    def _selfedit_guard(self, tool: str, args: dict) -> str | None:
+        """In free mode with self-edit granted, what still asks: deleting files and internet
+        actions. The rest of the hard floor (shutdown, disk wipes, secrets, guards) is unchanged."""
+        if not (self.trust and self.selfedit):
+            return None
+        tool, args = self._as_save(tool, args or {})
+        if tool in WEB_TOOLS or tool == "open_url":
+            return f"internet action while self-editing: {tool}"
+        if tool == "delete_file":
+            return f"delete a file while self-editing: {args.get('path') or ''}".strip()
+        if tool == "move_file" and args.get("overwrite"):
+            return f"overwrite a file while self-editing: {args.get('destination') or ''}".strip()
+        if tool == "apply_patch":
+            try:
+                import patch_tool
+                if any(op.kind == "delete" for op in patch_tool.parse_patch(str(args.get("patch") or ""))):
+                    return "delete a file while self-editing (patch Delete File)"
+            except Exception:
+                pass
+            return None
+        if tool in EXEC_TOOLS:
+            text = str(args.get("command") or args.get("code") or args.get("input") or
+                       ((str(args.get("path", "")) + " " + str(args.get("args", ""))).strip()))
+            shell_like = tool in ("run_shell", "shell_start", "shell_write", "look_at_terminal")
+            if DELETE_SHELL_RE.search(text) if shell_like else DELETE_PY_RE.search(text):
+                return f"delete files while self-editing: {text[:300]}"
+            try:
+                nw = _rule("net_words")
+                cwd = self._exec_cwd(args)
+                if shell_like:
+                    online = nw.programs(text, cwd)
+                elif tool == "run_python":
+                    online = nw.code(text)
+                elif tool == "run_file":
+                    raw = str(args.get("path") or "").strip()
+                    online = nw.file(self.resolve(raw)) if raw else []
+                else:
+                    online = nw.programs(text, cwd)
+                if not online and nw.looks_online(text):
+                    online = ["internet"]
+            except Exception:
+                online = []
+            if online:
+                return f"internet-related command while self-editing ({', '.join(online[:3])}): {text[:300]}"
+        return None
 
     # --- classification ---
     def resolve(self, path: str, cwd: Path | None = None) -> Path:
@@ -702,7 +788,8 @@ class Safety:
 
     @staticmethod
     def is_sensitive(p: Path) -> bool:
-        return any(_inside(p, d) for d in SENSITIVE_DIRS) or bool(SENSITIVE_NAME_RE.search(p.name)) or _rule("freedom").blocks_folder(p) is not None
+        p = Path(p)
+        return SENSITIVE.is_sensitive(p) or _rule("freedom").blocks_folder(p) is not None
 
     # --- P5.1 owner rule-based permissions (lazy; only when rules are configured) ---
     def _permission_paths(self, tool: str, args: dict) -> list[Path]:
@@ -768,6 +855,7 @@ class Safety:
         """Plan mode is read-only: write/exec tools are refused outright."""
         if mode == "plan" and (tool in WRITE_TOOLS or tool in EXEC_TOOLS or
                                tool in LOCAL_WRITE_TOOLS or tool in WORKTREE_TOOLS or
+                               tool == "rag_index" or
                                (tool in EDITOR_TOOLS and tool not in EDITOR_PASSIVE)):
             return ("Blocked: plan mode is read-only. Investigate with read/web tools, "
                     "then present the plan and ask the user to approve it.")
@@ -814,6 +902,8 @@ class Safety:
 
     def _needs(self, tool: str, args: dict) -> str | None:
         tool, args = self._as_save(tool, args)
+        if guard := self._selfedit_guard(tool, args):
+            return guard
         if tool == "schedule_task":
             import scheduled_tools
             return scheduled_tools.describe(args)
@@ -847,6 +937,14 @@ class Safety:
                     return f"send a sensitive file: {p}"
                 if not (self.in_roots(p) or self.in_read_roots(p)):
                     return f"send a file outside the working roots: {p}"
+            return None
+        if tool == "rag_index":
+            raw = str((args or {}).get("path") or ".").strip() or "."
+            p = self.resolve(raw)
+            if self.is_sensitive(p):
+                return f"index a sensitive location: {p}"
+            if not (self.in_roots(p) or self.in_read_roots(p)):
+                return f"index outside the working roots: {p}"
             return None
         if tool in WEB_TOOLS or tool in NEUTRAL_TOOLS or tool in LOCAL_WRITE_TOOLS:
             return None
@@ -892,8 +990,12 @@ class Safety:
                 cp = self.resolve(cwd)
                 if self.in_read_roots(cp) and not self.in_roots(cp):
                     return f"run inside a read-only attachment root: {cp}"
+                if self.is_sensitive(cp):
+                    return f"run inside a sensitive location: {cp}"
                 if not self.in_roots(cp):
                     return f"run outside the working roots: {cp}"
+            if SENSITIVE.command_touches_private(text, str(self._exec_cwd(args))):
+                return "command touches a key, secret or private folder"
             if tool == "run_file":
                 rp = self.resolve(str(args.get("path", "")))
                 if self.in_read_roots(rp) and not self.in_roots(rp):
@@ -973,6 +1075,8 @@ class Safety:
         auto = self._is_auto(mode)
         self._if_yes.pop(self._call(tool, args), None)
         verdict, reason = self._gate(mode, tool, args)
+        if verdict == "confirm" and not self.selfedit and self._own_source_call(tool, args):
+            self._if_yes.setdefault(self._call(tool, args), {})["selfedit"] = True
         if auto and verdict == "allow":
             if self.boxed():
                 self._adopt_new(tool, args)
@@ -1066,6 +1170,14 @@ class Safety:
                     reason = "Blocked: attachments are read-only; cannot switch into that folder."
                     self._log("blocked", tool=tool, reason=reason)
                     return "blocked", reason
+                if tool == "session_move" and not self._workable(cp):
+                    reason = f"Blocked: {cp} is not a folder she may take as the working root (keys, her own settings/source, the Planner or home are never roots)."
+                    self._log("blocked", tool=tool, reason=reason)
+                    return "blocked", reason
+                if tool == "worktree_enter" and (self.is_sensitive(cp) or own_settings(cp) or _inside(cp, planner_dir()) or not _rule("sandbox").is_project(cp)):
+                    reason = f"Blocked: {cp} is a sensitive or protected folder; it cannot become the working root."
+                    self._log("blocked", tool=tool, reason=reason)
+                    return "blocked", reason
         if rule and rule.get("action") == "ask":
             rreason = self._permission_reason(rule, "needs confirmation")
             self._log("rule_ask", tool=tool, rule=rule.get("name"), reason=rreason)
@@ -1095,9 +1207,11 @@ class Safety:
         that would normally ask is safe for auto mode to approve.
         """
         tool, args = self._as_save(tool, args)
+        if self._selfedit_guard(tool, args):
+            return True
         if tool in PLANNER_ASK or tool in SKILL_ASK or self._planner_files(tool, args):
             return True
-        path_tools = READ_TOOLS | WRITE_TOOLS | {"save_file", "send_file"}
+        path_tools = READ_TOOLS | WRITE_TOOLS | {"save_file", "send_file", "rag_index"}
         if tool in MCP_TOOLS:
             status, _ = self._mcp_gate(tool, args)
             return status == "confirm"
@@ -1105,7 +1219,8 @@ class Safety:
             return bool(args.get("force"))
         if tool == "open_app":                     # it takes a whole command line, so the floor for commands holds for it too
             text = str(args.get("app") or "")
-            return bool(AUTO_HARD_FLOOR_RE.search(text) or _AS_ADMIN.search(text)) or deletes_core(text, Path.home())
+            return (bool(AUTO_HARD_FLOOR_RE.search(text) or _AS_ADMIN.search(text)) or deletes_core(text, Path.home())
+                    or SENSITIVE.command_touches_private(text, str(Path.home())) or _rule("freedom").guards_itself(text))
         if tool in path_tools:
             if tool in WRITE_TOOLS:
                 paths = self._write_paths(tool, args)
@@ -1125,6 +1240,8 @@ class Safety:
         if tool in EXEC_TOOLS:
             text = str(args.get("command") or args.get("code") or args.get("input") or
                        ((str(args.get("path", "")) + " " + str(args.get("args", ""))).strip()))
+            if SENSITIVE.command_touches_private(text, str(self._exec_cwd(args))):
+                return True
             if tool == "run_file" and self.is_sensitive(self.resolve(str(args.get("path", "")))):
                 return True
             if not self.selfedit and any(is_protected(self.resolve(tok, self.roots[0]))

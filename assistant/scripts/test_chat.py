@@ -7,6 +7,7 @@ checked and nothing touches the network; the DB and workspace are throwaway fold
     .venv/bin/python scripts/test_chat.py
 """
 import asyncio
+import base64
 import io
 import json
 import os
@@ -16,6 +17,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 TMP = Path(tempfile.mkdtemp(prefix="assistant-chat-"))
 os.environ["ASSISTANT_DATA_DIR"] = str(TMP / "data")
@@ -27,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from server import db, images, llm, memory, tools  # noqa: E402
+from server import hands, db, images, llm, memory, tools  # noqa: E402
 from server.tools import notes as note_tools  # noqa: E402
 
 results: list[bool] = []
@@ -460,10 +462,15 @@ def tool_vision():
         use(FakeOllama(lambda body: ("text", "Still blue.")))
         asyncio.run(collect(cid, "and now?"))
         later = llm._history_for_model(cid)
+        kept = [m for m in later if m["role"] == "tool"]
+        check(bool(kept) and kept[0]["content"] == tool_h[0]["content"] and later[:len(hist)] == hist,
+              "while her engine still has it, an earlier screenshot stays as it was (or she reads everything again)")
+        llm._forget_pictures()                  # her engine unloaded, or she was restarted
+        later = llm._history_for_model(cid)
         old_tool = [m for m in later if m["role"] == "tool"]
         check(bool(old_tool) and isinstance(old_tool[0]["content"], str)
               and old_tool[0]["content"].endswith(llm.OLD_SCREENSHOT_NOTE) and "saved to" in old_tool[0]["content"],
-              "after a new message, an earlier screenshot is a short note, not the picture again")
+              "after that, an earlier screenshot is a short note, not the picture again")
         check(llm._history_for_model(cid) == later, "and rebuilt the same way every turn (prompt cache)")
     finally:
         shot_tool.handler = old_handler
@@ -501,6 +508,217 @@ def warmup():
     w = warm_body["messages"]
     check(chat_body["messages"][:len(w) - 1] == w[:-1] and chat_body["tools"] == warm_body["tools"],
           "the warm-up prompt is exactly how the next real request starts", f"{len(w) - 1} messages shared")
+
+
+def warmup_order():
+    """A warm-up and the question it is for: her engine does one thing at a time (2026-12-30: 149 s of old pictures in between)."""
+    png = io.BytesIO()
+    Image.new("RGB", (640, 400), "steelblue").save(png, "PNG")
+    cid = db.new_conversation()
+    db.add_message(cid, "user", "show me some boats")
+    db.add_message(cid, "assistant", "", tool_calls=[{"id": "b1", "type": "function", "function": {"name": "show_image", "arguments": "{}"}}])
+    db.add_message(cid, "tool", "A boat.", tool_call_id="b1", name="show_image", image=images.save(png.getvalue()))
+    db.add_message(cid, "assistant", "There they are.")
+    shown = json.dumps(llm.warm_messages(cid))
+    check("image_url" not in shown and "take a new screenshot" in shown, "a warm-up never sends the last answer's pictures again")
+    fake = use(FakeOllama(lambda body: ("text", "Sure.")))
+
+    async def together():
+        llm._warm.update(key=None, task=None)
+        llm.warm(cid)
+        await collect(cid, "and a red one?")
+    asyncio.run(together())
+    w, q = fake.bodies[0]["messages"], fake.bodies[1]["messages"]
+    check(not fake.bodies[0].get("stream") and q[:len(w) - 1] == w[:-1], "a question starts exactly as its warm-up did, also after pictures")
+
+    async def while_warming(key, takes, limit=90):
+        """Her answer while a warm-up of `takes` seconds runs: was it done before she was asked, and was it dropped?"""
+        fake.bodies.clear()
+        asked_before = []
+
+        async def slow():
+            await asyncio.sleep(takes)
+            asked_before.append(len(fake.bodies))
+        llm._warm.update(key=(key, 0), task=asyncio.create_task(slow()))
+        with patch.object(llm, "WARM_WAIT_S", limit):
+            events = await collect(cid, f"question {key} {takes} {limit}")
+        await asyncio.sleep(0)
+        return events[-1]["type"], asked_before, llm._warm["task"].cancelled()
+    check(asyncio.run(while_warming(cid, 0.2)) == ("done", [0], False), "a question waits for its own warm-up, which goes first")
+    t0 = time.monotonic()
+    check(asyncio.run(while_warming(cid + 1, 60)) == ("done", [], True) and time.monotonic() - t0 < 5,
+          "another conversation's warm-up is dropped, not waited for")
+    check(asyncio.run(while_warming(cid, 60, 0.05)) == ("done", [], True), "one that hangs is dropped after a while, and she answers")
+    llm._warm.update(key=None, task=None)
+
+
+def said_twice():
+    """ "Hey!Hey!": her model said it, the conversation kept it, and so she went on (2026-12-30)."""
+    once, hold = llm.parsing.once, llm.parsing.RepeatHold
+
+    def through(text, size):
+        h = hold()
+        return "".join(h.feed(text[i:i + size]) for i in range(0, len(text), size)) + h.flush()
+    long = "Ha! I'm not — that's just how my voice replies show up in the log. Sorry about that."
+    doubled = {"Hey!Hey!": "Hey!", 'Just "Hey!"Just "Hey!"': 'Just "Hey!"', "Ha! Guilty.Ha! Guilty.": "Ha! Guilty.", f"{long} {long}": long,
+               "Hey!Ha — fair enough.Ha — fair enough.Ha — fair enough.": "Hey!Ha — fair enough.", f"{long}\n\n{long}": long,
+               "Done.Done.Done.": "Done."}
+    bad = [t for t, want in doubled.items() if {once(t), *(through(t, n) for n in (1, 3, 7, 500))} != {want}]
+    check(not bad, "what she says twice in a row is said once, however it arrives", str(bad))
+    fine = ["Ha! Ha! That's a good one.", "No. No. Absolutely not.", "Bye! Bye!", "Hey!Hey there, you.", "It is 10.10.", "", "...", "Done.",
+            "Yes.\n- Yes.\n- No.", "```\nprint(1).print(1).\n```", "I like tea. I like tea, but not today.", "Hey! Hey", "  Well. Well.  ", "v1.1.1.1."]
+    bad = [t for t in fine if {once(t), *(through(t, n) for n in (1, 3, 500))} != {t}]
+    check(not bad, "and everything else goes through untouched", str(bad))
+    fake = use(FakeOllama(lambda body: ("text", "Hey!Hey!")))
+    cid = db.new_conversation()
+    events = asyncio.run(collect(cid, "Hello Cerys.", voice=True))
+    check("".join(e["text"] for e in events if e["type"] == "token") == "Hey!" and db.get_messages(cid)[-1]["content"] == "Hey!",
+          "a doubled answer is spoken and stored once")
+    db.add_message(cid, "assistant", "Guilty again.Guilty again.")
+    asyncio.run(collect(cid, "What did you say?"))
+    check("Guilty again." in [m["content"] for m in fake.streamed[-1]["messages"]], "one from before doesn't teach her to do it again")
+    use(FakeOllama(lambda body: ("text", "I love pizza so much. I love pizza so much.")))
+    events = asyncio.run(collect(cid, "Say twice that you love pizza."))
+    check("".join(e["text"] for e in events if e["type"] == "token").count("pizza") == 2
+          and llm._history_for_model(cid)[-1]["content"].count("pizza") == 2, "unless they ask for it")
+
+
+def opened_is_seen():
+    """After "open Google Maps" her result says that it is in front: the first screenshot after it isn't taken, a second one is."""
+    png = io.BytesIO()
+    Image.new("RGB", (640, 400), "steelblue").save(png, "PNG")
+    shots, said = [], {"open": "Opened maps in LibreWolf, now in front: LibreWolf (\"Maps\"), workspace 4. It has finished loading."}
+    old = {n: tools.REGISTRY[n].handler for n in ("screenshot", "open_url")}
+    old_images, old_mode = tools.REGISTRY["screenshot"].image_results, os.environ.get("CERYS_PERMISSION_MODE")
+    os.environ["CERYS_PERMISSION_MODE"] = "trust"
+    tools.REGISTRY["open_url"].handler = lambda **_a: said["open"]
+    tools.REGISTRY["screenshot"].handler = lambda **_a: shots.append(1) or "Screenshot saved."
+    tools.REGISTRY["screenshot"].image_results = lambda _a, _r: [png.getvalue()]
+
+    def wants(n):
+        def policy(body):
+            last = [m for m in body["messages"][max(i for i, m in enumerate(body["messages"]) if m["role"] == "user"):] if m["role"] == "tool"]
+            if not last:
+                return "calls", [("open_url", {"url": "https://maps.example"})]
+            return ("calls", [("screenshot", {})]) if len(last) <= n else ("text", "Done.")
+        return policy
+
+    def shots_for(text, n=1, **kw):
+        shots.clear()
+        fake = use(FakeOllama(wants(n)))
+        asyncio.run(collect(db.new_conversation(), text, **kw))
+        return len(shots), json.dumps(fake.bodies[-1]["messages"])
+    try:
+        n, sent = shots_for("Open Google Maps.", voice=True)
+        check(n == 0 and llm.OPENED_RESULT[:40] in sent, "opened and in front: no screenshot to check it")
+        check(shots_for("Open Google Maps.", 2, voice=True)[0] == 1, "when she asks again she gets the picture: nothing is kept from her")
+        check(shots_for("Open Google Maps and tell me what is on the screen.")[0] == 1, "they ask her to look: she looks at once")
+        said["open"] = "I started LibreWolf, but no window has shown up after 20 seconds."
+        check(shots_for("Open Google Maps.")[0] == 1, "nothing in front: she looks at once")
+        said["open"] = "Opened maps in LibreWolf, now in front: LibreWolf, workspace 4. There is still nothing in it after 8 seconds."
+        check(shots_for("Open Google Maps.")[0] == 1, "in front but still empty: she looks at once")
+        said["open"] = "LibreWolf is open and in front: LibreWolf, workspace 4. It has finished loading."
+        check(shots_for("Can you open Google Maps and go to London?")[0] == 0, "a request with a question mark is a request")
+        with patch.object(llm, "_runs_here", lambda: False):
+            check(shots_for("Open Google Maps.")[0] == 1, "a model somewhere else is quick with pictures: it looks when it wants to")
+    finally:
+        for name, handler in old.items():
+            tools.REGISTRY[name].handler = handler
+        tools.REGISTRY["screenshot"].image_results = old_images
+        os.environ.pop("CERYS_PERMISSION_MODE", None) if old_mode is None else os.environ.update(CERYS_PERMISSION_MODE=old_mode)
+
+
+def pictures_stay():
+    """A picture that turns into a note makes her read everything again, so it stays while her engine still has it."""
+    big = io.BytesIO()
+    Image.new("RGB", (1280, 848), "steelblue").save(big, "JPEG")
+    llm._forget_pictures()
+    cid = db.new_conversation()
+    db.add_message(cid, "user", "look")
+
+    def shot(name="screenshot"):
+        db.add_message(cid, "assistant", "", tool_calls=[{"id": "p", "type": "function", "function": {"name": name, "arguments": "{}"}}])
+        mid = db.add_message(cid, "tool", "saved", tool_call_id="p", name=name, image=images.save(big.getvalue()))
+        db.add_message(cid, "assistant", "I see.")
+        db.add_message(cid, "user", "ok")
+        return mid
+    shown = lambda c=cid, **k: json.dumps(llm._history_for_model(c, **k)).count('"type": "image_url"')
+    mid = shot()
+    check(shown() == 0, "an old picture that her engine doesn't have is a note")
+    llm._keep_picture(cid, mid)
+    check(shown() == 1 and shown(upcoming=True) == 1, "one that it has stays, in her answer and in the warm-up alike")
+    with patch.object(llm.time, "monotonic", lambda real=time.monotonic: real() + llm.PICTURES_S + 5):
+        check(shown() == 0, "after half an hour without a question her engine has unloaded: a note")
+    check(shown() == 0, "and it stays one")
+    llm._keep_picture(cid, mid)
+    with patch.object(llm, "model_name", lambda: "another-model"):
+        check(shown() == 0, "another model hasn't seen it either")
+    for _ in range(llm.KEPT_PICTURES + 1):
+        llm._keep_picture(cid, shot())
+    check(shown() == 0 and not llm._pictures["ids"], "too many of them become notes all at once")
+    llm._keep_picture(cid, mid)
+
+    async def unloaded():
+        use(FakeOllama(None))
+        real = llm.httpx.AsyncClient
+        llm.httpx.AsyncClient = lambda *a, **k: _RealAsyncClient(transport=httpx.MockTransport(lambda _r: httpx.Response(200, json={"loaded": False})))
+        llm._engine["checked"] = 0.0
+        try:
+            await llm.ensure_engine()
+        finally:
+            llm.httpx.AsyncClient = real
+    with patch.object(llm, "_is_ollama", lambda: False):
+        asyncio.run(unloaded())
+    check(shown() == 0, "an engine that unloaded earlier has forgotten them")
+    with patch.object(llm, "_history_chars", lambda channel="": 6000):       # nine pictures of 3200 characters each, if they counted
+        check(len(llm._history_for_model(cid)) == len(db.get_messages(cid)), "notes of old pictures don't push the conversation out")
+    name = images.save(big.getvalue())
+    wide = lambda url: Image.open(io.BytesIO(base64.b64decode(url.split(",")[1]))).size[0]
+    check(wide(llm._picture_for_her("show_image", name, True)) == llm.SHOWN_SIDE and wide(llm._picture_for_her("screenshot", name, True)) == hands.eyes.SIDE
+          and wide(llm._picture_for_her("show_image", name, False)) == 1280, "a picture she only shows them she sees small, a screenshot large enough to click in; a model elsewhere gets all of it")
+    check(llm._picture_for_her("show_image", name, True) == llm._picture_for_her("show_image", name, True), "and the same way every time (prompt cache)")
+    llm._forget_pictures()
+
+
+def thinking_goes_back():
+    """What she thought goes back with its own reply: two replies that look the same can't be mixed up by her engine."""
+    n = {"i": 0}
+
+    class Thinker(FakeOllama):
+        def handler(self, request):
+            body = json.loads(request.content)
+            self.bodies.append(body)
+            if not body.get("stream"):
+                return httpx.Response(200, json={"choices": [{"message": {"content": "."}}]})
+            n["i"] += 1
+            delta = ({"content": "Done."} if body["messages"][-1]["role"] == "tool" else
+                     {"tool_calls": [{"index": 0, "id": f"t{n['i']}", "function": {"name": "list_notes", "arguments": "{}"}}]})
+            chunks = [{"choices": [{"delta": {"reasoning_content": part}}]} for part in (f"thought {n['i']}", " goes on\n")]
+            sse = "".join(f"data: {json.dumps(c)}\n\n" for c in [*chunks, {"choices": [{"delta": delta}]}]) + "data: [DONE]\n\n"
+            return httpx.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
+    fake = use(Thinker(None))
+    cid = db.new_conversation()
+    events = asyncio.run(collect(cid, "show my notes", voice=True)) + asyncio.run(collect(cid, "please show my notes once more", voice=True))
+    check("thought" not in json.dumps(events), "what she thinks is never shown or spoken")
+    hers = [m.get("reasoning_content") for m in llm._history_for_model(cid) if m["role"] == "assistant"]
+    check(hers == [f"thought {i} goes on" for i in (1, 2, 3, 4)], "every reply gets its own thinking back, also when two look the same", str(hers))
+    sent = [b["messages"] for b in fake.streamed]
+    check(all(is_extension(b, a) for a, b in zip(sent, sent[1:])), "so each request starts exactly as the one before it (prompt cache)")
+    stored = " ".join(str(v) for m in db.get_messages(cid) for v in m.values())
+    check("goes on" not in stored and not any(b"goes on" in p.read_bytes() for p in db.DB_PATH.parent.glob("assistant.db*")),
+          "it is never written to the database")
+    away = dict(id="far", runner=None)
+    with patch.object(llm.api_models, "active", lambda: away), patch.object(llm, "_history_chars", lambda channel="": 60000):
+        check(not any("reasoning_content" in m for m in llm._history_for_model(cid)), "and never sent to a model somewhere else")
+    db.take_back(cid)
+    check(sorted(db.thoughts(cid).values()) == ["thought 1 goes on", "thought 2 goes on"], "an answer that is taken back takes its thinking along")
+    db.delete_conversation(cid)
+    check(not db.thoughts(cid) and not db._thoughts, "a deleted conversation leaves none of it in memory")
+    db.keep_thought(1, 5, "x" * (db.MAX_THOUGHT_CHARS + 1))
+    for i in range(db.MAX_THOUGHTS + 20):
+        db.keep_thought(1, i + 10, "short")
+    check(len(db._thoughts) == db.MAX_THOUGHTS and 5 not in db._thoughts, "and there is a limit to it")
+    db._thoughts.clear()
 
 
 def add(cid, role, content, created):
@@ -594,7 +812,7 @@ def additions():
     check("just do it" in note and "confirm very briefly" in note
           and "don't add explanations" in note
           and "tool use completely silent" in note
-          and "follow it with a check" in note
+          and "follow it with a check" in note and "take no screenshot" in note
           and "never talk about whether" in note,
           "voice tasks: act silently, check after actions, confirm very briefly, no unprompted explanations")
 
@@ -607,15 +825,15 @@ def additions():
     check(rows[0]["role"] == "user" and rows[0]["content"] == "open firefox" and rows[0]["voice"] == 1,
           "spoken messages are stored as plain text with a voice flag")
     hist = llm._history_for_model(cid)
-    check(hist[0]["content"].startswith("open firefox\n\n[sent ") and hist[0]["content"].endswith(llm.VOICE_MARK),
-          "the model sees the voice marker at the end of that user message")
+    check(hist[0]["content"] == f"open firefox\n\n{llm.VOICE_MARK}\n\n{llm._stamp(rows[0]['created'])}",
+          "the model sees the voice marker on that user message, and the time last (it tells messages apart)")
     body = [b for b in fake.streamed if b["messages"]][-1]
     check(any(m["role"] == "user" and llm.VOICE_MARK in str(m["content"]) for m in body["messages"]),
           "the voice marker reaches the model")
     use(FakeOllama(lambda body: ("text", "Done.")))
     asyncio.run(collect(cid, "thanks"))
     later = llm._history_for_model(cid)
-    check(later[0]["content"].endswith(llm.VOICE_MARK) and llm.VOICE_MARK not in later[-1]["content"],
+    check(llm.VOICE_MARK in later[0]["content"] and llm.VOICE_MARK not in later[-1]["content"],
           "the marker follows the spoken message on later turns; typed messages stay unmarked")
     check(llm._history_for_model(cid) == later, "voice-marked history is rebuilt identically (prompt cache)")
 
@@ -750,6 +968,11 @@ if __name__ == "__main__":
         photos()
         tool_vision()
         warmup()
+        warmup_order()
+        thinking_goes_back()
+        said_twice()
+        opened_is_seen()
+        pictures_stay()
         additions()
         engine()
     finally:

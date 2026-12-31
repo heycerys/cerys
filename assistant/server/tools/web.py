@@ -15,8 +15,22 @@ F = settings["fetch"]
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 
 
+def _privacy_check(query: str) -> str | None:
+    try:
+        import importlib.util
+        from ..config import ROOT
+        spec = importlib.util.spec_from_file_location("server_privacy_query", ROOT / "scripts" / "privacy_query.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.error(query)
+    except Exception:
+        return None
+
+
 async def raw_search(query: str, category: str) -> dict:
     """What SearXNG answers. Also for the Repl on another computer of theirs, which has no search of its own (POST /api/search)."""
+    if S.get("privacy_filter", True) and (problem := _privacy_check(query)):
+        raise ToolError(f"privacy filter: {problem}")
     params = {"q": query, "format": "json", "categories": category, "language": "en"}
     if category == "images":
         params["safesearch"] = S.get("picture_safesearch", 1)
@@ -39,6 +53,8 @@ async def web_search(query: str, category: str = "general") -> str:
     query = query.strip()
     if not query:
         raise ToolError("empty query")
+    if S.get("privacy_filter", True) and (problem := _privacy_check(query)):
+        raise ToolError(f"privacy filter: {problem}")
     data = await raw_search(query, category)
     lines = []
     for a in data.get("answers", [])[:2]:
@@ -78,6 +94,13 @@ def _resolve_public(host: str, port: int) -> list[str]:
         except ValueError:
             raise ToolError(f"could not resolve host {host}")
         if not ip.is_global:
+            raise ToolError("that address is on a private network and cannot be fetched")
+        try:
+            if not permissions._load_rule("netguard").is_public_ip(str(ip)):
+                raise ToolError("that address is on a private network and cannot be fetched")
+        except ToolError:
+            raise
+        except Exception:
             raise ToolError("that address is on a private network and cannot be fetched")
         if str(ip) not in ips:
             ips.append(str(ip))

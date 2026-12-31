@@ -11,9 +11,10 @@
 
 /*
  * Install the sandbox's mandatory seccomp-BPF baseline in the calling process.
- * Returns 0 on success and -1 with errno set on failure. There is no way to
- * disable, relax, or parameterise the filter: a failure is fatal to the child.
+ * Returns 0 on success and -1 with errno set on failure. A failure is fatal
+ * to the child. When `deny_signals` is nonzero (Landlock ABI < 6 cannot scope
+ * signals), kill/tgkill/pidfd_send_signal are denied too.
  */
-int sandbox_install_seccomp_baseline(void);
+int sandbox_install_seccomp_baseline(int deny_signals);
 
 #endif /* SANDBOX_SECCOMP_SHIM_H */

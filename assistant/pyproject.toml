@@ -8,14 +8,19 @@ dependencies = [
     "httpx>=0.28",
     "python-multipart>=0.0.20",
     "trafilatura>=2.0",
-    "faster-whisper>=1.1",
-    "kokoro-onnx>=0.4",
-    "onnxruntime>=1.20",
     "numpy",
     "pillow>=11",
     "pywebpush>=2.0",
     "cryptography>=43",
     "requests>=2.32",
+]
+
+[project.optional-dependencies]
+# Voice (speech to text and Kokoro text to speech). Installed with --extra voice; --without voice leaves it out.
+voice = [
+    "faster-whisper>=1.1",
+    "kokoro-onnx>=0.4",
+    "onnxruntime>=1.20",
 ]
 
 [tool.uv]

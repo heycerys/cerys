@@ -35,6 +35,8 @@ os.environ["XDG_STATE_HOME"] = str(TMP / "state")          # never Cerys Desktop
 os.environ["CERYS_CONFIG_DIR"] = str(TMP / "cerys")  # never the owner's slots, API models or their keys
 os.environ.setdefault("CERYS_APP_PEER_DIR", str(TMP / "peers"))
 os.environ["CERYS_DOOR_KEYS"] = str(TMP / "keys")
+os.environ["CERYS_VOICE"] = "off"                  # the door doesn't test voice; never load the real Kokoro/VAD models
+os.environ["ASSISTANT_MODELS"] = str(TMP / "models")
 
 import httpx  # noqa: E402
 
@@ -282,6 +284,7 @@ def requests(client: TestClient, engine: FakeEngine):
         check("user" not in sent and "logit_bias" not in sent and "tools" not in sent, "nothing else is passed on")
         check(sent.get("reasoning_effort") == ("none" if not llm.M.get("thinking") else "medium"),
               "reasoning off unless asked")
+        check("top_p" not in sent and sent.get("temperature") == 0, "only the sampling the caller sent is passed on")
         check(woke == [1], "her engine is woken (with the GPU hand-off) first")
         data = r.json()
         content = data["choices"][0]["message"]["content"]
@@ -295,7 +298,26 @@ def requests(client: TestClient, engine: FakeEngine):
         check(engine.bodies[-1].get("reasoning_effort") == "high" and engine.bodies[-1]["temperature"] == 0.4,
               "a tool may ask for reasoning")
         r = client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]}, headers=auth)
-        check(engine.bodies[-1]["temperature"] == llm.M["temperature"], "no temperature: hers")
+        check("temperature" not in engine.bodies[-1] and "top_p" not in engine.bodies[-1],
+              "no sampling sent: the model/engine's own recipe applies", {k: engine.bodies[-1].get(k) for k in ("temperature", "top_p")})
+
+        # The model's own thinking preference wins over the global default.
+        model_name = llm.model_name()
+        saved_thinking = llm.M.get("thinking", False)
+        try:
+            llm.M["thinking"] = False
+            llm.model_store.set_pref(model_name, think="high")
+            r = client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]}, headers=auth)
+            check(engine.bodies[-1].get("reasoning_effort") == "high",
+                  "the model's own thinking level is used when the caller names none", engine.bodies[-1].get("reasoning_effort"))
+            llm.M["thinking"] = True
+            llm.model_store.set_pref(model_name, think="off")
+            r = client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]}, headers=auth)
+            check(engine.bodies[-1].get("reasoning_effort") == "none",
+                  "the model's own off wins over the global on", engine.bodies[-1].get("reasoning_effort"))
+        finally:
+            llm.model_store.set_pref(model_name, think=None)
+            llm.M["thinking"] = saved_thinking
 
         tool_body = {
             "messages": [

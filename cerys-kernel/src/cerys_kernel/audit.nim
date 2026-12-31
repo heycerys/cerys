@@ -20,6 +20,7 @@ type
     contentVerified*: bool
     locked*: bool
     entries*: int
+    torn*: int
     error*: string
 
   AuditLog* = ref object
@@ -56,9 +57,12 @@ CREATE TABLE IF NOT EXISTS audit (
 const ZeroHash* = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
 const SegmentPrefix = "trail-"
+const TipName = "trail.tip"
 
 proc segmentName(index: int): string =
   SegmentPrefix & align($index, 4, '0') & ".log"
+
+proc tipPath(dir: string): string = dir / TipName
 
 proc listSegments*(dir: string): seq[tuple[index: int, path: string]] =
   if not dirExists(dir):
@@ -108,6 +112,36 @@ proc setTornAside(path: string): int =
 proc rebuildIndex(log: AuditLog)
 proc activeKey(log: AuditLog): string
 
+proc writeTip(dir: string, key: string, seqNo: int64, hash: string) =
+  ## Authenticated tip (seq + chain hash), separate from the appendable segments.
+  ## The MAC is sealed with the unlocked state key when there is one; a plain tip
+  ## still catches tail truncation/rewrite against the database and files.
+  var tip = %*{"seq": seqNo, "hash": hash}
+  if key.len == KeyBytes and key.len > 0:
+    try:
+      tip["mac"] = %sealText($seqNo & "|" & hash, key)
+    except CatchableError:
+      discard
+  let target = tipPath(dir)
+  let temporary = target & ".tmp-" & $getCurrentProcessId()
+  writeFile(temporary, canonicalJson(tip) & "\n")
+  setFilePermissions(temporary, {fpUserRead, fpUserWrite})
+  moveFile(temporary, target)
+  setFilePermissions(target, {fpUserRead, fpUserWrite})
+
+proc readTip(dir: string): tuple[exists: bool, seq: int64, hash: string, mac: string, ok: bool] =
+  let path = tipPath(dir)
+  if not fileExists(path):
+    return (false, 0'i64, "", "", true)
+  try:
+    let data = parseJson(readFile(path))
+    if data.kind != JObject or not data.hasKey("seq") or not data.hasKey("hash"):
+      return (true, 0'i64, "", "", false)
+    let mac = if data.hasKey("mac") and data["mac"].kind == JString: data["mac"].getStr else: ""
+    (true, data["seq"].getBiggestInt, data["hash"].getStr, mac, true)
+  except CatchableError:
+    (true, 0'i64, "", "", false)
+
 proc openAudit*(db: Db, dir: string, maxSegmentBytes = 16'i64 * 1024 * 1024,
                 stateKeyPath = "", keyfilePath = ""): AuditLog =
   createDir(dir)
@@ -156,11 +190,24 @@ proc openAudit*(db: Db, dir: string, maxSegmentBytes = 16'i64 * 1024 * 1024,
   if not fileExists(result.segmentPath):
     writeFile(result.segmentPath, "")
     setFilePermissions(result.segmentPath, {fpUserRead, fpUserWrite})
+  # The persisted tip must never be ahead of the files (tail truncation/rewrite).
+  let tip = readTip(dir)
+  if tip.exists:
+    if not tip.ok:
+      raise newException(AuditError, "the audit trail tip file is malformed; the audit trail was changed")
+    if tip.seq > result.seqNo or (tip.seq == result.seqNo and tip.hash != result.lastHash):
+      raise newException(AuditError, "the audit trail is shorter or different than its authenticated tip")
+  let indexed = db.scalarInt("SELECT COALESCE(MAX(seq), 0) AS n FROM audit")
+  if not tip.exists and indexed > result.seqNo:
+    raise newException(AuditError, "the audit trail is shorter than its database index; the audit trail was changed")
   # The files are the truth. An index that ends somewhere else is made
   # again, if what it needs can be read now.
-  if db.scalarInt("SELECT COALESCE(MAX(seq), 0) AS n FROM audit") != result.seqNo and
+  if indexed != result.seqNo and
       (not result.sealedPresent or result.activeKey().len > 0):
     rebuildIndex(result)
+  if (not tip.exists or tip.seq < result.seqNo or tip.hash != result.lastHash) and
+      (result.seqNo == 0 or result.activeKey().len > 0 or not result.sealedPresent):
+    writeTip(dir, result.activeKey(), result.seqNo, result.lastHash)
 
 proc hashEntry*(prevHash: string, entry: JsonNode): string =
   ## sha256(prev_hash_bytes || canonical_json(entry without "hash")).
@@ -240,6 +287,7 @@ proc record*(log: AuditLog, actor, action, resource, decision: string,
   log.segmentSize += int64(line.len + 1)
   log.seqNo += 1
   log.lastHash = digest
+  writeTip(log.dir, key, log.seqNo, log.lastHash)
 
   let storedResource = if sealed: sealText(resource, key) else: resource
   let storedDetail = if sealed: sealText(canonicalJson(detail), key) else: canonicalJson(detail)
@@ -259,6 +307,10 @@ proc verify*(dir: string, key = "", keyfilePresent = false): AuditVerify =
   ## and prev_hash linkage are checked, but content hashes are not.
   result = AuditVerify(ok: false, structuralOk: false, contentVerified: false,
                        locked: keyfilePresent and key.len == 0)
+  if dirExists(dir):
+    for kind, path in walkDir(dir):
+      if kind == pcFile and ".torn-" in extractFilename(path):
+        inc result.torn
   var previous = ZeroHash
   var expectedSeq = 1'i64
   var sawSealed = false
@@ -336,6 +388,34 @@ proc verify*(dir: string, key = "", keyfilePresent = false): AuditVerify =
     result.ok = false
     result.error = "audit trail content is encrypted; unlock to verify"
     return
+  let lastSeq = expectedSeq - 1
+  let tip = readTip(dir)
+  if result.entries > 0:
+    if not tip.exists:
+      result.error = "the audit trail tip file is missing; the audit trail was changed"
+      return
+    if not tip.ok:
+      result.error = "the audit trail tip file is malformed; the audit trail was changed"
+      return
+    if tip.seq != lastSeq or tip.hash != previous:
+      result.error = "the audit trail is shorter or different than its authenticated tip"
+      return
+    if tip.mac.len > 0:
+      if key.len == 0:
+        result.contentVerified = false
+        result.ok = false
+        result.error = "trail tip is encrypted; unlock to verify"
+        return
+      try:
+        if openText(tip.mac, key) != $lastSeq & "|" & previous:
+          result.error = "the audit trail tip is not authentic"
+          return
+      except CatchableError:
+        result.error = "the audit trail tip is not authentic"
+        return
+  elif tip.exists and tip.ok and tip.seq > 0:
+    result.error = "the audit trail is shorter than its authenticated tip"
+    return
   result.contentVerified = true
   result.ok = true
 
@@ -410,9 +490,9 @@ proc rebuildIndex(log: AuditLog) =
 
 proc migrateSealed*(log: AuditLog, apply = false): JsonNode =
   ## Rewrite legacy plaintext lines as sealed v2 lines (dry-run by default).
-  ## Each changed segment is written through a temp file, verified, then the
-  ## old file is kept as `<name>.plaintext.bak`. The index is rebuilt at the
-  ## end from the authoritative files.
+  ## Each changed segment is written through a temp file, verified, then a
+  ## sealed rollback copy is kept as `<name>.rollback.sealed` (never plaintext).
+  ## The index is rebuilt at the end from the authoritative files.
   let key = log.activeKey()
   if key.len == 0:
     raise newException(AuditError,
@@ -479,10 +559,22 @@ proc migrateSealed*(log: AuditLog, apply = false): JsonNode =
       inc fileMigrated
     if apply and changed > 0 and output.len > 0 and not fileBad:
       try:
-        let backup = path & ".plaintext.bak"
+        let backup = path & ".rollback.sealed"
         if not fileExists(backup):
-          writeFile(backup, original)
+          let sealedBackup = sealText(original, key)
+          writeFile(backup, sealedBackup)
           setFilePermissions(backup, {fpUserRead, fpUserWrite})
+          if openText(readFile(backup), key) != original:
+            raise newException(AuditError, "rollback copy verification mismatch")
+        let legacy = path & ".plaintext.bak"
+        if fileExists(legacy):
+          if not fileExists(backup):
+            let sealedLegacy = sealText(readFile(legacy), key)
+            writeFile(backup, sealedLegacy)
+            setFilePermissions(backup, {fpUserRead, fpUserWrite})
+            if openText(readFile(backup), key) != readFile(legacy):
+              raise newException(AuditError, "legacy rollback copy verification mismatch")
+          removeFile(legacy)
         let temporary = path & ".tmp-" & $getCurrentProcessId()
         writeFile(temporary, output.join("\n") & "\n")
         setFilePermissions(temporary, {fpUserRead, fpUserWrite})
@@ -502,7 +594,7 @@ proc migrateSealed*(log: AuditLog, apply = false): JsonNode =
      "errors": errors, "files": files}
 
 proc rollbackSealed*(log: AuditLog): JsonNode =
-  ## Restore the plaintext copies kept by `migrateSealed`. A v2 line written
+  ## Restore the sealed rollback copies kept by `migrateSealed`. A v2 line written
   ## after migration has no backup; it is kept and reported, never silently
   ## decrypted or deleted. The index is rebuilt from the restored files.
   let key = log.activeKey()
@@ -510,8 +602,9 @@ proc rollbackSealed*(log: AuditLog): JsonNode =
   var keptNewer = 0
   var errors = newJArray()
   for (_, path) in listSegments(log.dir):
-    let backup = path & ".plaintext.bak"
-    if not fileExists(backup):
+    let backup = path & ".rollback.sealed"
+    let legacy = path & ".plaintext.bak"
+    if not fileExists(backup) and not fileExists(legacy):
       let text = readFile(path)
       for line in text.splitLines():
         if line.len == 0: continue
@@ -521,7 +614,13 @@ proc rollbackSealed*(log: AuditLog): JsonNode =
           discard
       continue
     try:
-      let original = readFile(backup)
+      var original = ""
+      if fileExists(backup):
+        if key.len == 0:
+          raise newException(AuditError, "state is locked; unlock to roll back the sealed backup")
+        original = openText(readFile(backup), key)
+      else:
+        original = readFile(legacy)
       let currentLines = readFile(path).splitLines().len
       let backupLines = original.splitLines().len
       if currentLines > backupLines:
@@ -534,7 +633,8 @@ proc rollbackSealed*(log: AuditLog): JsonNode =
       setFilePermissions(temporary, {fpUserRead, fpUserWrite})
       moveFile(temporary, path)
       setFilePermissions(path, {fpUserRead, fpUserWrite})
-      removeFile(backup)
+      if fileExists(backup): removeFile(backup)
+      if fileExists(legacy): removeFile(legacy)
       restored.inc
     except CatchableError as exc:
       errors.add(%*{"file": extractFilename(path), "error": exc.msg})

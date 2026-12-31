@@ -12,6 +12,7 @@ back door around owner-source protection).
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -51,11 +52,23 @@ def _owner_dir(path: Path) -> Path:
     return path
 
 
-def _git(args: list[str], cwd: Path | None = None, timeout: float = 30) -> subprocess.CompletedProcess:
-    git = shutil.which("git") or "git"
+_gitsafe_cache = None
+
+
+def _gitsafe():
+    global _gitsafe_cache
+    if _gitsafe_cache is None:
+        spec = importlib.util.spec_from_file_location("cerys_gitsafe", Path(__file__).resolve().parent.parent / "scripts" / "gitsafe.py")
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _gitsafe_cache = mod
+    return _gitsafe_cache
+
+
+def _git(args: list[str], cwd: Path | None = None, timeout: float = 30, *, also_write: list[Path] | tuple[Path, ...] = ()) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run([git, *args], cwd=str(cwd) if cwd else None, capture_output=True,
-                              text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+        return _gitsafe().run(args, cwd, timeout, also_write=also_write)
     except FileNotFoundError:
         raise WorktreeError("git isn't installed here")
     except subprocess.TimeoutExpired:
@@ -193,7 +206,7 @@ def create(name: str, base: str = "") -> str:
     base = str(base or "").strip()
     if base:
         args.append(base)
-    r = _git(args, cwd=repo, timeout=60)
+    r = _git(args, cwd=repo, timeout=60, also_write=[target.parent])
     if r.returncode != 0:
         raise WorktreeError("git worktree add failed: " + _err(r, "unknown git error"))
     _register_protected(target, repo)
@@ -266,16 +279,37 @@ def remove(ref: str, force: bool = False) -> str:
     if force:
         args.append("--force")
     args.append(str(path))
-    r = _git(args, cwd=main, timeout=60)
+    r = _git(args, cwd=main, timeout=60, also_write=[path.parent])
     if r.returncode != 0:
         detail = _err(r, "git worktree remove failed")
         hint = "" if force else " (it may have uncommitted changes; commit them or use force=true)"
         raise WorktreeError("git worktree remove failed: " + detail + hint)
-    _git(["-C", str(main), "worktree", "prune"], cwd=main)
+    _git(["-C", str(main), "worktree", "prune"], cwd=main, also_write=[path.parent])
     _unregister_protected(path)
     branch = rec.get("branch_name") or ""
     tail = f" (branch {rec.get('branch')} kept)" if rec.get("branch") else ""
     return f"Removed git worktree {_label(rec)} at {path}{tail}."
+
+
+def _safe_root(path: Path, *, strict: bool = False) -> None:
+    """Refuse a sensitive, own-settings, Planner or home folder as a working root."""
+    try:
+        import safety
+        if strict and not safety.Safety([path], trust=True)._workable(path):
+            raise WorktreeError(f"refusing {path}: keys, her own settings/source, the Planner or home are never working roots")
+        if not strict and (safety.Safety.is_sensitive(path) or safety.own_settings(path)
+                           or path == HOME or HOME in path.parents
+                           or path.resolve() == safety.planner_dir() or safety.planner_dir() in path.resolve().parents
+                           or not safety.Safety.shared_rule("sandbox").is_project(path.resolve())):
+            raise WorktreeError(f"refusing {path}: a sensitive or protected folder cannot become the working root")
+    except WorktreeError:
+        raise
+    except Exception:
+        spec = importlib.util.spec_from_file_location("cerys_sensitive", Path(__file__).resolve().parent.parent / "scripts" / "sensitive.py")
+        _sensitive = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_sensitive)
+        if _sensitive.reason(path) or path == HOME or HOME in path.parents:
+            raise WorktreeError(f"refusing {path}: a sensitive or protected folder cannot become the working root")
 
 
 def enter(ref: str, setter, current_dir: str = "") -> str:
@@ -284,6 +318,7 @@ def enter(ref: str, setter, current_dir: str = "") -> str:
     path = Path(rec["path"])
     if not path.is_dir():
         raise WorktreeError(f"worktree folder is missing: {path}")
+    _safe_root(path)
     _PREVIOUS.append(str(Path(current_dir).resolve()))
     setter(str(path))
     branch = rec.get("branch_name") or ("detached" if rec.get("detached") else "?")
@@ -318,6 +353,7 @@ def session_move(path: str, setter, current_dir: str) -> str:
         raise WorktreeError(f"directory not found: {p}")
     if not p.is_dir():
         raise WorktreeError(f"not a directory: {p}")
+    _safe_root(p, strict=True)
     _PREVIOUS.clear()
     setter(str(p))
     return (f"Working directory changed to {p}. Safety roots now cover only this folder; file "

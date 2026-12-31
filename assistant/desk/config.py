@@ -26,15 +26,34 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+# Model libraries never phone home or reach Hugging Face on their own (scripts/model_pins.py does pinned, explicit fetches).
+for _hf_key, _hf_val in (("HF_HUB_DISABLE_TELEMETRY", "1"), ("DO_NOT_TRACK", "1"), ("HF_HUB_DISABLE_UPDATE_CHECK", "1"),
+                         ("HF_HUB_OFFLINE", "1"), ("TRANSFORMERS_OFFLINE", "1")):
+    os.environ.setdefault(_hf_key, _hf_val)
+
+
+
+def _brain_settings() -> dict:
+    """The brain's settings.toml (or ASSISTANT_SETTINGS). The desk has no model settings of its own."""
+    try:
+        with open(os.environ.get("ASSISTANT_SETTINGS") or Path(__file__).resolve().parent.parent / "config" / "settings.toml", "rb") as f:
+            data = tomllib.load(f)
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
 
 
 def _brain_model() -> dict:
     """[model] of the brain's settings.toml. One brain, one model: the desk has no address, key or model name of its own."""
-    try:
-        with open(os.environ.get("ASSISTANT_SETTINGS") or Path(__file__).resolve().parent.parent / "config" / "settings.toml", "rb") as f:
-            return dict(tomllib.load(f).get("model") or {})
-    except (OSError, ValueError, TypeError):
-        return {}
+    return dict(_brain_settings().get("model") or {})
+
+
+def brain_unload_model() -> str:
+    """The Ollama model to drop before her engine wakes: CERYS_UNLOAD_OLLAMA_MODEL, else [engine] unload_ollama_model."""
+    if (env := os.environ.get("CERYS_UNLOAD_OLLAMA_MODEL")) is not None:
+        return env
+    engine = _brain_settings().get("engine")
+    return str(engine.get("unload_ollama_model") or "") if isinstance(engine, dict) else ""
 
 
 _BRAIN = _brain_model()
@@ -109,6 +128,7 @@ DEFAULTS = {
     "compact_at": 0.55,                # fraction of num_ctx that triggers compaction
     "max_tool_rounds": 96,             # hard safety cap per user turn (compaction lets it continue)
     "sandbox": True,                   # her commands run in a sandbox (confined.py); CERYS_SANDBOX and /sandbox override it
+    "rag_allow_download": False,       # semantic search's embedding model is only downloaded when explicitly allowed
     "trust": False,                    # the older switch, until something is chosen for all of Cerys (freedom_menu.py): on is free, off is moderate
     "lsp": {},                         # optional language servers: {"python": {"command": [...], "args": [...],
                                        # "root_markers": [...], "request_timeout_s": ...}}; empty = auto-detect only
@@ -121,7 +141,7 @@ DEFAULTS = {
     "web_search": {                    # local-first provider + configurable fallback
         "provider": "auto",            # auto | searxng | ddg
         "searxng_url": "http://127.0.0.1:8888",
-        "fallback": "ddg",             # ddg/duckduckgo/true; none/false = local only
+        "fallback": "none",            # local-only by default; ddg/duckduckgo/true explicitly opts into third-party fallback
         "timeout_s": 20,
         "max_results": 6,
         "privacy_filter": True,        # deterministic local rejection of secrets/paths/code-like queries

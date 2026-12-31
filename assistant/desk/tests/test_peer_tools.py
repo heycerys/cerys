@@ -90,7 +90,10 @@ class PeerMailboxTest(unittest.TestCase):
         self.assertEqual(result["migrated"], 2)
         self.assertEqual(result["errors"], [])
         self.assertEqual(len(list(self.box.inbox.glob("*.enc"))), 2)
-        self.assertEqual(len(list(self.box.inbox.glob("*.json.plaintext.bak"))), 2)
+        self.assertEqual(len(list(self.box.inbox.glob("*.rollback.sealed"))), 2)
+        self.assertEqual(len(list(self.box.inbox.glob("*.plaintext.bak"))), 0)
+        for backup in self.box.inbox.glob("*.rollback.sealed"):
+            self.assertNotIn(b"legacy", backup.read_bytes())
         self.assertEqual(len([row for row in box.list("cerys")]), 2)
         rolled = box.rollback()
         self.assertEqual(rolled["restored"], 2)

@@ -191,7 +191,12 @@ class SileroVadStream:
         import onnxruntime as ort
 
         path = (models_dir or DEFAULT_MODELS_DIR) / "silero_vad.onnx"
-        self.sess = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        # One thread (as in server/vad.py). By default onnxruntime starts a pool that spins between the windows, one every
+        # 32 ms: the wake listener kept 4 cores busy all day with it. The probabilities are the same.
+        opts = ort.SessionOptions()
+        opts.inter_op_num_threads = 1
+        opts.intra_op_num_threads = 1
+        self.sess = ort.InferenceSession(str(path), sess_options=opts, providers=["CPUExecutionProvider"])
         self.reset()
 
     def reset(self) -> None:

@@ -217,6 +217,44 @@ class DispatchTest(unittest.TestCase):
         self.assertTrue(any(row.get("state") == "expired" for row in expired))
         self.assertEqual(self.host.snapshot()["approvals"], [])
 
+    def test_cancel_aborts_a_waiting_approval(self):
+        events = self.host.hub.subscribe()
+        answer: dict = {}
+        worker = threading.Thread(
+            target=lambda: answer.setdefault("approved", self.host.confirm("allow?")),
+            daemon=True,
+        )
+        worker.start()
+        seen = []
+        deadline = time.monotonic() + 3
+        while not any(row.get("type") == "approval" for row in seen) and time.monotonic() < deadline:
+            try:
+                seen.append(events.get(timeout=0.2))
+            except queue.Empty:
+                continue
+        self.assertTrue(any(row.get("type") == "approval" for row in seen))
+        started = time.monotonic()
+        self.host.cancel()
+        worker.join(timeout=2)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertFalse(answer["approved"])
+        self.assertEqual(self.host.snapshot()["approvals"], [])
+
+    def test_expired_approval_denies_and_late_resolve_is_a_noop(self):
+        events = self.host.hub.subscribe()
+        self.host._approval_timeout = 0.05
+        self.assertFalse(self.host.confirm("expire me"))
+        seen = []
+        while True:
+            try:
+                seen.append(events.get(timeout=0.1))
+            except queue.Empty:
+                break
+        request = next(row for row in seen if row.get("type") == "approval")
+        self.assertTrue(any(row.get("type") == "approval" and row.get("state") == "expired" for row in seen))
+        self.assertFalse(self.host.resolve("approval", request["id"], True))
+        self.assertEqual(self.host.snapshot()["approvals"], [])
+
     def test_snapshot_restores_pending_approvals_and_prompts(self):
         events = self.host.hub.subscribe()
         answer: dict = {}

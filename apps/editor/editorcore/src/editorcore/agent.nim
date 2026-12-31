@@ -21,6 +21,7 @@
 ## here touches the network or the disk.
 
 import std/[algorithm, json, options, os, sequtils, strutils, tables, unicode]
+from std/posix import Stat, lstat
 import ./editor, ./rope, ./diff
 
 export editor
@@ -45,6 +46,10 @@ const
   QuitCommands = ["q", "q!", "quit", "quit!", "qa", "qa!", "qall", "qall!", "quitall",
                   "quitall!", "wq", "wq!", "x", "x!", "xit", "exit", "wqa", "wqall",
                   "xa", "xall", "cq", "cq!"]
+  PathCommands = ["e", "edit", "e!", "edit!", "w", "w!", "write", "write!", "wq", "wq!",
+                  "wa", "wall", "wall!", "wqa", "wqall", "xa", "xall", "saveas", "sav",
+                  "sav!", "r", "read", "tabnew", "tabnew!", "tabe", "tabedit", "!",
+                  "sh", "shell", "term"]
 
 type
   AgentSettings* = object
@@ -145,7 +150,18 @@ type
     onProposal*: proc (p: Proposal) {.closure.}   ## a new proposal arrived (show it)
 
 func defaultSensitivePaths*(): seq[string] =
-  @[".env", ".env.*", "*.key", "*.pem", "id_rsa*", "id_ed25519*", "*secret*"]
+  @[".env", ".env.*", "*.key", "*.pem", "*.p12", "*.pfx", "*.kdbx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+    "*secret*", "*password*", "*passwd*", "*credential*",
+    ".netrc", ".npmrc", ".pypirc", ".git-credentials", ".pgpass", ".vault-token", ".my.cnf",
+    ".bash_history", ".zsh_history", ".python_history", ".psql_history",
+    "~/.ssh/*", "~/.gnupg/*", "~/.aws/*", "~/.kube/*", "~/.docker/*", "~/.azure/*",
+    "~/.config/gh/*", "~/.config/glab-cli/*", "~/.config/rclone/*", "~/.config/gcloud/*",
+    "~/.config/cerys/*", "~/.config/cerys-desktop/*", "~/.local/share/cerys/*",
+    "~/.local/state/cerys-desktop/*", "~/.local/share/opencode/*", "~/.local/state/opencode/*",
+    "~/.codex/*", "~/.gemini/*", "~/.claude.json", "~/.claude/.credentials.json",
+    "~/.config/google-chrome/*", "~/.config/chromium/*", "~/.config/BraveSoftware/*",
+    "~/.config/Signal/*", "~/.config/discord/*", "~/.local/share/TelegramDesktop/*",
+    "~/.local/share/keyrings/*", "~/.local/share/fish/*"]
 
 func defaultAgentSettings*(): AgentSettings =
   AgentSettings(name: "cerys", allowRemote: false, allowKeys: true, allowEx: true,
@@ -221,13 +237,22 @@ proc fnmatch*(s, pat: string): bool =
 
 proc isSensitive*(path: string, patterns: openArray[string]): bool =
   ## `editor.core.state.is_sensitive`: a pattern matches the file name, or the
-  ## whole absolute path when it contains "/"; case is ignored.
+  ## whole absolute path when it contains "/"; case is ignored. Both the path
+  ## as named and its symlink-resolved target are checked.
   if path.len == 0 or patterns.len == 0: return false
-  let full = unicode.toLower(normalizedPath(absolutePath(expandTilde(path))))
-  let name = extractFilename(full)
-  for p in patterns:
-    let pat = unicode.toLower(expandTilde(p))
-    if fnmatch(if '/' in pat: full else: name, pat): return true
+  let named = normalizedPath(absolutePath(expandTilde(path)))
+  var candidates = @[named]
+  try:
+    let real = expandFilename(named)
+    if real != named: candidates.add real
+  except OSError:
+    discard
+  for full in candidates:
+    let low = unicode.toLower(full)
+    let name = extractFilename(low)
+    for p in patterns:
+      let pat = unicode.toLower(expandTilde(p))
+      if fnmatch(if '/' in pat: low else: name, pat): return true
   false
 
 # ------------------------------------------------------------------ sending
@@ -601,7 +626,7 @@ proc handleOpen(h: AgentHost, id, params: JsonNode): bool =
   let newTab = params{"newTab"}.getBool(false)
   if path.len == 0 and not newTab:
     h.respondError(id, ErrInvalidParams, "path or newTab"); return true
-  if path.len > 0 and isSensitive(path, h.settings.sensitivePaths):
+  if path.len > 0 and (isSensitive(path, h.settings.sensitivePaths) or symlinkExists(expandTilde(path))):
     h.respondError(id, ErrForbidden, "sensitive path: the editor doesn't open it for the agent")
     return true
   if not h.ed.idle: return false
@@ -689,9 +714,18 @@ proc handleSave(h: AgentHost, id, params: JsonNode): bool =
   if ds.access == acNone:
     h.respondError(id, ErrForbidden, "buffer text is withheld: " & ds.reason); return true
   let path = params{"path"}.getStr.strip
-  if path.len > 0 and isSensitive(path, h.settings.sensitivePaths):
-    h.respondError(id, ErrForbidden, "sensitive path: the editor doesn't write it for the agent")
-    return true
+  if path.len > 0:
+    if isSensitive(path, h.settings.sensitivePaths) or symlinkExists(expandTilde(path)):
+      h.respondError(id, ErrForbidden, "sensitive path: the editor doesn't write it for the agent")
+      return true
+    try:
+      if fileExists(expandTilde(path)):
+        var info: Stat
+        if lstat(expandTilde(path).cstring, info) == 0 and info.st_nlink > 1:
+          h.respondError(id, ErrForbidden, "hard-linked file: refusing to write it for the agent")
+          return true
+    except OSError:
+      discard
   if not h.ed.idle or ds.doc.inTransaction: return false
   var saved = false
   if path.len > 0:
@@ -1014,6 +1048,9 @@ proc dispatch(h: AgentHost, msg: JsonNode): bool =
       h.respondError(id, ErrInvalidParams, "command: an ex command"); return true
     if exName(cmd) in QuitCommands:
       h.respondError(id, ErrForbidden, "the agent can't quit the editor"); return true
+    if exName(cmd) in PathCommands or cmd.startsWith("!") or cmd.startsWith(":!"):
+      h.respondError(id, ErrForbidden, "the agent can't use ex to open/write files or run shell commands; use editor/open, editor/save or editor/term")
+      return true
     if ed.tabs.len == 0:
       h.respondError(id, ErrForbidden, "no buffer is open (use editor/open first)")
       return true

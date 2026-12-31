@@ -182,6 +182,17 @@ def programs(command: str, cwd: str | os.PathLike = ".") -> list[str]:
     return list(dict.fromkeys(_Reader().look(command or "", Path(cwd))))[:MAX_NAMES]
 
 
+def looks_online(text: str) -> bool:
+    """True when the text names a remote address or socket, even if no known program was recognized."""
+    text = str(text or "")[:MAX_TEXT]
+    if _SOCKET.search(text):
+        return True
+    found = _ADDRESS.findall(text)
+    if found and not all(_HERE.match(a) for a in found):
+        return True
+    return False
+
+
 def file(path: str | os.PathLike) -> list[str]:
     """The same for a script file that is run."""
     path = Path(path)

@@ -37,6 +37,8 @@ from typing import Callable
 SIZES = {"desktop": (1280, 800, 1, False), "laptop": (1440, 900, 1, False), "tablet": (820, 1180, 1.5, True), "phone": (390, 844, 2, True)}
 BROWSERS = ("chromium", "google-chrome-stable", "google-chrome", "chromium-browser", "brave", "brave-browser", "microsoft-edge-stable")
 HOST = "look.localhost"                 # files are served under this name, by us, without a server
+# Local services a looked-at page must never reach (state-changing GETs or unauthenticated APIs).
+BLOCKED_PORTS = frozenset({8888, 8190, 8191, 8192, 8194, 11434, 8443})
 MAX_S = 25.0                            # one look, all in all
 MAX_FILE = 40_000_000
 MAX_TALL = 6000                         # a full page is cut here
@@ -301,13 +303,28 @@ class _Page:
 
     def _request(self, p: dict) -> None:
         ident, url = p["requestId"], (p.get("request") or {}).get("url", "")
+        method = str((p.get("request") or {}).get("method") or "GET").upper()
         parts = urllib.parse.urlsplit(url)
         if parts.hostname == HOST:
             code, mime, body = self._file(urllib.parse.unquote(parts.path))
             self.c.send("Fetch.fulfillRequest", {"requestId": ident, "responseCode": code, "body": base64.b64encode(body).decode(),
                                                  "responseHeaders": [{"name": "Content-Type", "value": mime}, {"name": "Cache-Control", "value": "no-store"}]}, self.s)
-        elif parts.scheme in ("http", "https", "ws", "wss") and is_here(parts.hostname) or parts.scheme in ("data", "blob", "about"):
+        elif parts.scheme in ("data", "blob", "about"):
             self.c.send("Fetch.continueRequest", {"requestId": ident}, self.s)
+        elif parts.scheme in ("http", "https") and is_here(parts.hostname):
+            # A looked-at page may load a local preview, but only read-only methods and never a known local service.
+            try:
+                port = parts.port or (443 if parts.scheme == "https" else 80)
+            except ValueError:
+                port = 0
+            if method not in ("GET", "HEAD", "OPTIONS") or port in BLOCKED_PORTS:
+                self._say(self.refused, f"{method} {parts.hostname}:{port}{parts.path or '/'}")
+                self.c.send("Fetch.failRequest", {"requestId": ident, "errorReason": "BlockedByClient"}, self.s)
+            else:
+                self.c.send("Fetch.continueRequest", {"requestId": ident}, self.s)
+        elif parts.scheme in ("ws", "wss") and is_here(parts.hostname):
+            self._say(self.refused, f"WebSocket {parts.hostname}:{parts.port or ''}")
+            self.c.send("Fetch.failRequest", {"requestId": ident, "errorReason": "BlockedByClient"}, self.s)
         else:
             self._say(self.outside, parts.hostname or parts.scheme)
             self.c.send("Fetch.failRequest", {"requestId": ident, "errorReason": "BlockedByClient"}, self.s)
@@ -552,7 +569,7 @@ def terminal(command: str, *, cwd: str | Path = ".", cols: int = 100, rows: int 
             time.sleep(0.08)
 
     try:
-        Path(folder, "conf").write_text("set -g status off\nset -g remain-on-exit on\nset -g remain-on-exit-format ''\nset -g default-terminal tmux-256color\nset -s escape-time 0\nset -g history-limit 2000\n"
+        Path(folder, "conf").write_text("set -g status off\nset -g remain-on-exit on\nset -g remain-on-exit-format ''\nset -g default-shell /bin/sh\nset -g default-terminal tmux-256color\nset -s escape-time 0\nset -g history-limit 2000\n"
                                         "set -g exit-empty on\nset -g allow-passthrough off\nset -s set-clipboard off\n", encoding="utf-8")
         tmux("new-session", "-d", "-x", str(cols), "-y", str(rows), "-c", str(Path(cwd).resolve()), wrap(folder) if wrap else command)
         still(0.8)

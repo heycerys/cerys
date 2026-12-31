@@ -3,7 +3,7 @@
 ## Cerys will. The main property: after any key session (edits, undo, redo,
 ## substitute, agent edits) the mirror equals the buffer.
 
-import std/[json, options, random, sequtils, strutils, tables, unicode]
+import std/[json, options, os, posix, random, sequtils, strutils, tables, unicode]
 import unittest2
 import editorcore/[agent, headless]
 
@@ -250,6 +250,23 @@ suite "agent requests":
     check ed.pager.isNone
     check f.answer(h, f.call(h, "editor/keys", %*{"keys": "<Bogus>"}))["error"]["code"].getInt == ErrInvalidParams
     f.checkMirror(h)
+
+  test "symlinks, hard links and path-changing ex are refused":
+    let tmp = getTempDir() / ("agent-test-" & $getCurrentProcessId())
+    removeDir(tmp)
+    createDir(tmp)
+    defer: removeDir(tmp)
+    writeFile(tmp / "real.txt", "real\n")
+    createSymlink("real.txt", tmp / "link.txt")
+    check link((tmp / "real.txt").cstring, (tmp / "hard.txt").cstring) == 0
+    let ed = newHeadless(@["buffer"], 0, 0)
+    let (h, f) = connect(ed)
+    check f.answer(h, f.call(h, "editor/open", %*{"path": tmp / "link.txt"}))["error"]["code"].getInt == ErrForbidden
+    check f.answer(h, f.call(h, "editor/save", %*{"path": tmp / "link.txt"}))["error"]["code"].getInt == ErrForbidden
+    check f.answer(h, f.call(h, "editor/save", %*{"path": tmp / "hard.txt"}))["error"]["code"].getInt == ErrForbidden
+    for cmd in ["e " & (tmp / "real.txt"), "w " & (tmp / "other.txt"), "saveas " & (tmp / "other.txt"), "!touch x", "shell echo hi"]:
+      check f.answer(h, f.call(h, "editor/ex", %*{"command": cmd}))["error"]["code"].getInt == ErrForbidden
+    check not fileExists(tmp / "other.txt")
 
   test "settings can turn keys and ex off":
     var s = defaultAgentSettings()

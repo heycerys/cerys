@@ -9,8 +9,29 @@ from __future__ import annotations
 
 import re
 
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
+
+
+def _redact_private_keys(text: str) -> str:
+    """Linear scan: a repeated BEGIN marker without END must not rescan to the end each time."""
+    out, pos = [], 0
+    while True:
+        start = _KEY_BEGIN.search(text, pos)
+        if not start:
+            out.append(text[pos:])
+            break
+        end = _KEY_END.search(text, start.end())
+        out.append(text[pos:start.start()])
+        if not end:
+            break                        # leave an unmatched marker as it was, in one pass
+        out.append("[REDACTED:private_key]")
+        pos = end.end()
+    return "".join(out)
+
+
 PATTERNS = [
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", re.S)),
+    # private keys are handled by _redact_private_keys (bounded, linear)
     ("aws_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})\b")),
     ("openai_style_key", re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}\b")),
@@ -27,6 +48,7 @@ PATTERNS = [
 
 def redact(text: str) -> str:
     """Replace detected secrets before anything is stored."""
+    text = _redact_private_keys(text)
     for kind, rx in PATTERNS:
         if kind == "assignment":
             text = rx.sub(lambda m: m.group(1) + "[REDACTED:secret]", text)

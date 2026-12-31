@@ -84,6 +84,8 @@ def timeout_for(action: str, args: dict | None = None) -> float:
         return 70.0
     if action in ("press_keys", "screenshot"):
         return 40.0
+    if action in ("open_app", "open_url"):
+        return 70.0                       # it waits for the window and the page, and after a crash once more
     if action == "search_files":
         return float(caps["search_time_s"]) + 20
     return 30.0

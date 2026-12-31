@@ -31,8 +31,9 @@ const Telegram = (() => {
     $('#tgPair').hidden = s.paired;
     $('#tgUnpair').hidden = !s.paired;
     $('#tgTest').hidden = !s.paired || !s.enabled;
-    if (s.state !== 'pairing') link = '';
+    link = s.state === 'pairing' && typeof s.link === 'string' && /^https:\/\/t\.me\/[A-Za-z0-9_/?=&-]+$/.test(s.link) ? s.link : '';
     $('#tgLink').hidden = !link;
+    $('#tgOpen').href = link || 'https://t.me/';
     clearTimeout(timer);
     if ((link || s.state === 'connecting') && !$('#settings').hidden && !document.hidden) timer = setTimeout(load, 2500);
   }
@@ -65,8 +66,6 @@ const Telegram = (() => {
   });
   on('#tgPair', async () => {
     const s = await call('POST', '/pair');
-    link = s.link;
-    $('#tgOpen').href = link;
     draw(s);
   });
   on('#tgTest', async () => { await call('POST', '/test'); say('Sent. Look at Telegram.'); });

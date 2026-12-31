@@ -26,6 +26,7 @@ import os
 import re
 import shlex
 import tomllib
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -123,11 +124,26 @@ def _names(value) -> list[str]:
     return [str(x) for x in value] if isinstance(value, list) else []
 
 
+def _checked_url(url: str) -> str:
+    """An address a server may be reached at: HTTPS (or plain HTTP only on this computer), never credentials."""
+    url = str(url or "").strip()
+    if not url:
+        return ""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in ("http", "https") or not host or parts.username or parts.password:
+        return ""
+    if parts.scheme.lower() == "http" and host not in ("localhost", "127.0.0.1", "::1"):
+        return ""
+    return url
+
+
 def parse(name: str, spec: dict) -> ServerConfig | None:
     """One table, tidied; None when it has neither a program nor an address."""
-    command, url = [_home(x) for x in _words(spec.get("command"))], str(spec.get("url") or "").strip()
-    if not url.startswith(("http://", "https://")):
-        url = ""
+    command, url = [_home(x) for x in _words(spec.get("command"))], _checked_url(str(spec.get("url") or ""))
     if not command and not url:
         return None
     env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
@@ -209,9 +225,9 @@ def add(name: str, *, command: list[str] | None = None, url: str = "", env: dict
         spec["env"] = {str(k): str(v) for k, v in env.items()}
     cfg = parse(name, spec)
     if cfg is None:
-        raise ValueError("it needs a program to start, or an address that begins with https://")
-    if url and not url.startswith("https://") and not re.match(r"http://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(/|$)", url):
-        raise ValueError("an address elsewhere has to begin with https://, or anybody on the way can read along")
+        raise ValueError("it needs a program to start, or an address that begins with https:// (plain HTTP only on this computer, without credentials)")
+    if url and not cfg.url:
+        raise ValueError("an address elsewhere has to begin with https://, without a user name or password")
     spec["permission"] = cfg.permission
     with _changing() as rows:
         if name in rows:

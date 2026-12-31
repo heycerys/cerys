@@ -1,8 +1,8 @@
 """Web search and guarded fetch for the desk.
 
-Local-first search: SearXNG on the owner's machine first (configurable URL),
-then an optional DuckDuckGo fallback (configurable, default on so the old
-provider keeps working). Fetch is ported from the brain's guarded implementation:
+Local-first search: SearXNG on the owner's machine first (configurable URL);
+DuckDuckGo is only an explicit opt-in fallback ("fallback": "ddg"), never the
+default. Fetch is ported from the brain's guarded implementation:
 
   * only http/https, no credentials in URLs, no proxy env (trust_env=False)
   * DNS answers must be global/public; every redirect hop is re-checked
@@ -41,7 +41,7 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
 SEARCH_DEFAULTS = {
     "provider": "auto",              # auto | searxng | ddg
     "searxng_url": "http://127.0.0.1:8888",
-    "fallback": "ddg",               # ddg|duckduckgo|true -> fall back; none/false -> local only
+    "fallback": "none",              # ddg|duckduckgo|true -> explicit third-party fallback; none/false -> local only
     "timeout_s": 20,
     "max_results": 6,
     "privacy_filter": True,          # deterministic local rejection of secrets/paths/code-like queries
@@ -149,7 +149,7 @@ _FRESH_RE = re.compile(
 
 
 def _privacy_error(query: str) -> str | None:
-    """Deterministic local privacy check for search queries (no network)."""
+    """Deterministic local privacy check for search queries (no network); shared with the brain."""
     q = str(query or "")
     if "\n" in q or "\r" in q:
         return "query has multiple lines; keep it to a short search query (no file contents)"
@@ -159,6 +159,8 @@ def _privacy_error(query: str) -> str | None:
         import safety
         if safety.redact(q) != q:
             return "query looks like it contains a secret; remove it before searching"
+        if problem := safety.Safety.shared_rule("privacy_query").error(q):
+            return problem
     except Exception:
         pass
     if _QUERY_PATH_RE.search(q):
@@ -421,8 +423,8 @@ def web_search(query: str, max_results: int = 5) -> str:
                 result = _ddg_search(query, max_results)
             _search_cache_put(key, query, max_results, result, cfg)
             if name == "ddg" and errors:           # the owner should know that these words went to somebody else
-                result = ("[The local search isn't answering, so this search went to DuckDuckGo. Tell the user so. "
-                          "(\"fallback\": \"none\" under web_search in config.json keeps searches on this computer's own search.)]\n\n" + result)
+                result = ("[The local search isn't answering, so this search went to DuckDuckGo because your settings allow that fallback. "
+                          "Tell the user so. (Searches stay on this computer's own search with fallback=none.)]\n\n" + result)
             return result
         except WebError as e:
             errors.append(f"{name}: {e}")
@@ -512,7 +514,11 @@ def _resolve_public(host: str, port: int) -> list[str]:
             ip = ipaddress.ip_address(info[4][0].split("%")[0])
         except ValueError:
             raise WebError(f"could not resolve host {host}")
-        if not ip.is_global:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cerys_netguard", Path(__file__).resolve().parent.parent / "scripts" / "netguard.py")
+        netguard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(netguard)
+        if not ip.is_global or not netguard.is_public_ip(str(ip)):
             raise WebError("that address is on a private network and cannot be fetched")
         if str(ip) not in ips:
             ips.append(str(ip))

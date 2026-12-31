@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 from bs4 import BeautifulSoup
 
-from .config import get_secret
+from .config import get_secret, redact
 from .guard import open_page
 from .utils import canonical_url, clean_text, domain_of, safe_http_url, stemmed_tokens, tokens
 
@@ -206,7 +206,7 @@ class SearchClient:
             json={"api_key": key, "query": query, "max_results": limit, "search_depth": "basic"},
         )
         if resp.status_code >= 400:
-            raise SearchError(f"Tavily returned {resp.status_code}: {resp.text[:150]}")
+            raise SearchError(f"Tavily returned {resp.status_code}: {redact(resp.text[:150], self.secrets)}")
         data = resp.json()
         results = []
         for item in data.get("results", []):
@@ -372,7 +372,7 @@ class SearchClient:
                     html = raw.decode("utf-8", errors="replace")
         except Exception as exc:
             return {"ok": False, "url": clean_url, "title": "", "text": "",
-                    "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
+                    "error": redact(f"{type(exc).__name__}: {str(exc)[:160]}", getattr(self, "secrets", None))}
 
         soup = BeautifulSoup(html, "html.parser")
         title = ""

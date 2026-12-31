@@ -6,8 +6,9 @@ makes the copy by itself (scripts/engine_models.py). This does the same without 
     .venv/bin/python scripts/new_pin.py --apply            # do it (the newest Strata here)
     .venv/bin/python scripts/new_pin.py --version 0.1.84 --apply
 
-  1. checks every engine that a model of this Strata version uses for network code (scripts/engine_check.py). An engine has a version
-     of its own, often an older one than the Strata Terminal's. Any finding stops it before anything changes;
+  1. checks every ELF program and library in each engine component folder that a model of this Strata version uses for network code
+     (scripts/engine_check.py; it is ELF-only, and the unit's PrivateNetwork=yes is the primary guard for the Python server too). An
+     engine has a version of its own, often an older one than the Strata Terminal's. Any finding stops it before anything changes;
   2. copies the Terminal into engines/strata-<version>/terminal, owner-only, with a private home/ and state/, and records every file in
      MANIFEST.sha256 (scripts/setup_engine.py --verify checks it).
 Her other copies stay, her model stays, and nothing points at the new copy until a switch does.

@@ -353,6 +353,81 @@ class DesktopWindowsTest(DesktopBase):
         self.assertEqual(calls, [["/usr/lib/librewolf/librewolf"]])
 
 
+class DesktopSettleTest(DesktopBase):
+    """The Repl's hands behave as the brain's (scripts/test_screen.py has the details): the shared file is wired in."""
+    URL = "https://maps.example/london"
+
+    def opening(self, desktop, dies=(), free=8000):
+        windows, starts, procs = [], [], []
+
+        class Proc:
+            def __init__(self, pid):
+                self.pid, self.rc, self.looks = pid, None, 0
+
+            def poll(self):
+                return self.rc
+
+        def spawn(argv, soft=False):
+            procs.append(Proc(100 + len(starts)))
+            starts.append(soft)
+            windows.append({**client(f"0x{procs[-1].pid:x}", "librewolf", "London", focused=True, hid=0), "pid": procs[-1].pid, "at": [0, 0], "size": [80, 50]})
+            return procs[-1]
+
+        def clients():
+            for p in procs:
+                p.looks += 1
+                if procs.index(p) in dies and p.looks > 4 and p.rc is None:
+                    p.rc = -11
+                    windows[:] = [w for w in windows if w["pid"] != p.pid]
+            return [dict(w) for w in windows]
+        eyes = desktop.eyes
+        page = b"P6\n4 25\n255\n" + bytes(range(256)) + bytes(44)
+        with mock.patch.multiple(eyes, PAGE_S=0.4, PAGE_MIN_S=0.1, PAGE_STILL_S=0.03, STEP_S=0.01, card_free_mib=lambda: free, without_card=lambda: {"LIBGL_ALWAYS_SOFTWARE": "1"}), \
+             mock.patch.multiple(desktop, _hyprland_ok=lambda: True, _hypr_clients=clients, _spawn_detached=spawn, _grab=lambda *_a: page, _focus=lambda c: c, CRASH_WAIT_S=0.2,
+                                 _target_workspace=lambda _w="": None, _default_browser=lambda: (["/usr/bin/librewolf"], "LibreWolf", {"librewolf"})):
+            desktop._OPENED.clear()
+            return [tools.desktop_open_url(self.URL), tools.desktop_open_url(self.URL)], starts
+
+    def test_a_page_is_waited_for_and_opened_once(self):
+        (first, again), starts = self.opening(self.enable())
+        self.assertIn("It has finished loading.", first)
+        self.assertIn("still open from a moment ago", again)
+        self.assertEqual(starts, [False])
+
+    def test_a_crash_is_tried_once_without_the_card_and_then_told(self):
+        (first, _), starts = self.opening(self.enable(), dies=(0,))
+        self.assertIn("draws with the processor", first)
+        self.assertEqual(starts, [False, True])
+        (first, _), starts = self.opening(self.enable(), dies=(0, 1, 2, 3))
+        self.assertTrue(first.startswith("Error:") and "crashed" in first, first)
+        self.assertEqual(starts[:2], [False, True])
+
+    def test_a_full_card_is_not_even_tried(self):
+        self.assertEqual(self.opening(self.enable(), free=600)[1], [True])
+
+
+class PicturesForHerTest(DesktopBase):
+    def test_screenshots_are_small_and_aimed_at_and_put_away(self):
+        import base64
+        import io
+
+        import llm
+        from PIL import Image
+        shot = Path(self.cfg) / "s.jpg"
+        shot.write_bytes(_png(1400, 788))
+        msgs = [{"role": "user", "content": "x"}, {"role": "tool", "tool_name": "screenshot", "tool_call_id": "a", "content": "Shot.", "images": [{"path": str(shot), "mime": "image/png"}]}]
+        width = lambda m: Image.open(io.BytesIO(base64.b64decode(m["content"][1]["image_url"]["url"].split(",")[1]))).width  # noqa: E731
+        self.assertEqual(width(llm._to_openai(msgs, "S", "local")[2]), llm.eyes.SIDE)
+        self.assertEqual(width(llm._to_openai(msgs, "S")[2]), 1400)
+        self.assertTrue(llm._aiming(msgs))
+        used = [*msgs, {"role": "tool", "tool_name": "click", "tool_call_id": "b", "content": "Clicked."}]
+        self.assertFalse(llm._aiming(used))
+        self.assertIsInstance(llm._to_openai(used, "S", "local")[2]["content"], list)
+        with mock.patch.object(llm._rereads, "known", return_value=True):
+            self.assertEqual(llm._to_openai(used, "S", "local")[2]["content"], "Shot." + llm.eyes.USED)
+            self.assertIsInstance(llm._to_openai(msgs, "S", "local")[2]["content"], list)
+
+
 class DesktopInputTest(DesktopBase):
     def test_type_text_and_press_keys(self):
         desktop = self.enable()
