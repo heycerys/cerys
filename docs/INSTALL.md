@@ -18,7 +18,7 @@ What it doesn't do for you: get a model ([part 2](#2-a-model)) and connect your 
 > nor were her voice and the window part. The kernel part was tried on Fedora.
 > The steps by hand below were tried on 2026-12-26 on fresh installs of Ubuntu 26.04 and 24.04. The phone and voice at the desk were not. If a step doesn't work for you, that is a bug: please open an issue.
 
-**From a release** nothing has to be compiled: its archive has the window, the kernel and the editor finished in it. Check it with `sha256sum --check SHA256SUMS` and `minisign -Vm SHA256SUMS -P RWT++7W+W0kfEl6oCZDNi/YMXvB5fg4Gn/0fPt88c30V16duwlIzDoRa`, unpack it, and run the same
+**From a release** nothing has to be compiled: its archive has the window, the kernel and the editor finished in it. Check it with `sha256sum --check SHA256SUMS` and `minisign -Vm SHA256SUMS -P RWTbEyZemRkUwf/fI61NvCk8Qh1gvSQxTGmWKzl5SVJE/o8fUmWZ4oZK`, unpack it, and run the same
 `./install.sh` in its folder. It is for x86_64 and for systems as new as Ubuntu 22.04 (glibc 2.35). Needs from your system, and `install.sh` asks for it: WebKitGTK 4.1. How it is made, so that you can make it
 yourself and compare: [`scripts/build-release.sh`](../scripts/build-release.sh). Tried on 2026-12-28 in clean containers of Ubuntu 22.04, 24.04 and 26.04, Debian 13, Fedora, Arch and openSUSE Tumbleweed.
 
