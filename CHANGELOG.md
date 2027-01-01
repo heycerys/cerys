@@ -3,7 +3,7 @@
 What changed, for people who use Cerys. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions will follow
 [Semantic Versioning](https://semver.org/) from the first release on.
 
-## [0.7.0] - 2026-12-29
+## [0.7.0] - 2027-01-01
 
 The first release. Under the Apache License 2.0.
 
@@ -27,6 +27,7 @@ The first release. Under the Apache License 2.0.
 - An archive for each release with the window, the kernel and the editor finished, so that nothing has to be compiled (`scripts/build-release.sh`).
 - Colours for about seventy kinds of file in the app's editor, from TOML and YAML to Dockerfiles, in every theme; Markdown shown as a page and CSV as a table (Ctrl+Shift+M).
 - Backups in one encrypted file, and the way back (`assistant/scripts/backup.py`).
+- One skills folder (`~/.config/cerys/skills`) shared across the phone, the terminal and the app.
 - The licence of every package an installation gets (`docs/LICENCES.md`).
 
 ### Security
@@ -34,4 +35,5 @@ The first release. Under the Apache License 2.0.
 - An MCP server at an address asks before every use, for her brain too.
 - Actions that change something ask first by default.
 - Keys of Google, Tailscale, Hugging Face and Telegram and GitHub's newer tokens are blanked out before anything is stored, like the others.
-- The rules of her sandbox and her guard can only be changed after `/selfedit`, like the rest of her source.
+- The rules of her sandbox and her guard can only be changed after `/selfedit`, like the rest of her source (in free mode, approving the first edit of her source grants self-edit for the session).
+- Security, privacy and locking hardening across the app, kernel, editor, Android and shared state migration.

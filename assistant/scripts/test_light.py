@@ -97,7 +97,7 @@ def brain(ollama, ident: str) -> None:
     tokens = (len(json.dumps(body["tools"])) + len(told)) / reading.CHARS_PER_TOKEN
     check(tokens < 3300 and tokens * 4 < (len(full) + len(json.dumps(full_tools))) / reading.CHARS_PER_TOKEN, "and reads a small part of it", round(tokens))
     check(llm.SAFETY_RULES in told and llm.TIME_NOTE in told, "the rules about tool results are all there")
-    line = re.search(r"disk wipes, .*?key/secret files.*?If it needs sudo[^.]*[.]", full)       # Cerys-Public says it in words of its own, so it is taken from the full text
+    line = re.search(r"disk wipes, .*?key/secret files.*?If it needs sudo[^.]*[.]", full)       # the prompt says it in words of its own, so it is taken from the full text
     check(line is not None and line[0] in told, "and what waits for their tap, in the same words", line)
     check(all(x in llm._system_message("telegram")["content"] for x in (llm.TELEGRAM_NOTE, llm.SAFETY_RULES)) and "Long-term memory" not in llm._system_message("telegram")["content"],
           "Telegram's rules too, and their memory stays out of it")
