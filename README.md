@@ -29,9 +29,9 @@
 
 ![Cerys's brain in the app: a network of light in the shape of a brain, with the front lit up while she listens](docs/images/brain.png)
 
-Cerys (said *SEH-riss*) is an assistant you talk to and work with. She answers questions, remembers what you tell her, keeps your
-calendar, works on your files and your screen, and writes code. She runs on a model on your own machine, and she can show you, line by
-line, what left it.
+Cerys (said *SEH-riss*) is a local AI ecosystem, not a model runner. She does not run model weights herself — you connect her to Ollama, llama.cpp, Strata, or any OpenAI-compatible server. Around that model, Cerys provides the rest: the assistant and coding agent (Brain, Desk, Think Tank), the apps you work in (Cerys
+Desktop, terminal, editor, phone, voice), and the security layer underneath (Kernel, sandboxes, approvals, network log).
+
 
 > [!NOTE]
 > **This is an early release.** It runs every day on the computer it was made on, and the [installer](docs/INSTALL.md) works in clean containers of five Linux systems, but few others
@@ -40,7 +40,7 @@ line, what left it.
 ## Why Cerys
 
 - **She is the same everywhere.** The chat on your phone, the one in the app and the one in a terminal are one assistant with one memory.
-- **She is yours.** Bring any model behind an OpenAI-compatible address: Ollama, llama.cpp, or one of your own. No account, no telemetry, no update check.
+- **She is yours.** Bring your own model engine — Ollama, llama.cpp, Strata, or any OpenAI-compatible address. No account, no telemetry, no update check.
 - **She shows her work.** Every request that leaves the computer is a row in a log you can read, and the log says what it can't see.
 - **You choose how free she is.** Careful, moderate or free, and a list of your own to block or allow. You start with moderate: in a project she works in a sandbox, and the rest waits for your yes. What can't be undone always waits.
 - **She has company.** One page shows every AI agent at work on your computers, hers and others, and which one needs you.
@@ -141,6 +141,12 @@ python3 apps/cockpit/gateway.py --demo       # opens locally in your browser
 What is kept, for how long, and how to check it: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## How it fits together
+Four layers, from what you touch down to the model:
+
+    - **The apps** — Phone, Cerys Desktop, Terminal, and Editor: the interfaces you use.
+    - **The agent** — Brain, Desk, and Think Tank: memory, tools, modes, and research runs.
+    - **The foundation** — Kernel and `shared/`: approvals, sandboxes, encryption, and audit trail.
+    - **Your model engine (external)** — Ollama, llama.cpp, Strata, or another OpenAI-compatible server.
 
 ```mermaid
 flowchart LR
