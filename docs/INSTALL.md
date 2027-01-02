@@ -25,7 +25,7 @@ cd ~/cerys
 ./install.sh                 # asks what you want, then sets it up
 ```
 
-`install.sh` runs as you, never as root, and asks before it uses `sudo` (or `doas`) for system packages or Ubuntu's AppArmor sandbox profile. Cerys herself and the terminal are always there; the app, web search, her voice, the Think Tank, the kernel and a window of its own are parts you choose.
+`install.sh` runs as you, never as root, and asks before it uses `sudo` (or `doas`) for system packages or Ubuntu's AppArmor sandbox profile. Cerys herself and the terminal are always there; the app, web search, her voice, the Think Tank, the kernel and a window of its own are parts you choose. Pass `--cli-only` to install only her brain and the `cerys` terminal agent without the desktop app or extras.
 Run it again anytime to pick up where it left off or add a part (`./install.sh --with kernel`). Upgrading to a new folder? Run `./install.sh --force` in the new folder to switch your commands and service cleanly, or `./install.sh --remove` in the old one first (`--remove` keeps everything she knows).
 What it doesn't do for you: get a model ([part 2](#2-a-model)) and connect your phone ([part 6](#6-your-phone)).
 

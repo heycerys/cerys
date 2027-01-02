@@ -103,8 +103,15 @@ Or install straight from git:
 ```bash
 git clone https://github.com/heycerys/cerys.git ~/cerys
 cd ~/cerys
-./install.sh --check          # inspect first: what is here, what is missing
-./install.sh                  # interactive setup; re-run anytime or undo with --remove
+./install.sh --check   # inspect first: what is here, what is missing
+./install.sh           # interactive setup; undo anytime with --remove
+```
+
+Only want to try the terminal agent first, without the desktop window or extras?
+
+```bash
+./install.sh --cli-only   # terminal agent only, no desktop window or extras
+cerys                     # launch in any project folder
 ```
 
 It runs as your own user (never root), asks before any `sudo`, and lets you pick which parts to install. Full guide, models, Ubuntu AppArmor sandbox notes, and phone setup: [docs/INSTALL.md](docs/INSTALL.md).
@@ -117,8 +124,8 @@ Want to look around with made-up data and no model first? You need Python 3.13 o
 git clone https://github.com/heycerys/cerys.git ~/cerys
 cd ~/cerys
 npm --prefix apps/cockpit/ui ci && npm --prefix apps/cockpit/ui run build
-python3 bin/cerys-desktop auth set-password        # the app always has a login, the demo too
-python3 apps/cockpit/gateway.py --demo             # opens in your browser, on this computer only
+python3 bin/cerys-desktop auth set-password  # the app has a login, demo too
+python3 apps/cockpit/gateway.py --demo       # opens locally in your browser
 ```
 
 ## Privacy, in short

@@ -4,6 +4,7 @@
 #   ./install.sh                     asks what you want, says what it will do, then does it
 #   ./install.sh --check             only looks: what is here, what is missing, and the command that gets it
 #   ./install.sh --yes               no questions: everything but the parts marked "extra"
+#   ./install.sh --cli-only          only her brain and the terminal agent (no desktop app or extras)
 #   ./install.sh --without voice     leave a part out (again for more); --with kernel adds an extra one
 #   ./install.sh --force             replace commands/service from another copy of Cerys (for moves/upgrades)
 #   ./install.sh --remove            takes the programs off again; what she knows stays
@@ -63,7 +64,7 @@ NIM_SHA_x86_64=c1cbd106f9ff0c856e38abebd0ac9503c23aa3393174fcfc3307ee3b2bfe909a
 CHOICES=(app search voice think-tank)
 EXTRAS=(kernel window)
 declare -A WANT=([app]=1 [search]=1 [voice]=1 [think-tank]=1 [kernel]= [window]=)
-DO=install YES= PACKAGES= FORCE= LOGIN="${ASSISTANT_LOGIN:-}" SEARCH_SKIPPED=
+DO=install YES= PACKAGES= FORCE= CLI_ONLY= LOGIN="${ASSISTANT_LOGIN:-}" SEARCH_SKIPPED=
 
 if [ -t 1 ]; then B=$'\e[1m' D=$'\e[2m' R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' N=$'\e[0m'; else B='' D='' R='' G='' Y='' N=''; fi
 step() { printf '\n%s%s%s\n' "$B" "$*" "$N"; }
@@ -127,8 +128,9 @@ while [ $# -gt 0 ]; do
     --yes|-y) YES=1 ;;
     --packages) PACKAGES=1 ;;
     --force) FORCE=1 ;;
+    --cli-only) CLI_ONLY=1; for p in "${CHOICES[@]}" "${EXTRAS[@]}"; do WANT[$p]=''; done ;;
     --with) [ $# -ge 2 ] || die "--with needs a part name (${CHOICES[*]} ${EXTRAS[*]})"; part "$2" 1; shift ;;
-    --without) [ $# -ge 2 ] || die "--without needs a part name (${CHOICES[*]} ${EXTRAS[*]})"; part "$2" ''; shift ;;
+    --without) [ $# -ge 2 ] || die "--without needs a part name (${CHOICES[*]} ${EXTRAS[*]})"; part "$2" ''; [ "$2" != app ] || WANT[window]=''; shift ;;
     --login) [ $# -ge 2 ] || die "--login needs a Tailscale login (e.g. you@github)"; LOGIN=$2; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     *) die "I don't know $1 (try ./install.sh --help)" ;;
@@ -482,7 +484,7 @@ Run ./install.sh --remove in the old folder first, or re-run with ./install.sh -
 fi
 
 printf '%sCerys%s: a private assistant on your own computer.\n' "$B" "$N"
-if [ -z "$YES" ]; then
+if [ -z "$YES" ] && [ -z "$CLI_ONLY" ]; then
   step "What would you like? (Cerys herself and the terminal are always there)"
   for p in "${CHOICES[@]}" "${EXTRAS[@]}"; do
     about=$(sed -n "s/^#   $p  *\(.*\)/\1/p" "$0" | head -1)
@@ -537,7 +539,7 @@ if [ -n "${WANT[search]}" ] && ! docker_works; then
   SEARCH_SKIPPED=1
 fi
 if [ -z "$LOGIN" ] && ! grep -qs '^allowed_logins' "$ROOT/assistant/config/secrets.toml"; then
-  if [ -z "$YES" ]; then read -r -p "  The name you log in to Tailscale with, for your phone (Enter if you don't use it): " LOGIN < /dev/tty || true; fi
+  if [ -z "$YES" ] && [ -z "$CLI_ONLY" ]; then read -r -p "  The name you log in to Tailscale with, for your phone (Enter if you don't use it): " LOGIN < /dev/tty || true; fi
   LOGIN=${LOGIN:-$USER@this-computer}
 fi
 
@@ -600,6 +602,7 @@ fi
 if [ -n "$SEARCH_SKIPPED" ]; then
   note "Web search:      skipped (Docker isn't ready). Add later: ./install.sh --with search"
 fi
+[ -z "$CLI_ONLY" ] || note "Add more later:  ./install.sh"
 note "On your phone:   docs/INSTALL.md, part 6"
 note "A backup:        assistant/.venv/bin/python assistant/scripts/backup.py make FOLDER"
 note "Take it off:     ./install.sh --remove"
