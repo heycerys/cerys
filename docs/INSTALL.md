@@ -4,7 +4,7 @@
 
 ### Option A: From a release (easiest, nothing to compile)
 
-Download the latest release archive (`cerys-desktop-*.tar.xz`), `SHA256SUMS` and `SHA256SUMS.minisig` from [GitHub Releases](https://github.com/heycerys/cerys/releases):
+Download the latest release archive (`cerys-desktop-*.tar.xz`), `SHA256SUMS` and `SHA256SUMS.minisig` from [GitHub Releases](https://github.com/cryybash/cerys/releases):
 
 ```bash
 sha256sum --check SHA256SUMS
@@ -19,7 +19,7 @@ The release archive already includes the compiled native window, kernel, editor 
 ### Option B: From git
 
 ```bash
-git clone https://github.com/heycerys/cerys.git ~/cerys
+git clone https://github.com/cryybash/cerys.git ~/cerys
 cd ~/cerys
 ./install.sh --check         # only looks: what is here, what is missing, and the command that gets it
 ./install.sh                 # asks what you want, then sets it up
@@ -79,7 +79,7 @@ sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
 ## 1. The code
 
 ```bash
-git clone https://github.com/heycerys/cerys.git ~/cerys
+git clone https://github.com/cryybash/cerys.git ~/cerys
 cd ~/cerys
 ```
 

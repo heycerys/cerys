@@ -20,6 +20,7 @@
 <p align="center">
   <a href="docs/FEATURES.md">Features</a> ·
   <a href="docs/INSTALL.md">Install</a> ·
+  <a href="GUIDE.md">User Guide</a> ·
   <a href="docs/PRIVACY.md">Privacy</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
@@ -88,7 +89,7 @@ The short version. **[The full list, module by module](docs/FEATURES.md)**, says
 
 ## Install
 
-The easiest way on Linux is a [prebuilt release](https://github.com/heycerys/cerys/releases) (nothing to compile — the desktop window, kernel, editor and UI are already built):
+The easiest way on Linux is a [prebuilt release](https://github.com/cryybash/cerys/releases) (nothing to compile — the desktop window, kernel, editor and UI are already built):
 
 ```bash
 sha256sum --check SHA256SUMS
@@ -101,7 +102,7 @@ cd cerys-desktop-*
 Or install straight from git:
 
 ```bash
-git clone https://github.com/heycerys/cerys.git ~/cerys
+git clone https://github.com/cryybash/cerys.git ~/cerys
 cd ~/cerys
 ./install.sh --check   # inspect first: what is here, what is missing
 ./install.sh           # interactive setup; undo anytime with --remove
@@ -121,7 +122,7 @@ It runs as your own user (never root), asks before any `sudo`, and lets you pick
 Want to look around with made-up data and no model first? You need Python 3.13 or newer, Node 22 or newer, and libsodium:
 
 ```bash
-git clone https://github.com/heycerys/cerys.git ~/cerys
+git clone https://github.com/cryybash/cerys.git ~/cerys
 cd ~/cerys
 npm --prefix apps/cockpit/ui ci && npm --prefix apps/cockpit/ui run build
 python3 bin/cerys-desktop auth set-password  # the app has a login, demo too
