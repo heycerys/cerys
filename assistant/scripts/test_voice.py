@@ -111,7 +111,7 @@ def main() -> None:
     changed = [f"{t!r} -> {f!r}" for t in same if (f := stt.fix_transcript(t, crowd)) != t]
     check(not changed, "ordinary sentences stay as they said them", "; ".join(changed))
     for said, want in (("Open brain underscore link dot py.", "Open brain_link.py."), ("agent . py is broken", "agent.py is broken"), ("example dot com", "example.com"),
-                       ("look at think dash tank", "look at think-tank"), ("karis, open hyperland", "Cerys, open Hyprland"), ("localhost colon 8190", "localhost:8190"),
+                       ("look at think dash tank", "look at think-tank"), ("serris, open hyperland", "Cerys, open Hyprland"), ("localhost colon 8190", "localhost:8190"),
                        ("open disk slash brane underscore link dot pie", "open desk/brain_link.py"), ("read brainlink.py", "read brain_link.py")):
         check(stt.fix_transcript(said, crowd) == want, f"spoken names are still joined: {want}", stt.fix_transcript(said, crowd))
     others = ["gui.py", "cerys_app_link.py", "planner.py", "agents.py", "server/gui.py"]

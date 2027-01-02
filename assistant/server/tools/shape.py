@@ -87,7 +87,7 @@ ALIASES = {
     "sketch": ("sketch", "drawing", "doodle", "sketchboard", "sketchboard drawing", "what i drew"),
 }
 _BY_ALIAS = {alias: form for form, names in ALIASES.items() for alias in names}
-_LEAD = (r"(?:(?:hey|hi|ok|okay|alright|all right|right|so|and|now|then|also|just|please|cerys|karis|keris|carys|actually|"
+_LEAD = (r"(?:(?:hey|hi|ok|okay|alright|all right|right|so|and|now|then|also|just|please|cerys|seris|serris|ceris|cerris|actually|"
          r"no|wait|um|uh|oh|well|yeah|yes|hmm|instead|never ?mind|forget it|go ahead and|can you|could you|would you|"
          r"will you|can u|i want you to|i'd like you to|id like you to|i would like you to|i need you to|"
          r"let's see you|lets see you|try to|try and|why don't you|why dont you|how about you|maybe|quickly|quick)\s+)*")
@@ -99,7 +99,7 @@ _DET = r"(?:(?:a|an|the|your|my|some|one)\s+)?"
 _ADJ = (r"(?:(?:big|giant|huge|massive|little|small|tiny|spinning|glowing|beating|beautiful|pretty|cool|sparkly|"
         r"swirling|rotating|floating|shiny|bright|living|real|whole|cosmic|new|full)\s+){0,2}")
 _TAIL = (r"(?:\s+(?:form|shape|mode|again|instead|now|please|then|for me|for us|for a bit|for a while|for a sec|"
-         r"for a second|for a minute|real quick|real fast|quickly|right now|cerys|karis|keris|thanks|thank you|one|ok|okay|"
+         r"for a second|for a minute|real quick|real fast|quickly|right now|cerys|seris|serris|ceris|cerris|thanks|thank you|one|ok|okay|"
          r"thing|for the kids))*")
 _FORM_NAMES = "|".join(sorted((re.escape(a) for a in _BY_ALIAS), key=len, reverse=True))
 _FORM_RE = re.compile(rf"^{_LEAD}{_VERB}\s+{_DET}{_ADJ}(?P<form>{_FORM_NAMES}){_TAIL}$", re.I)

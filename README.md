@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="112" alt="Cerys: a sphere of connected points of light">
+  <img src="docs/images/icon.png" width="112" alt="Cerys mark: an open ring with an inner counter-arc and a single point at the center">
 </p>
 
 <h1 align="center">Cerys</h1>
@@ -28,7 +28,7 @@
 
 ![Cerys's brain in the app: a network of light in the shape of a brain, with the front lit up while she listens](docs/images/brain.png)
 
-Cerys (Welsh, said *KEH-riss*) is an assistant you talk to and work with. She answers questions, remembers what you tell her, keeps your
+Cerys (said *SEH-riss*) is an assistant you talk to and work with. She answers questions, remembers what you tell her, keeps your
 calendar, works on your files and your screen, and writes code. She runs on a model on your own machine, and she can show you, line by
 line, what left it.
 
@@ -86,19 +86,40 @@ The short version. **[The full list, module by module](docs/FEATURES.md)**, says
 | [Kernel](docs/FEATURES.md#kernel) | Single-use approvals, a sandbox for plugins, and a message bus with checked contracts |
 | [Privacy and security](docs/FEATURES.md#privacy-and-security) | Network log, encryption, sandboxes, approvals, an audit trail that shows tampering |
 
+## Install
+
+The easiest way on Linux is a [prebuilt release](https://github.com/heycerys/cerys/releases) (nothing to compile — the desktop window, kernel, editor and UI are already built):
+
+```bash
+sha256sum --check SHA256SUMS
+minisign -Vm SHA256SUMS -P RWTbEyZemRkUwf/fI61NvCk8Qh1gvSQxTGmWKzl5SVJE/o8fUmWZ4oZK
+tar -xf cerys-desktop-*.tar.xz
+cd cerys-desktop-*
+./install.sh
+```
+
+Or install straight from git:
+
+```bash
+git clone https://github.com/heycerys/cerys.git ~/cerys
+cd ~/cerys
+./install.sh --check          # inspect first: what is here, what is missing
+./install.sh                  # interactive setup; re-run anytime or undo with --remove
+```
+
+It runs as your own user (never root), asks before any `sudo`, and lets you pick which parts to install. Full guide, models, Ubuntu AppArmor sandbox notes, and phone setup: [docs/INSTALL.md](docs/INSTALL.md).
+
 ## Try the demo
 
-The app, with made-up data and no model. You need Python 3.13 or newer, Node and libsodium.
+Want to look around with made-up data and no model first? You need Python 3.13 or newer, Node 22 or newer, and libsodium:
 
 ```bash
 git clone https://github.com/heycerys/cerys.git ~/cerys
 cd ~/cerys
 npm --prefix apps/cockpit/ui ci && npm --prefix apps/cockpit/ui run build
 python3 bin/cerys-desktop auth set-password        # the app always has a login, the demo too
-python3 apps/cockpit/gateway.py --demo         # opens in your browser, on this computer only
+python3 apps/cockpit/gateway.py --demo             # opens in your browser, on this computer only
 ```
-
-The real thing is `./install.sh`: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Privacy, in short
 

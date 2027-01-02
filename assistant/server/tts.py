@@ -126,7 +126,7 @@ _TABLE_ROW = re.compile(r"^[ \t]*\|.*$", re.M)
 _LINK = re.compile(r"!?\[([^\]\n]+)\]\(<?https?://[^)\s]+>?(?:\s+\"[^\"]*\")?\)")
 
 
-# Her name is KEH-riss. The voices read "Cerys" as "SUR-eez" (her own ears then write "sorry"), and "Kerris" right (measured).
+# Her name is pronounced SEH-riss. The voices misread "Cerys" as "SUR-eez" (her own ears then write "sorry"), whereas "Serris" is spoken SEH-riss.
 _NAME = re.compile(r"\bCerys(?=\b|['’]s)", re.I)
 
 
@@ -134,7 +134,7 @@ def clean_for_speech(text: str) -> str:
     text = _TABLE_ROW.sub("", _FENCED.sub("", text))
     text = _LINK.sub(r"\1", text)
     text = re.sub(r"https?://\S+", "link", text)
-    text = _NAME.sub("Kerris", re.sub(r"[*_#`>|~]+", " ", text))
+    text = _NAME.sub("Serris", re.sub(r"[*_#`>|~]+", " ", text))
     return " ".join(text.split())
 
 

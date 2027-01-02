@@ -7,6 +7,12 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
+PYTHON="$PWD/.venv/bin/python3"
+[ -x "$PYTHON" ] || PYTHON=python3
+command -v "$PYTHON" >/dev/null 2>&1 || { echo "setup_server: python3 not found" >&2; exit 1; }
+PART_FILES=()
+cleanup_parts() { local f; for f in "${PART_FILES[@]:-}"; do [ -n "$f" ] && rm -f "$f" 2>/dev/null || true; done; }
+trap cleanup_parts EXIT INT TERM
 without() { case " ${WITHOUT:-} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 SEARXNG_DIR="${CERYS_SEARXNG:-$HOME/.local/share/cerys/searxng}"
 # One fixed version, not whatever "latest" is on the day. For a newer one: SEARXNG_IMAGE=... or change this.
@@ -15,7 +21,7 @@ SEARXNG_IMAGE="${SEARXNG_IMAGE:-docker.io/searxng/searxng@sha256:649ac027b32c717
 # 1. Access token (second auth layer). Never synced from the laptop.
 if [ ! -f config/secrets.toml ]; then
   umask 077
-  tok=$(python3 -c 'import secrets,string;a=string.ascii_lowercase+string.digits;print("-".join("".join(secrets.choice(a) for _ in range(5)) for _ in range(4)))')
+  tok=$("$PYTHON" -c 'import secrets,string;a=string.ascii_lowercase+string.digits;print("-".join("".join(secrets.choice(a) for _ in range(5)) for _ in range(4)))')
   printf 'token = "%s"\n' "$tok" > config/secrets.toml
   echo "created config/secrets.toml"
 fi
@@ -46,7 +52,7 @@ elif ! docker info >/dev/null 2>&1; then
 else
 install -d -m 700 "$SEARXNG_DIR"
 if [ ! -f "$SEARXNG_DIR/settings.yml" ]; then
-  key=$(python3 -c 'import secrets;print(secrets.token_hex(32))')
+  key=$("$PYTHON" -c 'import secrets;print(secrets.token_hex(32))')
   (umask 077; cat > "$SEARXNG_DIR/settings.yml" <<YML
 use_default_settings: true
 general:
@@ -102,7 +108,9 @@ mkdir -p "$MODELS/faster-whisper-small.en"
 base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
 while read -r sum f; do                # exactly these two files: a file at that address can be exchanged
   if [ ! -s "$MODELS/$f" ]; then
-    curl -fL --proto '=https' --retry 3 --silent --show-error -o "$MODELS/$f.part" "$base/$f"
+    PART_FILES+=("$MODELS/$f.part")
+    curl -fL --proto '=https' --connect-timeout 15 --retry 3 --silent --show-error -o "$MODELS/$f.part" "$base/$f" \
+      || { rm -f "$MODELS/$f.part"; echo "couldn't download $f (check your internet connection and try again)" >&2; exit 1; }
     echo "$sum  $MODELS/$f.part" | sha256sum --check --quiet || { rm -f "$MODELS/$f.part"; echo "$f isn't what it should be (its checksum is wrong); it was not used" >&2; exit 1; }
     mv "$MODELS/$f.part" "$MODELS/$f"
   fi
@@ -113,8 +121,10 @@ SUMS
 whisper_rev=d1d751a5f8271d482d14ca55d9e2deeebbae577f
 while read -r sum f; do                # Speech model: pinned commit and checksum, never whatever main serves.
   if [ ! -s "$MODELS/faster-whisper-small.en/$f" ]; then
-    curl -fL --proto '=https' --retry 3 --silent --show-error -o "$MODELS/faster-whisper-small.en/$f.part" \
-      "https://huggingface.co/Systran/faster-whisper-small.en/resolve/$whisper_rev/$f"
+    PART_FILES+=("$MODELS/faster-whisper-small.en/$f.part")
+    curl -fL --proto '=https' --connect-timeout 15 --retry 3 --silent --show-error -o "$MODELS/faster-whisper-small.en/$f.part" \
+      "https://huggingface.co/Systran/faster-whisper-small.en/resolve/$whisper_rev/$f" \
+      || { rm -f "$MODELS/faster-whisper-small.en/$f.part"; echo "couldn't download $f (check your internet connection and try again)" >&2; exit 1; }
     echo "$sum  $MODELS/faster-whisper-small.en/$f.part" | sha256sum --check --quiet || { rm -f "$MODELS/faster-whisper-small.en/$f.part"; echo "$f isn't what it should be (its checksum is wrong); it was not used" >&2; exit 1; }
     mv "$MODELS/faster-whisper-small.en/$f.part" "$MODELS/faster-whisper-small.en/$f"
   fi

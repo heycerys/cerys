@@ -59,12 +59,11 @@ def _mic_hint(err: str) -> str:
     return err
 
 
-# Wake-word spellings Parakeet actually produces for a spoken "Cerys" (KEH-riss). Measured with ten of her voices: before a question
-# Karis 8 and Keris 2 of 10; alone also Keras, Caris, Caras. CERYS_VOICE_DEBUG=1 shows what she hears.
-# An explicit list, not a fuzzy ratio: a loose ratio also catches "Paris", "Harris", "carry" and "caress".
+# Wake-word spellings Parakeet/Whisper produce for a spoken "Cerys" (SEH-riss). CERYS_VOICE_DEBUG=1 shows what she hears.
+# An explicit list, not a fuzzy ratio: a loose ratio also catches "series", "serious", "Paris", "Harris" and "service".
 WAKE_ALIASES: dict[str, set[str]] = {
-    "cerys": {"cerys", "cerys's", "keris", "karis", "caris", "keras", "caras", "karas", "carys", "kerris", "kerys", "karys", "carris", "karris",
-              "kerrys", "carrys", "keres", "kerres", "cerris", "ceris"},
+    "cerys": {"cerys", "cerys's", "seris", "serris", "saris", "sarris", "serys", "sarys", "serrys", "sarrys",
+              "seres", "serres", "seras", "ceras", "ceres", "ceris", "cerris", "seris's", "serris's", "ceris's", "cerris's"},
 }
 
 

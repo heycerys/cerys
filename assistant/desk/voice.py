@@ -145,8 +145,8 @@ def _drop_block(lines: list[str], marker: str) -> None:
 
 
 def say_her_name(text: str) -> str:
-    """KEH-riss: the voices read "Cerys" as "SUR-eez", and "Kerris" right (server/tts.py does the same)."""
-    return re.sub(r"\bCerys(?=\b|['’]s)", "Kerris", text, flags=re.I)
+    """SEH-riss: the voices misread "Cerys" as "SUR-eez", whereas "Serris" is spoken SEH-riss (server/tts.py does the same)."""
+    return re.sub(r"\bCerys(?=\b|['’]s)", "Serris", text, flags=re.I)
 
 
 def spoken_form(text: str, max_sentences: int | None = None) -> str:

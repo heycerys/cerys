@@ -33,13 +33,13 @@ _SPOKEN = [
 ]
 _TOKEN = re.compile(r"[A-Za-z0-9_/'-]+(?:\.[A-Za-z0-9_/'-]+)*")
 # Real words that look like one of our names; they are what they said.
-_REAL_WORDS = frozenset("arden arena arlen karen ada armada avoid avoids devoid voiced voided voids keras karas harris paris parapet partake strait stratagem searing shearing smearing "
+_REAL_WORDS = frozenset("arden arena arlen karen ada armada avoid avoids devoid voiced voided voids ceres ceras seres series keras karas harris paris parapet partake strait stratagem searing shearing smearing "
                         "swearing encode encoded encoder encodes opcode clad clause clue laud jason jon son".split())
 
 
-# What is written down when they say her name (KEH-riss; measured, see desk/listen.py). Only where she is spoken to, at the start of a sentence or
-# before a comma: "Keras" in "use Keras for that" is the library.
-_HEARD = r"(?:karis|keris|caris|keras|caras|karas|carys|kerris|kerys|karys|carris|karris|ceris|cerris)"
+# What is written down when they say her name (SEH-riss; see desk/listen.py). Only where she is spoken to, at the start of a sentence or
+# before a comma: ordinary words like "series" or "Ceres" in the middle of a sentence stay as they were said.
+_HEARD = r"(?:seris|serris|saris|sarris|serys|sarys|serrys|sarrys|seres|serres|seras|ceras|ceres|ceris|cerris)"
 _CALLED = [(re.compile(rf"(^|[.!?]\s+)((?:(?:hey|hi|hello|ok|okay|yo|so|and|thanks|thank you|good morning|good night)[,\s]+)?){_HEARD}(?=\s*[,.!?]|\s*$)", re.I), r"\1\2Cerys"),
            # without the comma, which is often missing: when a question to her or something to do comes right after
            (re.compile(rf"(^|[.!?]\s+){_HEARD}(?=\s+(?:what|when|where|who|how|why|which|(?:can|could|would|will|do|did|are|have) you|is (?:it|there|my)|please|let's|i |my |open|close|show|tell|play|pause|stop|start|set|remind|"

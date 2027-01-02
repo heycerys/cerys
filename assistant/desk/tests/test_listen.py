@@ -122,11 +122,11 @@ class Fixer(unittest.TestCase):
                      "A dash of salt, and slash the budget.", "Avoid the arena.", "Voice is fine.", "open gpu.py", "open planner.js", "open subagents.py"):
             self.assertEqual(listen.fix_transcript(said, g), said)
         self.assertEqual(listen.fix_transcript("open disk slash brane underscore link dot pie", g), "open desk/brain_link.py")
-        self.assertEqual(listen.fix_transcript("karis, open hyperland", g), "Cerys, open Hyprland")
+        self.assertEqual(listen.fix_transcript("serris, open hyperland", g), "Cerys, open Hyprland")
 
     def test_her_name_only_where_she_is_spoken_to(self):
-        for heard, meant in (("Karis, what time is it?", "Cerys, what time is it?"), ("Hey Keris open the notes", "Hey Cerys open the notes"), ("thanks, Carys.", "thanks, Cerys."), ("Good night, Keras!", "Good night, Cerys!"), ("Keris.", "Cerys."), ("Karis what time is it?", "Cerys what time is it?"), ("Keris open the browser.", "Cerys open the browser."), ("Keras can train it.", "Keras can train it."),
-                             ("Use Keras for the model.", "Use Keras for the model."), ("Keras is slow today", "Keras is slow today"), ("Fly to Paris, then rest.", "Fly to Paris, then rest."), ("Call Harris, please.", "Call Harris, please.")):
+        for heard, meant in (("Serris, what time is it?", "Cerys, what time is it?"), ("Hey Seris open the notes", "Hey Cerys open the notes"), ("thanks, Ceris.", "thanks, Cerys."), ("Good night, Cerris!", "Good night, Cerys!"), ("Seris.", "Cerys."), ("Serris what time is it?", "Cerys what time is it?"), ("Ceris open the browser.", "Cerys open the browser."), ("Ceres is a dwarf planet.", "Ceres is a dwarf planet."),
+                             ("The series is good.", "The series is good."), ("Seriously, stop.", "Seriously, stop."), ("Fly to Paris, then rest.", "Fly to Paris, then rest."), ("Call Harris, please.", "Call Harris, please.")):
             self.assertEqual(listen.fix_transcript(heard, ["words.js"]), meant)
 
     def test_glossary_from_files(self):
@@ -287,10 +287,10 @@ class DeviceFallback(unittest.TestCase):
 
 
 class ClippedOnset(unittest.TestCase):
-    """Measured on the user's own voice: VAD latency clips the 'A' of Cerys."""
+    """Spoken 'Cerys' (SEH-riss) wake-word spellings produced by ASR."""
 
     def test_clipped_spellings_wake(self):
-        for tok in ("Karis,", "keris", "Keras"):
+        for tok in ("Serris,", "seris", "Ceris"):
             self.assertTrue(listen.is_wake_word(tok, ["cerys"]), tok)
 
     def test_preroll_is_half_a_second(self):
@@ -337,15 +337,15 @@ if __name__ == "__main__":
 
 
 class WakeGate(unittest.TestCase):
-    """Parakeet's spellings of a spoken 'Cerys' (measured with TTS):
-    Karis / Keris / Keras / Caris. The gate must take them, and nothing looser."""
+    """ASR spellings of a spoken 'Cerys' (SEH-riss):
+    Serris / Seris / Ceris / Cerris / Saris. The gate must take them, and nothing looser."""
 
     def test_measured_mishearings_wake(self):
-        for tok in ("Cerys", "karis", "Keris.", "keras", "Carys", "Kerris"):
+        for tok in ("Cerys", "serris", "Seris.", "ceris", "Cerris", "Saris"):
             self.assertTrue(listen.is_wake_word(tok, ["cerys"]), tok)
 
     def test_lookalike_words_do_not(self):
-        for tok in ("aren", "warren", "aaron", "win", "our", "wind"):
+        for tok in ("series", "serious", "service", "sarah", "paris", "harris"):
             self.assertFalse(listen.is_wake_word(tok, ["cerys"]), tok)
 
     def _gate(self, heard: str) -> list[str]:
@@ -361,10 +361,10 @@ class WakeGate(unittest.TestCase):
         return got
 
     def test_bare_name_as_heard_fires_empty_command(self):
-        self.assertEqual(self._gate("Karis."), [""])
+        self.assertEqual(self._gate("Serris."), [""])
 
     def test_command_after_misheard_name(self):
-        self.assertEqual(self._gate("Karis open the tests."), ["open the tests"])
+        self.assertEqual(self._gate("Serris open the tests."), ["open the tests"])
 
     def test_no_name_no_dispatch(self):
         self.assertEqual(self._gate("aren't you done yet"), [])

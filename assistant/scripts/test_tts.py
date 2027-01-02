@@ -267,6 +267,7 @@ def phone_cues() -> None:
         print("skip: node not installed (phone cues)")
     code = "Here:\n```python\nprint(1)\n```\n| a | b |\n|---|---|\nSee [the docs](https://e.example/a?b=1) and https://e.example, `ls`."
     check(tts.clean_for_speech(code) == "Here: See the docs and link ls .", "code, tables and addresses aren't read out", tts.clean_for_speech(code))
+    check(tts.clean_for_speech("Cerys is here; Cerys's notes.") == "Serris is here; Serris's notes.", "Cerys is spoken SEH-riss", tts.clean_for_speech("Cerys is here; Cerys's notes."))
     check(tts.clean_for_speech("```\nx = 1") == "" and tts.clean_for_speech("a ``` b [sigh]") == "a b [sigh]", "nor a block that is cut off", tts.clean_for_speech("a ``` b [sigh]"))
 
 

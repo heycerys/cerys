@@ -2,6 +2,22 @@
 
 ## The short way
 
+### Option A: From a release (easiest, nothing to compile)
+
+Download the latest release archive (`cerys-desktop-*.tar.xz`), `SHA256SUMS` and `SHA256SUMS.minisig` from [GitHub Releases](https://github.com/heycerys/cerys/releases):
+
+```bash
+sha256sum --check SHA256SUMS
+minisign -Vm SHA256SUMS -P RWTbEyZemRkUwf/fI61NvCk8Qh1gvSQxTGmWKzl5SVJE/o8fUmWZ4oZK
+tar -xf cerys-desktop-*.tar.xz
+cd cerys-desktop-*
+./install.sh
+```
+
+The release archive already includes the compiled native window, kernel, editor and built UI pages. It is for x86_64 Linux systems as new as Ubuntu 22.04 (glibc 2.35). It only needs WebKitGTK 4.1 from your system, which `install.sh` checks and offers to install. How it is built so you can reproduce and compare it: [`scripts/build-release.sh`](../scripts/build-release.sh). Tried on 2026-12-28 in clean containers of Ubuntu 22.04, 24.04 and 26.04, Debian 13, Fedora, Arch and openSUSE Tumbleweed.
+
+### Option B: From git
+
 ```bash
 git clone https://github.com/heycerys/cerys.git ~/cerys
 cd ~/cerys
@@ -9,18 +25,14 @@ cd ~/cerys
 ./install.sh                 # asks what you want, then sets it up
 ```
 
-It runs as you, never as root, and asks before it uses `sudo` for system packages. Cerys herself and the terminal are always there; the app, web search, her voice, the Think Tank, the kernel
-and a window of its own are parts you choose. Run it again to add one: `./install.sh --with kernel`. `./install.sh --remove` takes the programs off and leaves what she knows.
+`install.sh` runs as you, never as root, and asks before it uses `sudo` (or `doas`) for system packages or Ubuntu's AppArmor sandbox profile. Cerys herself and the terminal are always there; the app, web search, her voice, the Think Tank, the kernel and a window of its own are parts you choose.
+Run it again anytime to pick up where it left off or add a part (`./install.sh --with kernel`). Upgrading to a new folder? Run `./install.sh --force` in the new folder to switch your commands and service cleanly, or `./install.sh --remove` in the old one first (`--remove` keeps everything she knows).
 What it doesn't do for you: get a model ([part 2](#2-a-model)) and connect your phone ([part 6](#6-your-phone)).
 
 > [!IMPORTANT]
 > The installer was tried on 2026-12-27 in clean containers of Ubuntu 24.04 and 26.04, Fedora, Arch and openSUSE Tumbleweed. A container has no systemd, sandbox, Docker or graphics card, so these weren't seen there,
 > nor were her voice and the window part. The kernel part was tried on Fedora.
 > The steps by hand below were tried on 2026-12-26 on fresh installs of Ubuntu 26.04 and 24.04. The phone and voice at the desk were not. If a step doesn't work for you, that is a bug: please open an issue.
-
-**From a release** nothing has to be compiled: its archive has the window, the kernel and the editor finished in it. Check it with `sha256sum --check SHA256SUMS` and `minisign -Vm SHA256SUMS -P RWTbEyZemRkUwf/fI61NvCk8Qh1gvSQxTGmWKzl5SVJE/o8fUmWZ4oZK`, unpack it, and run the same
-`./install.sh` in its folder. It is for x86_64 and for systems as new as Ubuntu 22.04 (glibc 2.35). Needs from your system, and `install.sh` asks for it: WebKitGTK 4.1. How it is made, so that you can make it
-yourself and compare: [`scripts/build-release.sh`](../scripts/build-release.sh). Tried on 2026-12-28 in clean containers of Ubuntu 22.04, 24.04 and 26.04, Debian 13, Fedora, Arch and openSUSE Tumbleweed.
 
 The rest of this page is the same by hand, one part at a time. Each part works without the ones after it.
 
@@ -46,11 +58,11 @@ Install `uv` from the release you can check (with its SHA-256) at <https://githu
 
 Whoever is in the `docker` group can become root on this computer. If you don't want that, leave Docker out: she works without web search.
 
-For the window (part 5), also:
+For building the native window from a git clone (part 5), also (not needed if you use a prebuilt release archive):
 
 ```bash
 sudo apt install build-essential libwebkit2gtk-4.1-dev
-# install Rust with rustup from https://rustup.rs, after checking the script or verifier signature; or use ./install.sh
+# install Rust with rustup from https://rustup.rs, after checking the script or verifier signature
 ```
 
 **Ubuntu 24.04 needs two more things.** Its Node is too old: take version 22 from [nodejs.org](https://nodejs.org/en/download). And it doesn't let ordinary programs make a
@@ -113,7 +125,7 @@ There is also an engine made for big models on one graphics card: [ENGINE.md](EN
 
 ```bash
 cd ~/cerys/assistant
-uv sync --frozen --extra voice          # leave out `--extra voice` for no voice (then use WITHOUT="search voice" below)
+uv sync --frozen --managed-python --extra voice   # leave out `--extra voice` for no voice (then use WITHOUT="search voice" below)
 ASSISTANT_LOGIN=you@github scripts/setup_server.sh
 ```
 
@@ -180,7 +192,7 @@ cerys-desktop cockpit
 and `libsodium-dev` and `libsqlite3-dev` on Ubuntu:
 
 ```bash
-cd ~/cerys/cerys-kernel && nim c -d:release -o:bin/cerysd src/cerysd.nim
+cd ~/cerys/cerys-kernel && mkdir -p bin && nim c -d:release -o:bin/cerysd src/cerysd.nim
 ```
 
 Ubuntu, 24.04 and 26.04, also stops the kernel's own sandbox. What a plugin wants to run is refused then; it never runs unprotected. This allows it to the kernel alone:
